@@ -197,7 +197,7 @@ v0.5:   █████                                      80 tasks
 
 | Risk | Severity | Mitigation |
 |------|----------|------------|
-| Single maintainer | High | Ambassador program, contributor onboarding docs |
+| Single maintainer | High | Contributor onboarding docs |
 | No crates.io publish | Medium | Planned for v7.0 release |
 | Framework code gaps | Medium | GAP_ANALYSIS_V2.md tracks all gaps; V8 Option 0 addresses them |
 | No formal security audit | Medium | Planned; security model documented in SECURITY.md |

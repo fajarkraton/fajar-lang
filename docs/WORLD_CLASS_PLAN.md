@@ -415,11 +415,10 @@ let nums = vec![1, 2, 3, 4, 5]
 - [x] PR template with testing checklist
 
 ### Sprint 8.2: Community Building
-- [x] COMMUNITY.md: channels, contributing, newsletter, bounty, university
+- [x] COMMUNITY.md: channels, contributing, newsletter, university
 - [x] CODE_OF_CONDUCT.md: Contributor Covenant 2.1
 - [x] Discord setup documented in COMMUNITY.md
 - [x] Newsletter template: "This Week in Fajar Lang"
-- [x] Bounty program tiers (Small/Medium/Large)
 - [x] University partnership proposal (compiler design, embedded, PL, ML)
 
 ### Sprint 8.3: Production Adoption

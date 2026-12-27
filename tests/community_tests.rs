@@ -72,7 +72,6 @@ fn community_doc_exists() {
     assert!(content.contains("Discord"));
     assert!(content.contains("Contributing"));
     assert!(content.contains("Newsletter"));
-    assert!(content.contains("Bounty"));
     assert!(content.contains("University"));
 }
 

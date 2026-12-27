@@ -1064,8 +1064,8 @@ The core compiler (V1-V05) is **100% production real**: lexer, parser, analyzer,
 | COM3.20 | Workshop materials | workshop/README.md — 3-hour curriculum | [x] |
 | COM3.21 | University curriculum | certification/README.md + tutorials | [x] |
 | COM3.22 | Certification program | certification/README.md (3 levels) | [x] |
-| COM3.23 | Ambassador program | GOVERNANCE.md community structure | [x] |
-| COM3.24 | Bug bounty | SECURITY.md responsible disclosure | [x] |
+| COM3.23 | Governance | GOVERNANCE.md community structure | [x] |
+| COM3.24 | Security reporting policy | SECURITY.md responsible disclosure | [x] |
 | COM3.25 | Sponsorship model | .github/FUNDING.yml | [x] |
 | COM3.26 | Annual survey | Discussion templates for feedback | [x] |
 | COM3.27 | Roadmap voting | RFC process for community input | [x] |

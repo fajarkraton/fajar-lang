@@ -136,13 +136,13 @@ The Fajar Lang compiler is written in Rust (~290,000 LOC) and benefits from Rust
 
 ---
 
-## Bug Bounty Program
+## Report Scope and Rules
 
-The Fajar Lang Bug Bounty Program rewards security researchers who discover and responsibly disclose vulnerabilities in the compiler, runtime, and related tooling.
+These rules apply to vulnerability reports for the compiler, runtime, and related tooling. Fajar Lang does not pay for reports. Valid reports are credited in release notes, with the reporter's permission.
 
 ### Scope
 
-The following components are in scope for the bug bounty program:
+The following components are in scope for security reports:
 
 | Component | Examples |
 |-----------|---------|
@@ -154,16 +154,14 @@ The following components are in scope for the bug bounty program:
 
 Out of scope: documentation typos, denial-of-service via large inputs (unless disproportionate resource consumption), issues in third-party dependencies (report upstream), social engineering, and the project website.
 
-### Severity Levels and Rewards
+### Severity Levels
 
-| Severity | Description | Reward |
-|----------|-------------|--------|
-| **Critical** | Memory safety violation in generated code, sandbox escape, arbitrary code execution through crafted `.fj` input | $500 |
-| **High** | Context isolation bypass (`@safe` code accessing `@kernel`-only operations), type system unsoundness allowing undefined behavior | $250 |
-| **Medium** | Compiler crash on valid input, incorrect codegen that produces wrong results (but no safety violation), borrow checker bypass | $100 |
-| **Low** | Compiler accepts invalid code without error, misleading error messages that hide real issues, minor information leaks | Recognition in release notes |
-
-Rewards are paid via GitHub Sponsors, PayPal, or bank transfer at the reporter's preference. One reward per unique vulnerability.
+| Severity | Description |
+|----------|-------------|
+| **Critical** | Memory safety violation in generated code, sandbox escape, arbitrary code execution through crafted `.fj` input |
+| **High** | Context isolation bypass (`@safe` code accessing `@kernel`-only operations), type system unsoundness allowing undefined behavior |
+| **Medium** | Compiler crash on valid input, incorrect codegen that produces wrong results (but no safety violation), borrow checker bypass |
+| **Low** | Compiler accepts invalid code without error, misleading error messages that hide real issues, minor information leaks |
 
 ### How to Report
 
@@ -185,7 +183,7 @@ Rewards are paid via GitHub Sponsors, PayPal, or bank transfer at the reporter's
 
 - Only test against your own installations or the public playground (do not test against other users' systems)
 - Do not disclose the vulnerability publicly until a fix is released and we coordinate disclosure
-- One report per vulnerability; duplicate reports receive no reward (first reporter wins)
+- One report per vulnerability; for duplicates, the first reporter is credited
 - Reports must include a reproducible proof of concept
 - Researchers who follow responsible disclosure will be credited in release notes (with permission)
 

@@ -101,7 +101,7 @@ The entire project was built by one developer (with AI assistance). This means:
 - Bus factor of 1.
 - Community processes (issue triage, PR review, release management) are untested with real external contributors.
 
-The Ambassador program and contributor onboarding documentation are attempts to address this, but the risk remains until there are active external contributors.
+The contributor onboarding documentation is an attempt to address this, but the risk remains until there are active external contributors.
 
 ---
 
@@ -130,7 +130,7 @@ This project would not exist at its current scale without AI assistance. 292,000
 ### Near-Term (Q2 2026)
 
 1. **Close the gaps.** V8 Option 0 (Gap Closure) addresses the 100 most critical framework-only modules. Real networking, real FFI v2, real crypto with audited implementations.
-2. **First external contributors.** Launch the Ambassador program, resolve all `good-first-issue` items, and onboard at least 3 external contributors.
+2. **First external contributors.** Resolve all `good-first-issue` items and onboard at least 3 external contributors.
 3. **Publish to crates.io.** Make `fj` installable via `cargo install fj-lang`.
 
 ### Mid-Term (Q3-Q4 2026)

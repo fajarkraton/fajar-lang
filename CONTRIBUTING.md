@@ -390,7 +390,7 @@ Every contribution to Fajar Lang matters and we make sure contributors are recog
 | **Monthly spotlight** | Each month, one contributor is highlighted in a blog post on [fajarlang.dev/blog](https://fajarlang.dev/blog) describing their work and impact |
 | **All-Contributors bot** | We use the [all-contributors](https://allcontributors.org/) specification to recognize all types of contributions (code, docs, tests, design, mentoring, translations) in the README |
 | **Release notes** | Major feature contributors are credited in GitHub Release notes |
-| **Security researchers** | Valid security reports are credited in release notes (with permission) per our [Bug Bounty Program](SECURITY.md#bug-bounty-program) |
+| **Security researchers** | Valid security reports are credited in release notes (with permission) per our [Security Policy](SECURITY.md) |
 
 ### Contribution types we recognize
 

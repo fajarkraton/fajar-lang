@@ -28,16 +28,6 @@ Weekly digest covering:
 
 Subscribe at: fajarlang.org/newsletter (planned)
 
-## Bounty Program
-
-We offer bounties for significant contributions:
-
-| Tier | Reward | Examples |
-|------|--------|---------|
-| Small | Recognition | Documentation fixes, typo corrections |
-| Medium | Swag | New examples, test improvements, bug fixes |
-| Large | Bounty ($) | New compiler features, major bug fixes, BSP ports |
-
 ## University Partnerships
 
 Fajar Lang is ideal for teaching:
