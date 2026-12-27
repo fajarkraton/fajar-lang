@@ -322,7 +322,7 @@ Look for issues labeled `good-first-issue` on GitHub. These are smaller, well-sc
 - **GitHub Discussions** — questions, ideas, show-and-tell
 - **Pull Requests** — code review and collaboration
 - **Email** — fajar@primecore.id (project lead)
-- **Security** — security@primecore.id (vulnerability reports only, see [SECURITY.md](SECURITY.md))
+- **Security** — [private vulnerability report](https://github.com/fajarkraton/fajar-lang/security/advisories/new) (see [SECURITY.md](SECURITY.md))
 
 ### Code of Conduct
 

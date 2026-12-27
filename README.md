@@ -700,7 +700,7 @@ Commit format: `<type>(<scope>): <description>` (e.g., `feat(analyzer): add GAT 
 - **Issues:** [github.com/fajarkraton/fajar-lang/issues](https://github.com/fajarkraton/fajar-lang/issues)
 - **Discussions:** [github.com/fajarkraton/fajar-lang/discussions](https://github.com/fajarkraton/fajar-lang/discussions)
 - **Email:** fajar@primecore.id
-- **Security:** security@primecore.id
+- **Security:** [report a vulnerability privately](https://github.com/fajarkraton/fajar-lang/security/advisories/new)
 
 ### Dibuat di Indonesia
 

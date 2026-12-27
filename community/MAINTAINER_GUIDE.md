@@ -149,7 +149,6 @@ The full release process is documented in `.github/RELEASE_PROCESS.md`. Summary:
 
 Security vulnerabilities should be reported via:
 - GitHub Security Advisories (preferred)
-- Email to security@fajarlang.dev
 - Private message to a maintainer
 
 **Never** discuss security vulnerabilities in public issues before a fix is available.

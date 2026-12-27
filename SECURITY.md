@@ -18,9 +18,9 @@ If you discover a security vulnerability in Fajar Lang, **please report it respo
 
 ### Contact
 
-**Email:** security@primecore.id
+**Private report:** [Report a vulnerability](https://github.com/fajarkraton/fajar-lang/security/advisories/new) through GitHub Private Vulnerability Reporting
 
-**Do NOT** open a public GitHub issue for security vulnerabilities. Use the email above for confidential disclosure.
+**Do NOT** open a public GitHub issue for security vulnerabilities. Use the private report form above for confidential disclosure.
 
 ### What to include
 
@@ -165,7 +165,7 @@ Out of scope: documentation typos, denial-of-service via large inputs (unless di
 
 ### How to Report
 
-1. **Email:** Send a detailed report to **security@fajarlang.dev**
+1. **Submit:** Send a detailed report through [GitHub Private Vulnerability Reporting](https://github.com/fajarkraton/fajar-lang/security/advisories/new)
 2. **Include:** A minimal `.fj` program that reproduces the issue, the expected vs. actual behavior, which component is affected, and your assessment of severity
 3. **Do NOT** open a public GitHub issue for security vulnerabilities
 
@@ -191,6 +191,6 @@ Out of scope: documentation typos, denial-of-service via large inputs (unless di
 
 ## Contact
 
-- **Security reports:** security@primecore.id
+- **Security reports:** [GitHub Private Vulnerability Reporting](https://github.com/fajarkraton/fajar-lang/security/advisories/new)
 - **General inquiries:** fajar@primecore.id
 - **GitHub:** [github.com/fajarkraton/fajar-lang](https://github.com/fajarkraton/fajar-lang)
