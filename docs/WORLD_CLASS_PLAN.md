@@ -422,7 +422,6 @@ let nums = vec![1, 2, 3, 4, 5]
 - [x] University partnership proposal (compiler design, embedded, PL, ML)
 
 ### Sprint 8.3: Production Adoption
-- [x] BETA_PROGRAM.md: 8-week beta program for 3-5 early adopters
 - [x] CERTIFICATION_ROADMAP.md: ISO 26262, DO-178C, IEC 62304 roadmap
 - [x] Safety features inventory: 8 compiler-enforced guarantees
 - [x] 3-phase certification plan (foundation → tool qualification → support)

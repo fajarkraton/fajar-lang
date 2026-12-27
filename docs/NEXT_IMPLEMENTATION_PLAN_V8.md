@@ -1025,7 +1025,7 @@ The core compiler (V1-V05) is **100% production real**: lexer, parser, analyzer,
 | COM2.6 | Code of Conduct | CODE_OF_CONDUCT.md (Contributor Covenant v2.1) | [x] |
 | COM2.7 | Contributing guide | CONTRIBUTING.md — fork, branch, test, PR workflow | [x] |
 | COM2.8 | Good first issues | Issue templates with labels configured | [x] |
-| COM2.9 | Mentorship program | Documented in CONTRIBUTING.md | [x] |
+| COM2.9 | Mentorship program | Dropped, not offered | — |
 | COM2.10 | Release process | community/RELEASE_PROCESS.md — full checklist | [x] |
 | COM2.11 | RFC process | community/RFC_PROCESS.md — lifecycle + template | [x] |
 | COM2.12 | Governance model | GOVERNANCE.md — BDFL, maintainers, decisions | [x] |

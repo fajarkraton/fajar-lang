@@ -350,34 +350,6 @@ Discord channels of note:
 
 ---
 
-## Mentorship Program
-
-We run a mentorship program for contributors who want structured guidance while working on Fajar Lang. The program pairs new contributors with experienced maintainers for a focused 3-month engagement.
-
-### How it works
-
-1. **Apply** -- open a GitHub Discussion in the "Mentorship" category with:
-   - Your background (programming experience, familiarity with Rust/compilers)
-   - What area of Fajar Lang interests you (compiler, runtime, ML, OS, tooling, docs)
-   - How many hours per week you can commit (minimum 4 hours/week recommended)
-2. **Matching** -- a maintainer with expertise in your area of interest will be assigned as your mentor within 2 weeks
-3. **Kickoff** -- you and your mentor schedule a 30-minute video call to set goals for the 3 months
-4. **Work** -- your mentor will:
-   - Help you pick appropriate tasks (starting with `good-first-issue`, progressing to larger features)
-   - Review your PRs with detailed, educational feedback
-   - Hold biweekly 1-on-1 check-ins (15-30 minutes)
-   - Answer questions async on Discord
-5. **Completion** -- at the end of 3 months, you and your mentor write a short retrospective. Successful mentees are invited to mentor future contributors.
-
-### Expectations
-
-- **Mentees:** commit to regular participation, ask questions early, submit at least 2 PRs during the program
-- **Mentors:** respond within 48 hours, provide constructive and patient feedback, respect the mentee's pace
-
-The program runs on a rolling basis -- you can apply at any time.
-
----
-
 ## Contributor Recognition
 
 Every contribution to Fajar Lang matters and we make sure contributors are recognized.

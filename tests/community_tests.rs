@@ -76,15 +76,6 @@ fn community_doc_exists() {
 }
 
 #[test]
-fn beta_program_exists() {
-    assert!(Path::new("docs/BETA_PROGRAM.md").exists());
-    let content = std::fs::read_to_string("docs/BETA_PROGRAM.md").unwrap();
-    assert!(content.contains("Beta Program"));
-    assert!(content.contains("Ideal Beta Users"));
-    assert!(content.contains("Application"));
-}
-
-#[test]
 fn certification_roadmap_exists() {
     assert!(Path::new("docs/CERTIFICATION_ROADMAP.md").exists());
     let content = std::fs::read_to_string("docs/CERTIFICATION_ROADMAP.md").unwrap();
