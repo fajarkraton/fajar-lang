@@ -11,6 +11,17 @@ use fajar_lang::parser::parse;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+/// Reports that `what`, a command or an option of one, is not implemented,
+/// and returns the exit code for that.
+///
+/// Several commands used to print a result they had not computed and to
+/// exit with status 0 (HONEST_AUDIT_V37 Phase 0.8). Until the work exists
+/// they say so here.
+pub(crate) fn not_implemented(what: &str, detail: &str) -> ExitCode {
+    eprintln!("error: `{what}` is not implemented: {detail}");
+    ExitCode::from(crate::EXIT_NOT_IMPLEMENTED)
+}
+
 /// Runs the analyzer on the program of the source file `filename`.
 ///
 /// The analyzer is told where the file is, so that `use <name>` finds

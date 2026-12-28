@@ -90,6 +90,29 @@ Several of them change what existing programs mean; those are listed under
   before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
 - **0.3** The operand of `return` and `break` must start on the line of the
   keyword.
+- **0.8** Commands that printed a result they had not computed now fail with
+  exit status 4 and `error: ... is not implemented: <what is missing>`:
+  - `fj verify` printed "VERIFIED" for every function and "Memory safety:
+    PASS" from constants. It runs the analyzer, says so, and fails.
+  - `fj bootstrap` printed a fixed PASS and never ran the self-hosted
+    compiler.
+  - `fj audit` printed "0 vulnerabilities found" without an advisory source.
+  - `fj update` printed "Resolved N dependencies" and **overwrote `fj.lock`**
+    with two comment lines. It no longer touches the lock file.
+  - `fj sbom` listed the packages of a `Cargo.lock` under a fixed timestamp.
+  - `fj build --target wasm32-wasi-p2` wrote the same 39 bytes for every
+    program; `fj build --security` could not link (Cranelift) or was ignored
+    (LLVM).
+- **0.8** Commands that reported success for something that did not happen
+  now fail with the real error (exit status 1): `fj install` of a package
+  that is not in the registry (it created an empty directory and printed
+  "Installed ... (stub)"), `fj search` and `fj yank` without a registry
+  (they listed built-in package names, and printed "Yanked ...").
+- **0.8** `fj bench` runs the front end first and fails on a program that
+  does not compile, and fails when a benchmark ends in a run-time error; it
+  used to print a timing for code that never ran. The program is loaded
+  once and a benchmark is a call of its function, so the time no longer
+  includes lexing, parsing and analysing the file.
 - **0.7** `&x`, `&mut x` and `*r` are rejected with SE027 ("references are
   not implemented"). They passed the borrow checker and then ran in no
   engine: the interpreter stopped with RE002, the VM dropped the reference
@@ -153,6 +176,11 @@ Several of them change what existing programs mean; those are listed under
   (audit `interp-vm-6`, `cranelift-5`, `cranelift-8`).
 - A `&mut self` method that appends to a field (`self.items.push(v)`) copies
   that array once per call.
+- The simulated signing code (`src/package/signing.rs`) and the
+  verification-condition code (`src/verify/`) are still in the library; no
+  command reaches them. Install does not compare the checksum that publish
+  records (audit `tooling-6`). `fj build --lint` still scans a debug dump of
+  the syntax tree (audit `module-honesty-3`).
 - `fj fmt` has no style options: `src/formatter/config.rs` is not connected
   to it. It does not line up `=>` or `=` in columns and does not wrap long
   lines.

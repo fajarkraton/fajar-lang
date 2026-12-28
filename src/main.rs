@@ -199,7 +199,8 @@ enum Command {
         /// Release build: uses LLVM backend with -O2 for best codegen quality.
         #[arg(long)]
         release: bool,
-        /// Enable runtime security hardening (bounds checks, overflow checks).
+        /// Not implemented: the build fails. (Meant for stack canaries and
+        /// checked arithmetic; no program links with that runtime yet.)
         #[arg(long)]
         security: bool,
         /// Enable security linter pre-pass before compilation.
@@ -330,13 +331,16 @@ enum Command {
         #[arg(long)]
         offline: bool,
     },
-    /// V12: Update all dependencies to latest compatible versions.
+    /// Not implemented: fails and leaves fj.lock unchanged. (Meant to
+    /// update all dependencies to their latest compatible versions.)
     Update,
     /// V12: Display dependency tree.
     Tree,
-    /// V12: Check dependencies for known vulnerabilities.
+    /// Not implemented: fails. (Meant to check dependencies for known
+    /// vulnerabilities; no advisory database is configured.)
     Audit,
-    /// Run the self-hosting bootstrap verification chain (Stage 0 → Stage 1 → Stage 2).
+    /// Not implemented: fails. The self-hosting chain is run by the test
+    /// suite (`cargo test --release --test selfhost_phase17_self_compile`).
     Bootstrap,
     /// Launch a Fajar Lang program with GUI windowing (requires `gui` feature).
     Gui {
@@ -347,7 +351,8 @@ enum Command {
     HwInfo,
     /// Output hardware profile as machine-readable JSON.
     HwJson,
-    /// Generate Software Bill of Materials (CycloneDX or SPDX).
+    /// Not implemented: fails. (Meant to generate a Software Bill of
+    /// Materials from the dependencies of the project.)
     Sbom {
         /// Output format: "cyclonedx" (default) or "spdx".
         #[arg(long, default_value = "cyclonedx")]
@@ -356,7 +361,8 @@ enum Command {
         #[arg(long, short)]
         output: Option<PathBuf>,
     },
-    /// Verify a Fajar Lang source file using formal verification.
+    /// Run the analyzer on a source file, then fail: formal verification
+    /// (contracts, integer overflow, memory safety) is not implemented.
     Verify {
         /// Path to the .fj source file.
         file: PathBuf,
@@ -543,9 +549,23 @@ fn main_inner() -> ExitCode {
             if let Some(ref board_name) = board {
                 return cmd_build_bsp(&path, board_name, output.as_deref());
             }
-            // WASI P2 component target
+            // No WebAssembly is generated from a program: this target used to
+            // write the same 39-byte component skeleton for every source.
             if target == "wasm32-wasi-p2" || target == "wasm32-wasip2" {
-                return cmd_build_wasi_p2(&path, output.as_deref(), verbose);
+                return cli::util::not_implemented(
+                    &format!("fj build --target {target}"),
+                    "no WebAssembly is generated from the program. The component \
+                     model code lives in https://github.com/fajarkraton/fajar-wasi-p2",
+                );
+            }
+            // No program links with the hardening runtime, and the LLVM
+            // backend ignored the option.
+            if security {
+                return cli::util::not_implemented(
+                    "fj build --security",
+                    "the runtime with stack canaries and checked arithmetic is not \
+                     linked, so no program builds with it",
+                );
             }
             // V14 Phase 1: AST-driven GPU codegen for SPIR-V/PTX.
             // Reads .fj source, parses it, finds @gpu fns, and generates shader code.
@@ -867,6 +887,9 @@ pub(crate) const EXIT_RUNTIME: u8 = 1;
 pub(crate) const EXIT_COMPILE: u8 = 2;
 /// Exit code for usage errors (file not found, bad arguments).
 pub(crate) const EXIT_USAGE: u8 = 3;
+/// Exit code for a command, or an option of one, that exists on the command
+/// line but whose work is not implemented.
+pub(crate) const EXIT_NOT_IMPLEMENTED: u8 = 4;
 
 /// Resolves the entry point from fj.toml in the current or parent directory.
 /// Checks if the incremental cache indicates the source is unchanged.

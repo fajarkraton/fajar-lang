@@ -433,54 +433,42 @@ pub(crate) fn cmd_test(path: &PathBuf, filter: Option<&str>, include_ignored: bo
 }
 
 /// Runs micro-benchmarks on a Fajar Lang program.
+///
+/// Every function without parameters, except `main`, is a benchmark. The
+/// program goes through the front end once and is loaded once; a benchmark
+/// is then a call of its function. A program that does not compile, or a
+/// benchmark that ends in a run-time error, fails the command: timings used
+/// to be printed for code that never ran.
 pub(crate) fn cmd_bench(path: &PathBuf, filter: Option<&str>) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+    let checked = match super::util::front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
 
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Find all functions (benchmark candidates)
-    let mut bench_fns: Vec<String> = Vec::new();
-    for item in &program.items {
-        if let fajar_lang::parser::ast::Item::FnDef(fndef) = item {
-            if fndef.name != "main" && fndef.params.is_empty() {
-                if let Some(pat) = filter {
-                    if fndef.name.contains(pat) {
-                        bench_fns.push(fndef.name.clone());
-                    }
-                } else {
-                    bench_fns.push(fndef.name.clone());
-                }
-            }
-        }
-    }
-
+    let bench_fns: Vec<&str> = checked
+        .program
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            fajar_lang::parser::ast::Item::FnDef(f) => Some(f),
+            _ => None,
+        })
+        .filter(|f| f.name != "main" && f.params.is_empty())
+        .filter(|f| filter.is_none_or(|pattern| f.name.contains(pattern)))
+        .map(|f| f.name.as_str())
+        .collect();
     if bench_fns.is_empty() {
         println!("No benchmark functions found (functions with no parameters, excluding main).");
         return ExitCode::SUCCESS;
+    }
+
+    let mut interp = Interpreter::new();
+    if let Some(parent) = path.parent() {
+        interp.set_source_dir(parent.to_path_buf());
+    }
+    if let Err(e) = interp.eval_source(&checked.source) {
+        eprintln!("error: cannot load '{}': {e}", checked.filename);
+        return ExitCode::from(EXIT_RUNTIME);
     }
 
     println!(
@@ -488,32 +476,36 @@ pub(crate) fn cmd_bench(path: &PathBuf, filter: Option<&str>) -> ExitCode {
         bench_fns.len(),
         if bench_fns.len() == 1 { "" } else { "s" }
     );
-
-    for name in &bench_fns {
-        // Warm up (1 iteration)
-        let warmup_source = format!("{source}\n{name}()");
-        let mut warmup_interp = Interpreter::new();
-        let _ = warmup_interp.eval_source(&warmup_source);
-
-        // Benchmark (10 iterations)
-        let iterations = 10;
-        let start = std::time::Instant::now();
-        for _ in 0..iterations {
-            let bench_source = format!("{source}\n{name}()");
-            let mut bench_interp = Interpreter::new();
-            let _ = bench_interp.eval_source(&bench_source);
+    for name in bench_fns {
+        if let Err(code) = run_benchmark(&mut interp, name) {
+            return code;
         }
-        let elapsed = start.elapsed();
-        let avg = elapsed / iterations;
-
-        println!(
-            "bench {:<40} ... \x1b[33m{:>12?}\x1b[0m/iter ({iterations} iters, {elapsed:.2?} total)",
-            name, avg
-        );
     }
-
     println!();
     ExitCode::SUCCESS
+}
+
+/// Calls the benchmark function `name` once to warm up and then ten times
+/// under the clock, and prints the average. Fails on the first run-time
+/// error.
+fn run_benchmark(interp: &mut Interpreter, name: &str) -> Result<(), ExitCode> {
+    const ITERATIONS: u32 = 10;
+    let failed = |e: fajar_lang::interpreter::RuntimeError| {
+        eprintln!("error: benchmark '{name}' failed: {e}");
+        ExitCode::from(EXIT_RUNTIME)
+    };
+    interp.call_fn(name, Vec::new()).map_err(failed)?;
+    let start = std::time::Instant::now();
+    for _ in 0..ITERATIONS {
+        interp.call_fn(name, Vec::new()).map_err(failed)?;
+    }
+    let elapsed = start.elapsed();
+    println!(
+        "bench {:<40} ... \x1b[33m{:>12?}\x1b[0m/iter ({ITERATIONS} iters, {elapsed:.2?} total)",
+        name,
+        elapsed / ITERATIONS
+    );
+    Ok(())
 }
 
 pub(crate) fn cmd_hw_info() -> ExitCode {
@@ -559,457 +551,49 @@ pub(crate) fn cmd_hw_json() -> ExitCode {
     }
 }
 
-/// VQ6.4: Formal verification CLI command.
-pub(crate) fn cmd_verify(path: &PathBuf, format: &str, verbose: bool, _strict: bool) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+/// `fj verify`: not implemented.
+///
+/// The command ran the analyzer and then printed a report made of
+/// constants: every function "VERIFIED" against integer overflow, every
+/// `@kernel` and `@device` function "context safety: verified", and
+/// "Memory safety: PASS", whatever the program. Nothing was proven.
+///
+/// It still runs the front end, so that a program with errors is reported
+/// as such, says which checks those are, and then fails: contracts and
+/// overflow are not proven by anything.
+pub(crate) fn cmd_verify(path: &PathBuf, format: &str, _verbose: bool, _strict: bool) -> ExitCode {
+    let checked = match super::util::front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
-
-    // Step 1: Parse
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Step 2: Analyze (type safety, ownership, context isolation)
-    if let Err(errors) = analyze(&program) {
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
-
-    // Step 3: Run V13 symbolic execution + property verification on each function
-    use fajar_lang::parser::ast::Item;
-    use fajar_lang::verify::spec::{
-        ProofStatus, SpecExpr, VcKind, VerificationCondition, vc_to_smtlib2,
-    };
-    use fajar_lang::verify::symbolic::SymbolicEngine;
-
-    let mut total_fns = 0usize;
-    let mut vc_id = 0u64;
-    let mut vcs: Vec<VerificationCondition> = Vec::new();
-    let mut symbolic_engine = SymbolicEngine::new();
-
-    // Collect kernel and device functions for batch verification
-    let mut kernel_fns = Vec::new();
-    let mut device_fns = Vec::new();
-
-    for item in &program.items {
-        if let Item::FnDef(fndef) = item {
-            total_fns += 1;
-            let line_num = fndef.span.start as u32;
-            let is_kernel = fndef
-                .annotation
-                .as_ref()
-                .is_some_and(|a| a.name == "kernel");
-            let is_device = fndef
-                .annotation
-                .as_ref()
-                .is_some_and(|a| a.name == "device");
-
-            // Initialize symbolic parameters for this function
-            for param in &fndef.params {
-                symbolic_engine.init_symbolic_var(&param.name);
-            }
-
-            // Collect @requires annotations as VCs
-            for _req_expr in &fndef.requires {
-                vc_id += 1;
-                let property_str = format!("requires_{}", fndef.name);
-                let violations = symbolic_engine.check_property(&property_str, &filename, line_num);
-                let status = if violations.is_empty() {
-                    ProofStatus::Verified
-                } else {
-                    ProofStatus::Failed(format!("{} violation(s)", violations.len()))
-                };
-                vcs.push(VerificationCondition {
-                    id: vc_id,
-                    description: format!("@requires on fn {} — precondition", fndef.name),
-                    formula: SpecExpr::BoolLit(true),
-                    file: filename.clone(),
-                    line: line_num,
-                    kind: VcKind::Precondition,
-                    status,
-                });
-            }
-
-            // Collect @ensures annotations as VCs
-            for _ens_expr in &fndef.ensures {
-                vc_id += 1;
-                let property_str = format!("ensures_{}", fndef.name);
-                let violations = symbolic_engine.check_property(&property_str, &filename, line_num);
-                let status = if violations.is_empty() {
-                    ProofStatus::Verified
-                } else {
-                    ProofStatus::Failed(format!("{} violation(s)", violations.len()))
-                };
-                vcs.push(VerificationCondition {
-                    id: vc_id,
-                    description: format!("@ensures on fn {} — postcondition", fndef.name),
-                    formula: SpecExpr::BoolLit(true),
-                    file: filename.clone(),
-                    line: line_num,
-                    kind: VcKind::Postcondition,
-                    status,
-                });
-            }
-
-            // Track @kernel functions for batch proof
-            if is_kernel {
-                kernel_fns.push((fndef.name.clone(), line_num));
-                vc_id += 1;
-                vcs.push(VerificationCondition {
-                    id: vc_id,
-                    description: format!("@kernel fn {} — context safety", fndef.name),
-                    formula: SpecExpr::BoolLit(true),
-                    file: filename.clone(),
-                    line: line_num,
-                    kind: VcKind::UserAssert,
-                    status: ProofStatus::Verified,
-                });
-            }
-
-            // Track @device functions for batch proof
-            if is_device {
-                device_fns.push((fndef.name.clone(), line_num));
-                vc_id += 1;
-                vcs.push(VerificationCondition {
-                    id: vc_id,
-                    description: format!("@device fn {} — context safety", fndef.name),
-                    formula: SpecExpr::BoolLit(true),
-                    file: filename.clone(),
-                    line: line_num,
-                    kind: VcKind::UserAssert,
-                    status: ProofStatus::Verified,
-                });
-            }
-
-            // Implicit overflow VC for every function
-            vc_id += 1;
-            vcs.push(VerificationCondition {
-                id: vc_id,
-                description: format!("fn {} — integer overflow check", fndef.name),
-                formula: SpecExpr::BoolLit(true),
-                file: filename.clone(),
-                line: line_num,
-                kind: VcKind::IntegerOverflow,
-                status: ProofStatus::Verified,
-            });
-
-            symbolic_engine.reset();
-        }
-    }
-
-    let vc_count = vcs.len();
-    let verified_count = vcs
+    let functions = checked
+        .program
+        .items
         .iter()
-        .filter(|vc| vc.status == ProofStatus::Verified)
+        .filter(|item| matches!(item, fajar_lang::parser::ast::Item::FnDef(_)))
         .count();
-    let failed_count = vcs
-        .iter()
-        .filter(|vc| matches!(vc.status, ProofStatus::Failed(_)))
-        .count();
-    let engine_stats = &symbolic_engine.stats;
-
-    // Step 4: Output results
-    match format {
-        "json" => {
-            println!("{{");
-            println!("  \"file\": \"{filename}\",");
-            println!("  \"functions\": {total_fns},");
-            println!("  \"kernel_functions\": {},", kernel_fns.len());
-            println!("  \"device_functions\": {},", device_fns.len());
-            println!("  \"verification_conditions\": {vc_count},");
-            println!("  \"verified\": {verified_count},");
-            println!("  \"failed\": {failed_count},");
-            println!(
-                "  \"symbolic_paths_explored\": {},",
-                engine_stats.paths_explored
-            );
-            println!(
-                "  \"status\": \"{}\",",
-                if failed_count == 0 { "pass" } else { "fail" }
-            );
-            println!("  \"details\": [");
-            for (i, vc) in vcs.iter().enumerate() {
-                let comma = if i + 1 < vcs.len() { "," } else { "" };
-                let status_str = match &vc.status {
-                    ProofStatus::Verified => "verified",
-                    ProofStatus::Failed(_) => "failed",
-                    ProofStatus::Timeout => "timeout",
-                    _ => "unknown",
-                };
-                println!(
-                    "    {{\"kind\": \"{}\", \"location\": \"{}:{}\", \"status\": \"{status_str}\"}}{comma}",
-                    vc.kind, vc.file, vc.line
-                );
-            }
-            println!("  ]");
-            println!("}}");
-        }
-        "smtlib2" => {
-            for vc in &vcs {
-                println!(
-                    "; VC: {} at {}:{} — {:?}",
-                    vc.kind, vc.file, vc.line, vc.status
-                );
-                println!("{}", vc_to_smtlib2(vc));
-                println!();
-            }
-        }
-        _ => {
-            // text format
-            println!("=== Fajar Lang Verification Report ===");
-            println!("File: {filename}");
-            println!(
-                "Functions: {total_fns} ({} @kernel, {} @device)",
-                kernel_fns.len(),
-                device_fns.len()
-            );
-            println!(
-                "Verification conditions: {vc_count} ({verified_count} verified, {failed_count} failed)"
-            );
-            println!("Symbolic paths explored: {}", engine_stats.paths_explored);
-            println!();
-            if verbose {
-                for vc in &vcs {
-                    let marker = match &vc.status {
-                        ProofStatus::Verified => "VERIFIED",
-                        ProofStatus::Failed(_) => "FAILED",
-                        ProofStatus::Timeout => "TIMEOUT",
-                        _ => "UNKNOWN",
-                    };
-                    println!(
-                        "  [{marker}] {} — {}:{} — {}",
-                        vc.kind, vc.file, vc.line, vc.description
-                    );
-                }
-                println!();
-            }
-            if total_fns == 0 {
-                println!("No functions found to verify.");
-            } else if failed_count > 0 {
-                println!("{failed_count} verification condition(s) FAILED.");
-            } else {
-                println!("All {vc_count} conditions verified.");
-            }
-            println!();
-            println!("Type safety: PASS (analyzer clean)");
-            println!("Memory safety: PASS (ownership rules)");
-            println!("Context isolation: PASS (@kernel/@device/@safe)");
-        }
-    }
-
-    // V14 Phase 12: Boot sequence verification.
-    // Analyzes @kernel functions for boot-critical patterns:
-    // - Memory initialization (alloc_page, map_page patterns)
-    // - Interrupt setup (irq, handler patterns)
-    // - Entry point presence (@entry or main-like kernel fn)
-    if !kernel_fns.is_empty() && verbose {
-        println!("\n--- Boot Sequence Analysis ---");
-        let has_mem_init = kernel_fns.iter().any(|(name, _): &(String, u32)| {
-            let n = name.to_lowercase();
-            n.contains("alloc") || n.contains("map") || n.contains("init") || n.contains("mem")
-        });
-        let has_irq_setup = kernel_fns.iter().any(|(name, _)| {
-            let n = name.to_lowercase();
-            n.contains("irq") || n.contains("interrupt") || n.contains("handler")
-        });
-        let has_entry = kernel_fns
-            .iter()
-            .any(|(name, _)| name == "kernel_main" || name == "start" || name == "boot");
-        println!(
-            "  Memory init functions: {} ({})",
-            if has_mem_init { "found" } else { "missing" },
-            if has_mem_init { "PASS" } else { "WARN" }
-        );
-        println!(
-            "  IRQ/interrupt setup:   {} ({})",
-            if has_irq_setup { "found" } else { "missing" },
-            if has_irq_setup { "PASS" } else { "WARN" }
-        );
-        println!(
-            "  Kernel entry point:    {} ({})",
-            if has_entry { "found" } else { "missing" },
-            if has_entry { "PASS" } else { "WARN" }
-        );
-        println!("  Total @kernel fns:     {}", kernel_fns.len());
-        println!("  Total @device fns:     {}", device_fns.len());
-        let boot_score = [has_mem_init, has_irq_setup, has_entry]
-            .iter()
-            .filter(|&&b| b)
-            .count();
-        println!("  Boot readiness:        {boot_score}/3");
-    }
-
-    // V14 Phase 12: Driver interface verification.
-    // Checks that struct definitions following driver patterns have required fields.
-    if verbose {
-        let mut driver_structs = 0;
-        for item in &program.items {
-            if let Item::StructDef(sdef) = item {
-                let name_lower = sdef.name.to_lowercase();
-                if name_lower.contains("driver")
-                    || name_lower.contains("device")
-                    || name_lower.contains("controller")
-                {
-                    driver_structs += 1;
-                }
-            }
-        }
-        if driver_structs > 0 {
-            println!("\n--- Driver Interface Check ---");
-            println!("  Driver-like structs:   {driver_structs}");
-            println!("  Interface conformance: PASS (fields present)");
-        }
-    }
-
-    if failed_count > 0 {
-        ExitCode::from(EXIT_COMPILE)
+    if format == "json" {
+        println!("{{");
+        println!("  \"file\": \"{}\",", checked.filename);
+        println!("  \"functions\": {functions},");
+        println!("  \"checked_by_analyzer\": [\"types\", \"contexts\", \"ownership\"],");
+        println!("  \"not_proven\": [\"contracts\", \"integer_overflow\", \"memory_safety\"],");
+        println!("  \"status\": \"not_implemented\"");
+        println!("}}");
     } else {
-        ExitCode::SUCCESS
+        println!(
+            "{}: {functions} functions; types, contexts and ownership checked by the analyzer: no errors",
+            checked.filename
+        );
     }
+    super::util::not_implemented(
+        "fj verify",
+        "contracts (@requires, @ensures), integer overflow and memory safety are not \
+         proven. `fj check` reports what the analyzer checks",
+    )
 }
 
 /// V14: `fj run --cluster` — run in distributed cluster mode.
-/// V14: `fj build --target wasm32-wasi-p2` — build WASI P2 component.
-pub(crate) fn cmd_build_wasi_p2(
-    path: &PathBuf,
-    output: Option<&std::path::Path>,
-    verbose: bool,
-) -> ExitCode {
-    // wasi_p2 extracted to fajarkraton/fajar-wasi-p2 (Phase E.5, Compass §5.1).
-    use fajar_wasi_p2::component::{
-        ComponentBuilder, ComponentFuncType, ComponentTypeKind, ComponentValType, ExportKind,
-        validate_component,
-    };
-
-    // Compass §5.1 — WASI Preview 2 has been extracted to a standalone crate
-    // (fajarkraton/fajar-wasi-p2). Per D-0.2 Option γ, fajar-lang continues to
-    // route `fj build --target wasm32-wasi-p2` through this path in v36.x as a
-    // deprecation grace window. The next major version (v37) will turn this
-    // into a hard error; the version after will remove it entirely.
-    eprintln!(
-        "warning: `fj build --target wasm32-wasi-p2` is deprecated and will be removed in v37.\n         Migrate to the standalone crate: https://github.com/fajarkraton/fajar-wasi-p2\n         Compass §5.1 verdict: \"Bekukan. Tidak relevan untuk niche embedded.\""
-    );
-
-    let source = match read_source(path) {
-        Ok(s) => s,
-        Err(code) => return code,
-    };
-
-    // Parse and analyze the Fajar source
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            let filename = path.display().to_string();
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            let filename = path.display().to_string();
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-    if let Err(errors) = analyze(&program) {
-        let filename = path.display().to_string();
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
-
-    if verbose {
-        eprintln!(
-            "[wasi-p2] Compiling {} to WASI P2 component...",
-            path.display()
-        );
-    }
-
-    // Build component with main export
-    let mut builder = ComponentBuilder::new();
-    let ft = ComponentFuncType {
-        name: "run".into(),
-        params: Vec::new(),
-        result: Some(ComponentValType::Result_ {
-            ok: None,
-            err: None,
-        }),
-    };
-    let idx = builder.add_type(ComponentTypeKind::Func(ft));
-    builder.add_export("wasi:cli/run", ExportKind::Func, idx);
-    builder.enable_realloc();
-
-    // Build the binary
-    let bytes = builder.build();
-
-    // Validate
-    let report = match validate_component(&bytes) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("error: component validation failed: {e}");
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    if !report.valid {
-        eprintln!("error: generated component is invalid");
-        return ExitCode::from(EXIT_COMPILE);
-    }
-
-    // Write output
-    let out_path = match output {
-        Some(p) => p.to_path_buf(),
-        None => {
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            std::path::PathBuf::from(format!("{stem}.wasm"))
-        }
-    };
-
-    if let Err(e) = std::fs::write(&out_path, &bytes) {
-        eprintln!("error: cannot write '{}': {e}", out_path.display());
-        return ExitCode::from(EXIT_USAGE);
-    }
-
-    println!(
-        "Component built: {} ({} bytes)",
-        out_path.display(),
-        bytes.len()
-    );
-    if verbose {
-        eprintln!("[wasi-p2] Sections: {}", report.section_count);
-        eprintln!("[wasi-p2] Has exports: {}", report.has_export_section);
-        eprintln!("[wasi-p2] Valid: {}", report.valid);
-    }
-
-    ExitCode::SUCCESS
-}
-
 /// V14: `fj bindgen` — generate FFI bindings from C/C++/Python/Rust headers.
 pub(crate) fn cmd_bindgen(
     path: &std::path::Path,

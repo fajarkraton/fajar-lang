@@ -369,57 +369,17 @@ pub(crate) fn cmd_run_jit(path: &std::path::Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Runs the self-hosting bootstrap verification chain.
+/// `fj bootstrap`: not implemented.
 ///
-/// Uses the `selfhost` module to verify that Stage 0 (Rust-compiled) and
-/// Stage 1 (self-compiled) produce equivalent output.
+/// The command printed a fixed "PASS" report built from constants; it never
+/// ran the self-hosted compiler. The real chain (the compiler in `stdlib/`
+/// compiling itself to a byte-identical result) is run by the test suite.
 pub(crate) fn cmd_bootstrap() -> ExitCode {
-    use fajar_lang::selfhost::bootstrap::{BootstrapResult, Stage, StageResult};
-    use fajar_lang::selfhost::bootstrap_v2::{Stage1Compiler, SubsetDefinition};
-
-    eprintln!("=== Fajar Lang Bootstrap Verification ===\n");
-
-    // Show supported subset
-    let subset = SubsetDefinition::stage1();
-    eprintln!(
-        "Stage 1 subset: {} features ({} exprs, {} stmts, {} types)",
-        subset.feature_count(),
-        subset.expressions.len(),
-        subset.statements.len(),
-        subset.types.len(),
-    );
-    eprintln!(
-        "  generics: {}, closures: {}, match: {}, async: {}",
-        subset.supports_generics,
-        subset.supports_closures,
-        subset.supports_match,
-        subset.supports_async,
-    );
-
-    // Create Stage 0 result (this binary)
-    let stage0 = StageResult {
-        stage: Stage::Stage0,
-        binary_path: "target/release/fj".to_string(),
-        binary_size: 0,
-        hash: "stage0-rust-compiled".to_string(),
-        compile_time: std::time::Duration::from_secs(0),
-        success: true,
-    };
-    eprintln!("\n{stage0}");
-
-    // Initialize Stage 1 compiler
-    let compiler = Stage1Compiler::new();
-    eprintln!(
-        "Stage 1 compiler initialized (subset: {} features)",
-        subset.feature_count(),
-    );
-
-    // Report
-    let report = BootstrapResult::success(vec![stage0]);
-    eprintln!("\n{}", report.render());
-
-    let _ = compiler;
-    ExitCode::SUCCESS
+    super::util::not_implemented(
+        "fj bootstrap",
+        "this command does not run the self-hosted compiler. The self-hosting \
+         chain is run by `cargo test --release --test selfhost_phase17_self_compile`",
+    )
 }
 
 /// Executes a Fajar Lang program using the bytecode VM.
