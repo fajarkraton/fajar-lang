@@ -40,7 +40,8 @@ if [ "$NEEDS_RUN" -eq 0 ]; then
     exit 0
 fi
 
-LOG=/tmp/fajar-prepush.log
+# Honour TMPDIR: /tmp is not writable everywhere (sandboxes, some CI runners).
+LOG="${TMPDIR:-/tmp}/fajar-prepush.log"
 > "$LOG"
 
 echo "🔒 pre-push: running self-host regression gate (~2min)..."
