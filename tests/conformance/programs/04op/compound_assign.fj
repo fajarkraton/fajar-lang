@@ -1,0 +1,33 @@
+// EXPECT: 15
+// EXPECT: 12
+// EXPECT: 48
+// EXPECT: 8
+// EXPECT: 3
+// EXPECT: 48
+// EXPECT: 12
+// EXPECT: 15
+// EXPECT: 6
+// EXPECT: 3
+fn main() {
+    let mut x = 10
+    x += 5
+    println(x)
+    x -= 3
+    println(x)
+    x *= 4
+    println(x)
+    x /= 6
+    println(x)
+    x %= 5
+    println(x)
+    x <<= 4
+    println(x)
+    x >>= 2
+    println(x)
+    x |= 3
+    println(x)
+    x &= 6
+    println(x)
+    x ^= 5
+    println(x)
+}

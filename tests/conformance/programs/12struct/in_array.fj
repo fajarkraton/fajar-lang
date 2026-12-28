@@ -1,0 +1,8 @@
+// EXPECT: 321
+struct P { v: i64 }
+fn main() {
+    let ps = [P { v: 1 }, P { v: 20 }, P { v: 300 }]
+    let mut s = 0
+    for p in ps { s += p.v }
+    println(s)
+}

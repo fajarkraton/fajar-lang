@@ -1,0 +1,7 @@
+// EXPECT: [1, 2, 3]
+// EXPECT: 3
+fn main() {
+    let v = vec![1, 2, 3]
+    println(v)
+    println(len(v))
+}

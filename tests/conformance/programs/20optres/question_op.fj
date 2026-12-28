@@ -1,0 +1,12 @@
+// EXPECT: 30
+// EXPECT: div0
+fn divide(a: i64, b: i64) -> Result<i64, str> { if b == 0 { Err("div0") } else { Ok(a / b) } }
+fn compute(d: i64) -> Result<i64, str> {
+    let x = divide(100, d)?
+    let y = divide(x, 2)?
+    Ok(x + y)
+}
+fn main() {
+    match compute(5) { Ok(v) => println(v), Err(m) => println(m) }
+    match compute(0) { Ok(v) => println(v), Err(m) => println(m) }
+}

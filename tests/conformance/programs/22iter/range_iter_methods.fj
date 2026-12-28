@@ -1,0 +1,11 @@
+// EXPECT: 10
+// EXPECT: 3
+// EXPECT: 9
+fn main() {
+    let mut total = 0
+    for i in 0..5 { total += i }
+    println(total)
+    let sq = [1, 2, 3].iter().map(|x| x * x).collect()
+    println(len(sq))
+    println(sq[2])
+}

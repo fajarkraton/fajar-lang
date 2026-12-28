@@ -1,0 +1,11 @@
+// EXPECT: x=5 y=2.5 s=ok
+// EXPECT: sum=6 b=true
+// EXPECT: {literal} ok
+fn main() {
+    let x = 5
+    let y = 2.5
+    let s = "ok"
+    println(f"x={x} y={y} s={s}")
+    println(f"sum={x + 1} b={x > 2}")
+    println(f"{{literal}} {s}")
+}

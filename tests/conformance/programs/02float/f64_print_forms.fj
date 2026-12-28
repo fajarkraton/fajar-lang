@@ -1,0 +1,14 @@
+// EXPECT: 3
+// EXPECT: 100
+// EXPECT: 100000000000000000000
+// EXPECT: 0.0000001
+// EXPECT: 123456789.125
+// EXPECT: -0.5
+fn main() {
+    println(3.0)
+    println(100.0)
+    println(1.0e20)
+    println(1.0e-7)
+    println(123456789.125)
+    println(-0.5)
+}

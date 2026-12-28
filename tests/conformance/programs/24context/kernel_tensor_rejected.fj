@@ -1,0 +1,6 @@
+// EXPECT-ERROR: KE002
+@kernel fn bad() -> i64 {
+    let t = zeros(2, 2)
+    1
+}
+fn main() { println(bad()) }

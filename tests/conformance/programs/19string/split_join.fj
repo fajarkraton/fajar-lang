@@ -1,0 +1,9 @@
+// EXPECT: 3
+// EXPECT: b
+// EXPECT: a+b+c
+fn main() {
+    let parts = "a,b,c".split(",")
+    println(len(parts))
+    println(parts[1])
+    println(parts.join("+"))
+}

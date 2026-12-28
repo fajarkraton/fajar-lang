@@ -1,0 +1,11 @@
+// EXPECT: 81
+// EXPECT: 7
+// EXPECT: 42
+fn main() {
+    let sq = |x: i64| -> i64 { x * x }
+    println(sq(9))
+    let add = |a: i64, b: i64| -> i64 { a + b }
+    println(add(3, 4))
+    let short = |x| x + 1
+    println(short(41))
+}

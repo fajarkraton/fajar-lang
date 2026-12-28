@@ -133,6 +133,10 @@ jobs:
           --test llvm_e2e_tests --test vm_honesty --test resource_limits
           --test cli_frontend_gate --test cli_honesty --test fmt_cli
           --test cli_native_llvm_analyzer_regression
+      # The corpus of tests/conformance on all eight engines; the job
+      # `test` runs it on the three that need no feature.
+      - name: Conformance corpus on every engine
+        run: cargo test --features native,llvm --test conformance
 
   # The newest stable and nightly compilers. Not gating: a red canary says
   # that the pin in rust-toolchain.toml will need work when it is raised,

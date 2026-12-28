@@ -1,0 +1,18 @@
+// EXPECT: zero
+// EXPECT: digit
+// EXPECT: two digits
+// EXPECT: big
+fn kind(n: i64) -> str {
+    match n {
+        0 => "zero",
+        1..=9 => "digit",
+        10..=99 => "two digits",
+        _ => "big",
+    }
+}
+fn main() {
+    println(kind(0))
+    println(kind(9))
+    println(kind(10))
+    println(kind(100))
+}

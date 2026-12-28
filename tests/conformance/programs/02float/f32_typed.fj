@@ -1,0 +1,10 @@
+// EXPECT: 3.375
+// EXPECT: 1
+fn mul(a: f32, b: f32) -> f32 { a * b }
+fn main() {
+    let a: f32 = 1.5
+    let b: f32 = 2.25
+    println(mul(a, b))
+    let c: f32 = 0.5
+    println(c + c)
+}

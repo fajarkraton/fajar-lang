@@ -1,0 +1,5 @@
+// EXPECT-ERROR: KE001
+// HONEST_AUDIT_V37, reproduction 10: the helper is declared after its @kernel caller.
+@kernel fn k() -> i64 { helper() }
+fn helper() -> i64 { let s = to_string(42); len(s) }
+fn main() { println(k()) }

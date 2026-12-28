@@ -1,0 +1,9 @@
+// EXPECT: 42
+struct Wrap<T> { v: T }
+impl<T> Wrap<T> {
+    fn get(self) -> T { self.v }
+}
+fn main() {
+    let w = Wrap { v: 42 }
+    println(w.get())
+}

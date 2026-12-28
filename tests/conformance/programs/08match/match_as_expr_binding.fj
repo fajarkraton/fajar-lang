@@ -1,0 +1,13 @@
+// EXPECT: 31
+// EXPECT: 300
+fn main() {
+    let n = 3
+    let v = match n {
+        1 => 10,
+        3 => 30,
+        _ => 0,
+    }
+    println(v + 1)
+    let w = match n { x => x * 100 }
+    println(w)
+}

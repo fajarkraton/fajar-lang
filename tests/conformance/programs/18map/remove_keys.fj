@@ -1,0 +1,12 @@
+// EXPECT: 1
+// EXPECT: [k2]
+// EXPECT: [6]
+fn main() {
+    let mut m = map_new()
+    m = map_insert(m, "k1", 5)
+    m = map_insert(m, "k2", 6)
+    m = map_remove(m, "k1")
+    println(map_len(m))
+    println(map_keys(m))
+    println(map_values(m))
+}

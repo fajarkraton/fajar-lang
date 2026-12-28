@@ -1,0 +1,11 @@
+// EXPECT: 25
+// EXPECT: 8
+mod math {
+    pub fn square(x: i64) -> i64 { x * x }
+    pub fn cube(x: i64) -> i64 { x * x * x }
+}
+use math::*
+fn main() {
+    println(square(5))
+    println(cube(2))
+}

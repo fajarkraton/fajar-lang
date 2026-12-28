@@ -1,0 +1,9 @@
+// EXPECT: 2
+// EXPECT: Some(10)
+fn main() {
+    let mut h = HashMap::new()
+    h.insert("x", 10)
+    h.insert("y", 20)
+    println(h.len())
+    println(h.get("x"))
+}

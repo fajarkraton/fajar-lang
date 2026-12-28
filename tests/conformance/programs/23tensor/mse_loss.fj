@@ -1,0 +1,7 @@
+// EXPECT: tensor(2.5)
+@device fn run() {
+    let p = from_data([1.0, 2.0], [2])
+    let t = from_data([0.0, 0.0], [2])
+    println(mse_loss(p, t))
+}
+fn main() { run() }

@@ -1,0 +1,8 @@
+// EXPECT: 9223372036854775807
+// EXPECT: -9223372036854775808
+// EXPECT: 255
+fn main() {
+    println(1.0e20 as i64)
+    println(-1.0e20 as i64)
+    println(300.7 as u8)
+}

@@ -1,0 +1,8 @@
+// EXPECT: Budi
+// EXPECT: Budi is 30
+struct User { name: str, age: i64 }
+fn main() {
+    let u = User { name: "Budi", age: 30 }
+    println(u.name)
+    println(u.name + " is " + to_string(u.age))
+}

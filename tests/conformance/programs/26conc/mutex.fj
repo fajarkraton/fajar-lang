@@ -1,0 +1,7 @@
+// EXPECT: 42
+fn main() {
+    let m = Mutex::new(10)
+    let val = m.lock()
+    m.store(val + 32)
+    println(m.lock())
+}

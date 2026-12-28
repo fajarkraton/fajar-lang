@@ -1,0 +1,6 @@
+// EXPECT: 37
+fn outer(x: i64) -> i64 {
+    fn inner(y: i64) -> i64 { y * y }
+    inner(x) + 1
+}
+fn main() { println(outer(6)) }

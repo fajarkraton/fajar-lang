@@ -416,6 +416,41 @@ runs the analyzer") has been true since 0.1.
   `fj` binaries over every `.fj` file of any number of repositories. Run it
   before a lexer, parser or analyzer change is merged.
 
+### Phase 1: the gate that would have caught this (branch `feat/v37-phase1`)
+
+- **1.1 Conformance corpus.** `tests/conformance/` holds 249 programs that
+  say at their top what they print or with which error they must stop:
+  the 240 programs of the audit's backend matrix, and nine from the
+  report's five-minute reproduction and from repairs made since.
+  `tests/conformance.rs` runs each on `fj check`, the interpreter, the VM,
+  and, in a build with the features, on `--jit`, `--native`, `--llvm`,
+  `fj build` and `fj build --backend llvm`. What an engine does
+  differently is listed in `tests/conformance/baseline/<engine>.txt` with
+  the audit finding that explains it. A test fails on a difference that
+  is not listed, on a line whose program passes (so a repair removes its
+  line, and a baseline cannot grow unnoticed), and on a difference of
+  another kind than listed. `tests/conformance/README.md` has the rules.
+
+  The first baselines have 957 lines. Of 249 programs an engine treats as
+  expected: interpreter 214, VM 107, `--jit` 161, `--native` 103,
+  `fj build` 82, `--llvm` 74, `fj build --backend llvm` 65; `fj check` 223
+  of the 243 it is judged on. The findings were assigned by rule (engine,
+  kind, group of the program), not by tracing each difference.
+
+  What the corpus shows that Phase 0 had not caught: the VM still prints
+  another result without saying so on 18 programs (a whole float as `4.0`
+  where the interpreter prints `4`, named arguments taken in order,
+  a closure that is returned from its function); LLVM never ends on three
+  programs that loop over an array; an executable built by Cranelift ends
+  with a status that is the length of the last line it printed.
+- **A debug build recursed 64 calls deep, a release build 1,024.** The
+  tests run a debug `fj`, so they did not see what a user runs:
+  `depth(500)` failed there with RE003. The limit is 1,024 in both where
+  the thread knows the size of its stack, and the command line gives a
+  debug build a stack eight times as large (128 MB, reserved, not used
+  until needed), because its frames are eight times as large: 974 nested
+  calls in a debug build, 954 in a release build.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias

@@ -1,0 +1,16 @@
+// EXPECT: 5
+// EXPECT: 5
+// EXPECT: 25
+// EXPECT: 6
+fn main() {
+    let mut a = [1, 2, 3]
+    a = a.push(4)
+    a = push(a, 5)
+    println(len(a))
+    println(a[4])
+    let mut e: [i64] = []
+    let mut i = 0
+    while i < 6 { e = e.push(i * i); i += 1 }
+    println(e[5])
+    println(len(e))
+}

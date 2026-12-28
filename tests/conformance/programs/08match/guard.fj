@@ -1,0 +1,18 @@
+// EXPECT: negative
+// EXPECT: zero
+// EXPECT: positive even
+// EXPECT: positive odd
+fn sign(n: i64) -> str {
+    match n {
+        x if x < 0 => "negative",
+        0 => "zero",
+        x if x % 2 == 0 => "positive even",
+        _ => "positive odd",
+    }
+}
+fn main() {
+    println(sign(-4))
+    println(sign(0))
+    println(sign(8))
+    println(sign(7))
+}

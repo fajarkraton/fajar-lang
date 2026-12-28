@@ -1,0 +1,11 @@
+// EXPECT: 5
+// EXPECT: 4
+// EXPECT: true
+// EXPECT: true
+fn half(a: i64) -> Result<i64, str> { if a % 2 == 0 { Ok(a / 2) } else { Err("odd") } }
+fn main() {
+    println(half(10).unwrap())
+    println(half(8).expect("even"))
+    println(half(4).is_ok())
+    println(half(3).is_err())
+}

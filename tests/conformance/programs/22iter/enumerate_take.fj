@@ -1,0 +1,7 @@
+// EXPECT: [(0, 7), (1, 8), (2, 9)]
+// EXPECT: [7, 8]
+fn main() {
+    let n = [7, 8, 9]
+    println(n.iter().enumerate().collect())
+    println(n.iter().take(2).collect())
+}

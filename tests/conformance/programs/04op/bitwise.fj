@@ -1,0 +1,14 @@
+// EXPECT: 8
+// EXPECT: 14
+// EXPECT: 6
+// EXPECT: -6
+// EXPECT: 10
+// EXPECT: 255
+fn main() {
+    println(12 & 10)
+    println(12 | 10)
+    println(12 ^ 10)
+    println(~5)
+    println((0xAB >> 4) & 0xF)
+    println(0xF0 | 0x0F)
+}

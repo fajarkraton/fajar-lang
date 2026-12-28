@@ -1,0 +1,16 @@
+// EXPECT: zero
+// EXPECT: two
+// EXPECT: many
+fn name(n: i64) -> str {
+    match n {
+        0 => "zero",
+        1 => "one",
+        2 => "two",
+        _ => "many",
+    }
+}
+fn main() {
+    println(name(0))
+    println(name(2))
+    println(name(99))
+}

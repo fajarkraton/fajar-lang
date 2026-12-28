@@ -1,0 +1,8 @@
+// EXPECT: 42
+// EXPECT: 6
+let base = 40
+fn bump(x: i64) -> i64 { x + 2 }
+println(bump(base))
+let mut t = 0
+for i in 0..4 { t += i }
+println(t)

@@ -1,0 +1,8 @@
+// EXPECT: 0
+// u8 255 + 1: either wraps to 0 or traps; 256 is wrong for a u8
+fn main() {
+    let e: u8 = 255
+    let one: u8 = 1
+    let r: u8 = e + one
+    println(r)
+}

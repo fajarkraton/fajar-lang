@@ -1,0 +1,20 @@
+// EXPECT: 4
+// EXPECT: 32
+// EXPECT: n=610
+struct P { x: f64, y: f64 }
+fn dot(a: [f64], b: [f64]) -> f64 {
+    let mut s = 0.0
+    let mut i = 0
+    while i < len(a) {
+        s = s + a[i] * b[i]
+        i = i + 1
+    }
+    s
+}
+fn main() {
+    let p = P { x: 1.5, y: 2.5 }
+    println(p.x + p.y)
+    println(dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))
+    println(f"n={fib(15)}")
+}
+fn fib(n: i64) -> i64 { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }

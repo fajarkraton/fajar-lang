@@ -1,0 +1,7 @@
+// EXPECT: 10
+// EXPECT: none
+fn find(x: i64) -> Option<i64> { if x > 0 { Some(x * 2) } else { None } }
+fn main() {
+    match find(5) { Some(v) => println(v), None => println("none") }
+    match find(-1) { Some(v) => println(v), None => println("none") }
+}

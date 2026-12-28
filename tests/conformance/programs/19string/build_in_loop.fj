@@ -1,0 +1,13 @@
+// EXPECT: 01234
+// EXPECT: 5
+// EXPECT: 400
+fn main() {
+    let mut s = ""
+    for i in 0..5 { s = s + to_string(i) }
+    println(s)
+    println(len(s))
+    let mut big = ""
+    let mut i = 0
+    while i < 200 { big = big + "ab"; i += 1 }
+    println(len(big))
+}

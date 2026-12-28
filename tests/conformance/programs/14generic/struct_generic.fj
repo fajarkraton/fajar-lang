@@ -1,0 +1,12 @@
+// EXPECT: 3
+// EXPECT: y
+// EXPECT: 3
+struct Pair<T> { a: T, b: T }
+fn main() {
+    let p = Pair { a: 1, b: 2 }
+    println(p.a + p.b)
+    let q = Pair { a: "x", b: "y" }
+    println(q.b)
+    let r = Pair { a: 1.5, b: 2.0 }
+    println(r.a * r.b)
+}

@@ -1,0 +1,9 @@
+// EXPECT: 2.5
+// EXPECT: Error: division by zero
+fn divide(a: f64, b: f64) -> Result<f64, str> {
+    if b == 0.0 { Err("division by zero") } else { Ok(a / b) }
+}
+fn main() {
+    match divide(10.0, 4.0) { Ok(v) => println(v), Err(m) => println("Error: " + m) }
+    match divide(10.0, 0.0) { Ok(v) => println(v), Err(m) => println("Error: " + m) }
+}

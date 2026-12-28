@@ -1,0 +1,11 @@
+// EXPECT: 100
+// EXPECT: 7
+// HONEST_AUDIT_V37, reproduction 8: `return` in a match arm.
+fn f(x: i64) -> i64 {
+    match x { 0 => return 100, _ => {} }
+    7
+}
+fn main() {
+    println(f(0))
+    println(f(1))
+}

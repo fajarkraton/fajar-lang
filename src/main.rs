@@ -488,8 +488,20 @@ unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-/// The stack of the thread that runs every command: 16 MB.
-const MAIN_STACK_BYTES: usize = 16 * 1024 * 1024;
+/// The stack of the thread that runs every command: 16 MB, and eight times
+/// that in a debug build.
+///
+/// One nested call of an fj function takes about 16 kB of this stack in a
+/// release build and about 130 kB in a debug build (measured: 954 and 116
+/// nested calls on 16 MB). With the larger stack a debug build recurses
+/// about as deep as a release build, so that the tests, which run a debug
+/// build, see what a user runs. The pages are only reserved until they are
+/// used.
+const MAIN_STACK_BYTES: usize = if cfg!(debug_assertions) {
+    128 * 1024 * 1024
+} else {
+    16 * 1024 * 1024
+};
 
 fn main() -> ExitCode {
     // SQ11.7: Increase thread stack size to 16MB for deeply recursive

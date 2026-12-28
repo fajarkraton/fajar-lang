@@ -1,0 +1,11 @@
+// EXPECT: 7
+// EXPECT: unit
+// EXPECT: 10
+fn show(x: i64) { println(x) }
+fn unit() -> void { println("unit") }
+fn chain(x: i64) -> i64 { let y = x + 1; y * 2 }
+fn main() {
+    show(7)
+    unit()
+    println(chain(chain(1)))
+}

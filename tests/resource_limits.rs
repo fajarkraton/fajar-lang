@@ -205,6 +205,17 @@ fn endless_recursion_ends_in_a_stack_overflow_error_on_both_engines() {
     }
 }
 
+/// A debug build of `fj` stopped recursion at 64 calls and a release
+/// build at 1,024, so the tests, which run a debug build, did not see
+/// what a user runs. The limit is the same now on a thread that knows the
+/// size of its stack, which is what the command line runs on.
+#[test]
+fn a_recursion_of_five_hundred_calls_runs() {
+    let source = "fn depth(n: i64) -> i64 { if n == 0 { 0 } else { 1 + depth(n - 1) } }\nfn main() { println(depth(500)) }\n";
+    let dir = Scratch::new("recursion_500");
+    assert_prints("interpreter", run(&dir, None, source), "500");
+}
+
 #[test]
 fn the_vm_says_that_it_is_experimental() {
     let dir = Scratch::new("vm_experimental");

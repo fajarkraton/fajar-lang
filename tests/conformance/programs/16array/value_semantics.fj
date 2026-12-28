@@ -1,0 +1,9 @@
+// EXPECT: 1
+// EXPECT: 50
+fn main() {
+    let a = [1, 2, 3]
+    let mut b = a.clone()
+    b[0] = 50
+    println(a[0])
+    println(b[0])
+}

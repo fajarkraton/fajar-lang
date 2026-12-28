@@ -1,0 +1,10 @@
+// EXPECT: 30
+fn task_a() -> i64 { 10 }
+fn task_b() -> i64 { 20 }
+fn main() {
+    let t1 = async_spawn("task_a")
+    let t2 = async_spawn("task_b")
+    let r1 = async_join(t1)
+    let r2 = async_join(t2)
+    println(r1 + r2)
+}

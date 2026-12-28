@@ -1,0 +1,7 @@
+// EXPECT: -1
+// HONEST_AUDIT_V37, reproduction 9: a line that starts with `-`.
+fn g() -> i64 {
+    let a = 5
+    -1
+}
+fn main() { println(g()) }

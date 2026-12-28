@@ -1,0 +1,18 @@
+// EXPECT: 255
+// EXPECT: 65535
+// EXPECT: 4294967295
+// EXPECT: 1500000000
+// EXPECT: true
+fn main() {
+    let c: u8 = 200
+    let d: u8 = 55
+    println(c + d)
+    let e: u16 = 65000
+    let f: u16 = 535
+    println(e + f)
+    let g: u32 = 4294967295
+    println(g)
+    let h: u32 = 3000000000
+    println(h / 2)
+    println(h > 1)
+}

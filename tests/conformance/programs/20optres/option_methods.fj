@@ -1,0 +1,12 @@
+// EXPECT: true
+// EXPECT: true
+// EXPECT: 3
+// EXPECT: 9
+fn main() {
+    let a: Option<i64> = Some(3)
+    let b: Option<i64> = None
+    println(a.is_some())
+    println(b.is_none())
+    println(a.unwrap())
+    println(b.unwrap_or(9))
+}

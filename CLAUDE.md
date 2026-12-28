@@ -748,7 +748,7 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 | Problem | Solution |
 |---------|----------|
 | Linker not found | `sudo apt-get install build-essential` |
-| Test timeout / infinite loop | MAX_RECURSION_DEPTH = 64 (debug) / 1024 (release) |
+| Test timeout / infinite loop | Recursion stops with RE003 at 1,024 nested calls, or when the stack of the host runs out (about 950 calls on the command line, debug or release); 64 in a debug build on a thread that did not declare its stack, as in unit tests |
 | Random test failures | Each test must create fresh `Interpreter::new()` |
 | Gradient mismatch | Use epsilon `1e-4`, not exact equality |
 | Slow compilation | `cargo check` (no codegen) |

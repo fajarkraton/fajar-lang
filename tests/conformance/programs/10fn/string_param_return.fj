@@ -1,0 +1,8 @@
+// EXPECT: Hello, Fajar
+// EXPECT: 12
+fn greet(name: str) -> str { "Hello, " + name }
+fn main() {
+    println(greet("Fajar"))
+    let g = greet("dunia")
+    println(len(g))
+}

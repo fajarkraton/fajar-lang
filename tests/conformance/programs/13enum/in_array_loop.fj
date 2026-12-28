@@ -1,0 +1,13 @@
+// EXPECT: 19
+enum Op { Add(i64), Mul(i64) }
+fn main() {
+    let ops = [Op::Add(5), Op::Mul(3), Op::Add(1)]
+    let mut acc = 1
+    for o in ops {
+        acc = match o {
+            Op::Add(n) => acc + n,
+            Op::Mul(n) => acc * n,
+        }
+    }
+    println(acc)
+}

@@ -1,0 +1,6 @@
+// EXPECT-FAIL
+fn main() {
+    println("before")
+    let bad: { n: i64 | n > 0 } = -5
+    println(bad)
+}

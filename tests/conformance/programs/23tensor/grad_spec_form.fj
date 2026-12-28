@@ -1,0 +1,10 @@
+// EXPECT: tensor([2.0000, 4.0000, 6.0000])
+// spec 8.6: x.backward() / x.grad
+@device fn run() {
+    let x = from_data([1.0, 2.0, 3.0], [3])
+    tensor_set_requires_grad(x, true)
+    let y = tensor_sum(x * x)
+    y.backward()
+    println(x.grad)
+}
+fn main() { run() }

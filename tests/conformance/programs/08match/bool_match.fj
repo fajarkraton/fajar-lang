@@ -1,0 +1,6 @@
+// EXPECT: yes
+fn main() {
+    let t = 5 > 2
+    let s = match t { true => "yes", false => "no" }
+    println(s)
+}

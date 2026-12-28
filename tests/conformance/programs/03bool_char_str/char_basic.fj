@@ -1,0 +1,12 @@
+// EXPECT: a
+// EXPECT: true
+// EXPECT: true
+// EXPECT: Z
+fn main() {
+    let c = 'a'
+    println(c)
+    println(c == 'a')
+    println(c != 'b')
+    let d = 'Z'
+    println(d)
+}

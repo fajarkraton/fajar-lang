@@ -1,0 +1,14 @@
+// EXPECT: 3
+// EXPECT: 1
+// EXPECT: 3
+fn main() {
+    let words = ["a", "b", "a", "c", "a"]
+    let mut m = map_new()
+    for w in words {
+        let n = map_get_or(m, w, 0)
+        m = map_insert(m, w, n + 1)
+    }
+    println(map_get_or(m, "a", 0))
+    println(map_get_or(m, "b", 0))
+    println(map_len(m))
+}

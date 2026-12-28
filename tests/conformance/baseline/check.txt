@@ -1,0 +1,23 @@
+# What `check` does differently from what the programs of the corpus expect,
+# and the finding of HONEST_AUDIT_V37 that explains each difference.
+# <program> <kind> <finding>. See tests/conformance/README.md.
+00audit/kernel_heap_through_later_helper accepted contexts-ownership-2
+01int/literal_suffix error frontend-4
+08match/bool_match error types-5
+08match/struct_destructure error frontend-9
+12struct/field_shorthand error backend-matrix-5
+12struct/tuple_struct error frontend-7
+13enum/generic_enum error types-8
+14generic/impl_generic_struct error frontend-7
+15trait/default_method error types-9
+16array/slice_range error backend-matrix-5
+17tuple/nested_and_fn error backend-matrix-5
+18map/hashmap_type error backend-matrix-5
+21module/mod_const error backend-matrix-5
+21module/std_use_collections error backend-matrix-5
+24context/spec_alloc_macro error contexts-ownership-9
+26conc/atomic error backend-matrix-5
+26conc/channel error backend-matrix-5
+26conc/mutex error backend-matrix-5
+31spec/generic_bound_max error types-8
+31spec/higher_order_generic error types-8

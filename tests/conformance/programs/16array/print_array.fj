@@ -1,0 +1,11 @@
+// EXPECT: [1, 2, 3]
+// EXPECT: [a, b]
+// EXPECT: [1.5, 2.5]
+// EXPECT: []
+fn main() {
+    println([1, 2, 3])
+    println(["a", "b"])
+    println([1.5, 2.5])
+    let e: [i64] = []
+    println(e)
+}

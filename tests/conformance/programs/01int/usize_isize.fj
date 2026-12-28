@@ -1,0 +1,10 @@
+// EXPECT: 2048
+// EXPECT: -2048
+// EXPECT: 0
+fn main() {
+    let n: usize = 1024
+    let m: isize = -1024
+    println(n * 2)
+    println(m * 2)
+    println(n as i64 + m as i64)
+}

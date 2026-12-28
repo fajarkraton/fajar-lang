@@ -1,0 +1,14 @@
+// EXPECT: hello
+// EXPECT: 5
+// EXPECT: tab	here
+// EXPECT: no newline
+// EXPECT: quote "q"
+fn main() {
+    let s = "hello"
+    println(s)
+    println(len(s))
+    println("tab\there")
+    print("no newline")
+    println("")
+    println("quote \"q\"")
+}

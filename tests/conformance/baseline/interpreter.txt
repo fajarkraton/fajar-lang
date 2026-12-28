@@ -1,0 +1,38 @@
+# What `interpreter` does differently from what the programs of the corpus expect,
+# and the finding of HONEST_AUDIT_V37 that explains each difference.
+# <program> <kind> <finding>. See tests/conformance/README.md.
+00audit/kernel_heap_through_later_helper accepted contexts-ownership-2
+00audit/softmax_rows wrong-output ml-runtime-3
+00audit/u8_literal_out_of_range accepted types-6
+01int/i128_mul error interp-vm-2
+01int/literal_suffix error frontend-4
+01int/u64_large wrong-output types-6
+01int/u8_wrap_or_trap wrong-output types-6
+08match/bool_match error types-5
+08match/struct_destructure error frontend-9
+12struct/field_shorthand error backend-matrix-5
+12struct/tuple_struct error frontend-7
+13enum/generic_enum error types-8
+13enum/impl_on_enum error interp-vm-10
+14generic/impl_generic_struct error frontend-7
+15trait/default_method error types-9
+16array/slice_range error backend-matrix-5
+17tuple/nested_and_fn error backend-matrix-5
+18map/hashmap_type error backend-matrix-5
+19string/fstring_format_spec wrong-output interp-vm-12
+20optres/unwrap_expect_is_ok error backend-matrix-5
+21module/mod_const error backend-matrix-5
+21module/private_fn_rejected accepted backend-matrix-5
+21module/std_use_collections error backend-matrix-5
+23tensor/grad_spec_form error ml-runtime-8
+23tensor/matmul_operator_at error ml-runtime-8
+24context/spec_alloc_macro error contexts-ownership-9
+26conc/atomic error backend-matrix-5
+26conc/channel error backend-matrix-5
+26conc/mutex error backend-matrix-5
+26conc/thread_spawn_join error backend-matrix-5
+26conc/thread_spawn_noarg error backend-matrix-5
+27effect/composition wrong-output backend-matrix-5
+31spec/generic_bound_max error types-8
+31spec/higher_order_generic error types-8
+31spec/spec_wrapping_methods error backend-matrix-5

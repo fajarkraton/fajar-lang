@@ -1,0 +1,11 @@
+// EXPECT: [[0, 0], [0, 5]]
+// EXPECT: 1
+// HONEST_AUDIT_V37, reproduction 5: an assignment two levels deep, and push as a statement.
+fn main() {
+    let mut g = [[0, 0], [0, 0]]
+    g[1][1] = 5
+    println(g)
+    let mut xs: [i64] = []
+    xs.push(1)
+    println(len(xs))
+}

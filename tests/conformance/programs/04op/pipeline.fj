@@ -1,0 +1,9 @@
+// EXPECT: 11
+// EXPECT: 22
+fn double(x: i64) -> i64 { x * 2 }
+fn add_one(x: i64) -> i64 { x + 1 }
+fn main() {
+    println(5 |> double |> add_one)
+    let r = 10 |> add_one |> double
+    println(r)
+}
