@@ -1,9 +1,8 @@
 //! Debugger integration tests for Fajar Lang.
 //!
-//! Tests debug frames, variable display, DWARF mappings,
+//! Tests debug frames, variable display,
 //! and debugger awareness of effects, comptime, and linear types.
 
-use fajar_lang::debugger::dwarf::DwarfBaseType;
 use fajar_lang::debugger::{Breakpoint, DebugFrame, DebugState, DebugVariable, StepMode};
 
 // ════════════════════════════════════════════════════════════════════════
@@ -96,56 +95,6 @@ fn debug_variable_linear() {
 fn debug_variable_tooltip_format() {
     let var = DebugVariable::new("count".into(), "7".into(), "i64".into());
     assert_eq!(var.tooltip(), "count: i64 = 7");
-}
-
-// ════════════════════════════════════════════════════════════════════════
-// 3. DWARF type mappings
-// ════════════════════════════════════════════════════════════════════════
-
-#[test]
-fn dwarf_type_char() {
-    let dt = DwarfBaseType::from_fajar_type("char").unwrap();
-    assert_eq!(dt.byte_size(), 4);
-}
-
-#[test]
-fn dwarf_type_tensor() {
-    let dt = DwarfBaseType::from_fajar_type("tensor").unwrap();
-    assert_eq!(dt.byte_size(), 8); // opaque pointer
-}
-
-#[test]
-fn dwarf_type_never() {
-    let dt = DwarfBaseType::from_fajar_type("never").unwrap();
-    assert_eq!(dt.byte_size(), 0);
-}
-
-#[test]
-fn dwarf_type_all_signed() {
-    for (ty, size) in &[("i8", 1), ("i16", 2), ("i32", 4), ("i64", 8), ("i128", 16)] {
-        let dt = DwarfBaseType::from_fajar_type(ty).unwrap();
-        assert_eq!(dt.byte_size(), *size, "failed for {ty}");
-        assert_eq!(dt.encoding(), 0x05); // DW_ATE_signed
-    }
-}
-
-#[test]
-fn dwarf_type_all_unsigned() {
-    for (ty, size) in &[("u8", 1), ("u16", 2), ("u32", 4), ("u64", 8), ("u128", 16)] {
-        let dt = DwarfBaseType::from_fajar_type(ty).unwrap();
-        assert_eq!(dt.byte_size(), *size, "failed for {ty}");
-        assert_eq!(dt.encoding(), 0x07); // DW_ATE_unsigned
-    }
-}
-
-#[test]
-fn dwarf_type_floats() {
-    let f32_dt = DwarfBaseType::from_fajar_type("f32").unwrap();
-    assert_eq!(f32_dt.byte_size(), 4);
-    assert_eq!(f32_dt.encoding(), 0x04);
-
-    let f64_dt = DwarfBaseType::from_fajar_type("f64").unwrap();
-    assert_eq!(f64_dt.byte_size(), 8);
 }
 
 // ════════════════════════════════════════════════════════════════════════

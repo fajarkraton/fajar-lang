@@ -1,0 +1,6 @@
+# The source files that scripts/unreferenced_files.py reports, and why each is
+# accepted. The script fails when a line here is no longer needed.
+#   entry <file under src/> <reason>   something outside the Rust code calls into it
+#   allow <file under src/> <reason>   no production code names it; accepted for now
+
+entry playground/wasm_api.rs the wasm-bindgen exports for the browser playground (feature playground-wasm); JavaScript is meant to call them

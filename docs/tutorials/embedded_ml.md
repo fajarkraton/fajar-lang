@@ -171,8 +171,6 @@ Idle: 0 | Moving: 0 | Alert: 9
 
 ## Next Steps
 
-- **Stack tensors**: Use `StackTensor<N>` for zero-allocation inference (see `src/runtime/ml/stack_tensor.rs`)
-- **Fixed-point math**: Use `Q16_16` or `Q8_8` for MCUs without FPU (see `src/runtime/ml/fixed_point.rs`)
 - **Cross-domain bridge**: Combine `@kernel` (OS) and `@device` (ML) in a single program
 - **Real hardware**: Flash the binary to an STM32 or Raspberry Pi Pico
 

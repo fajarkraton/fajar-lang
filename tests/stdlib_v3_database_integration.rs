@@ -6,7 +6,7 @@
 //! `src/stdlib_v3/database.rs` unit tests miss: those tests call the
 //! Rust API directly and bypass the analyzer's name-resolution step.
 //!
-//! Closure of TQ12.2 per `docs/TQ12_2_SQLITE_B0_FINDINGS.md` §4 step 2.
+//! Closure of TQ12.2 per `docs/archive/TQ12_2_SQLITE_B0_FINDINGS.md` §4 step 2.
 //! Without this suite, the 4 missing builtins (db_close, db_begin,
 //! db_commit, db_rollback) in `src/analyzer/type_check/register.rs`
 //! would not be caught — analyzer rejects them with SE001 "undefined

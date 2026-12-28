@@ -2760,9 +2760,9 @@ fn dt1_10_kind_system() {
 // arrays), DT3 (tensor_shapes), and DT4 (dependent patterns) tests
 // removed alongside deletion of dependent::arrays + dependent::patterns +
 // dependent::tensor_shapes per Compass §5.1 dependent-types freeze.
-// See docs/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md +
+// See docs/archive/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md +
 // docs/decisions/2026-05-12-arrays-patterns-deletion.md +
-// docs/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md.
+// docs/archive/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md.
 // dt4_9 (const generic E2E) coverage retained via tests/v20_builtin_tests.rs
 // and src/const_generics.rs unit tests.
 
@@ -2907,310 +2907,9 @@ fn ls1_10_semantic_token_delta() {
 
 // Sprint LS2: Inlay Hints
 
-#[test]
-fn ls2_1_inlay_hint_provider_creation() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("");
-    assert!(hints.is_empty());
-}
-
-#[test]
-fn ls2_2_inlay_hint_for_let_int() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("let x = 42");
-    assert!(!hints.is_empty());
-    assert!(
-        hints[0].label.contains("i64")
-            || hints[0].label.contains("i32")
-            || hints[0].label.contains("int")
-    );
-}
-
-#[test]
-fn ls2_3_inlay_hint_for_let_string() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints(r#"let name = "hello""#);
-    assert!(!hints.is_empty());
-    assert!(hints[0].label.contains("str"));
-}
-
-#[test]
-fn ls2_4_inlay_hint_kind() {
-    use crate::lsp::completion::InlayHintKind;
-    let type_hint = InlayHintKind::TypeHint;
-    let param_hint = InlayHintKind::ParameterHint;
-    assert_ne!(type_hint, param_hint);
-}
-
-#[test]
-fn ls2_5_no_hint_for_typed_let() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("let x: i32 = 42");
-    // Already typed — no hint needed.
-    assert!(hints.is_empty());
-}
-
-#[test]
-fn ls2_6_inlay_hint_for_float() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("let pi = 1.25");
-    assert!(!hints.is_empty());
-    assert!(hints[0].label.contains("f64") || hints[0].label.contains("float"));
-}
-
-#[test]
-fn ls2_7_inlay_hint_for_bool() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("let flag = true");
-    assert!(!hints.is_empty());
-    assert!(hints[0].label.contains("bool"));
-}
-
-#[test]
-fn ls2_8_inlay_hint_for_array() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("let arr = [1, 2, 3]");
-    assert!(!hints.is_empty());
-}
-
-#[test]
-fn ls2_9_multiple_let_bindings() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("let x = 1\nlet y = 2\nlet z = 3");
-    assert_eq!(hints.len(), 3);
-}
-
-#[test]
-fn ls2_10_inlay_hint_position() {
-    use crate::lsp::completion::InlayHintProvider;
-    let provider = InlayHintProvider::new();
-    let hints = provider.compute_inlay_hints("let x = 42");
-    assert!(!hints.is_empty());
-    assert_eq!(hints[0].line, 0);
-}
-
 // Sprint LS3: Completion Provider
 
-#[test]
-fn ls3_1_completion_provider_creation() {
-    use crate::lsp::completion::CompletionProvider;
-    let provider = CompletionProvider::new();
-    let _ = provider; // just verifies it compiles
-}
-
-#[test]
-fn ls3_2_default_completions() {
-    use crate::lsp::completion::{CompletionProvider, CompletionTrigger};
-    let provider = CompletionProvider::new();
-    let result = provider.complete_at("", 0, 0, CompletionTrigger::Default);
-    assert!(!result.is_empty()); // Should have builtins + keywords
-}
-
-#[test]
-fn ls3_3_keyword_completions() {
-    use crate::lsp::completion::{CompletionKind, CompletionProvider, CompletionTrigger};
-    let provider = CompletionProvider::new();
-    let result = provider.complete_at("", 0, 0, CompletionTrigger::Default);
-    let has_keywords = result.iter().any(|c| c.kind == CompletionKind::Keyword);
-    assert!(has_keywords);
-}
-
-#[test]
-fn ls3_4_builtin_completions() {
-    use crate::lsp::completion::{CompletionKind, CompletionProvider, CompletionTrigger};
-    let provider = CompletionProvider::new();
-    let result = provider.complete_at("", 0, 0, CompletionTrigger::Default);
-    let has_builtins = result.iter().any(|c| c.kind == CompletionKind::Builtin);
-    assert!(has_builtins);
-}
-
-#[test]
-fn ls3_5_completion_candidate_fields() {
-    use crate::lsp::completion::{CompletionCandidate, CompletionKind};
-    let candidate = CompletionCandidate {
-        label: "println".into(),
-        kind: CompletionKind::Builtin,
-        detail: Some("fn(args...) -> void".into()),
-        insert_text: "println".into(),
-    };
-    assert_eq!(candidate.label, "println");
-    assert_eq!(candidate.kind, CompletionKind::Builtin);
-}
-
-#[test]
-fn ls3_6_completion_trigger_variants() {
-    use crate::lsp::completion::CompletionTrigger;
-    let triggers = [
-        CompletionTrigger::Dot,
-        CompletionTrigger::DoubleColon,
-        CompletionTrigger::Angle,
-        CompletionTrigger::Default,
-    ];
-    assert_eq!(triggers.len(), 4);
-}
-
-#[test]
-fn ls3_7_completion_kind_variants() {
-    use crate::lsp::completion::CompletionKind;
-    let kinds = [
-        CompletionKind::Function,
-        CompletionKind::Variable,
-        CompletionKind::Struct,
-        CompletionKind::Enum,
-        CompletionKind::Field,
-        CompletionKind::Module,
-        CompletionKind::Keyword,
-        CompletionKind::Builtin,
-    ];
-    assert_eq!(kinds.len(), 8);
-}
-
-#[test]
-fn ls3_8_completion_has_println() {
-    use crate::lsp::completion::{CompletionProvider, CompletionTrigger};
-    let provider = CompletionProvider::new();
-    let result = provider.complete_at("", 0, 0, CompletionTrigger::Default);
-    let has_println = result.iter().any(|c| c.label == "println");
-    assert!(has_println);
-}
-
-#[test]
-fn ls3_9_completion_has_fn_keyword() {
-    use crate::lsp::completion::{CompletionProvider, CompletionTrigger};
-    let provider = CompletionProvider::new();
-    let result = provider.complete_at("", 0, 0, CompletionTrigger::Default);
-    let has_fn = result.iter().any(|c| c.label == "fn");
-    assert!(has_fn);
-}
-
-#[test]
-fn ls3_10_completion_has_let_keyword() {
-    use crate::lsp::completion::{CompletionProvider, CompletionTrigger};
-    let provider = CompletionProvider::new();
-    let result = provider.complete_at("", 0, 0, CompletionTrigger::Default);
-    let has_let = result.iter().any(|c| c.label == "let");
-    assert!(has_let);
-}
-
 // Sprint LS4: Workspace Symbols & Rename
-
-#[test]
-fn ls4_1_workspace_symbol_provider() {
-    use crate::lsp::completion::WorkspaceSymbolProvider;
-    let provider = WorkspaceSymbolProvider::new();
-    let symbols = provider.search_symbols("fn hello() { }", "hello");
-    assert!(!symbols.is_empty());
-}
-
-#[test]
-fn ls4_2_workspace_symbol_kinds() {
-    use crate::lsp::completion::WorkspaceSymbolKind;
-    let kinds = [
-        WorkspaceSymbolKind::Function,
-        WorkspaceSymbolKind::Struct,
-        WorkspaceSymbolKind::Enum,
-        WorkspaceSymbolKind::Trait,
-        WorkspaceSymbolKind::Constant,
-        WorkspaceSymbolKind::Module,
-    ];
-    assert_eq!(kinds.len(), 6);
-}
-
-#[test]
-fn ls4_3_workspace_find_struct() {
-    use crate::lsp::completion::WorkspaceSymbolProvider;
-    let provider = WorkspaceSymbolProvider::new();
-    let symbols = provider.search_symbols("struct Point { x: i32, y: i32 }", "Point");
-    assert!(!symbols.is_empty());
-    assert_eq!(symbols[0].name, "Point");
-}
-
-#[test]
-fn ls4_4_workspace_find_enum() {
-    use crate::lsp::completion::WorkspaceSymbolProvider;
-    let provider = WorkspaceSymbolProvider::new();
-    let symbols = provider.search_symbols("enum Color { Red, Green, Blue }", "Color");
-    assert!(!symbols.is_empty());
-}
-
-#[test]
-fn ls4_5_rename_provider_creation() {
-    use crate::lsp::completion::RenameProvider;
-    let provider = RenameProvider::new();
-    let _ = provider;
-}
-
-#[test]
-fn ls4_6_find_references() {
-    use crate::lsp::completion::RenameProvider;
-    let provider = RenameProvider::new();
-    let refs = provider
-        .find_all_references(
-            "let x = 1
-let y = x + 1",
-            0,
-            4,
-        )
-        .unwrap();
-    assert!(refs.len() >= 2); // definition + usage
-}
-
-#[test]
-fn ls4_7_rename_symbol() {
-    use crate::lsp::completion::RenameProvider;
-    let provider = RenameProvider::new();
-    let edits = provider
-        .rename_symbol(
-            "let x = 1
-let y = x",
-            0,
-            4,
-            "foo",
-        )
-        .unwrap();
-    assert!(!edits.is_empty());
-}
-
-#[test]
-fn ls4_8_workspace_empty_query() {
-    use crate::lsp::completion::WorkspaceSymbolProvider;
-    let provider = WorkspaceSymbolProvider::new();
-    let symbols = provider.search_symbols("fn hello() { }", "");
-    // Empty query returns all symbols.
-    assert!(!symbols.is_empty());
-}
-
-#[test]
-fn ls4_9_lsp_error_variants() {
-    use crate::lsp::completion::LspError;
-    let err = LspError::ParseFailed {
-        message: "test".into(),
-    };
-    let msg = format!("{err}");
-    assert!(msg.contains("test"));
-}
-
-#[test]
-fn ls4_10_workspace_symbol_fields() {
-    use crate::lsp::completion::{WorkspaceSymbol, WorkspaceSymbolKind};
-    let sym = WorkspaceSymbol {
-        name: "main".into(),
-        kind: WorkspaceSymbolKind::Function,
-        file: "<source>".into(),
-        line: 0,
-        container_name: None,
-    };
-    assert_eq!(sym.name, "main");
-    assert_eq!(sym.line, 0);
-}
 
 // ===================================================================
 // Sub-Option 5C — GPU Compute Shaders (GS1-GS4)
@@ -3512,122 +3211,6 @@ fn gs3_10_memory_space_variants() {
 // Sprint GS4: Auto-Dispatch & Fusion
 
 #[test]
-fn gs4_1_fusion_graph_creation() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![],
-            output_elements: 1024,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 1024,
-        },
-    ];
-    let graph = FusionGraph::new(ops);
-    assert_eq!(graph.ops.len(), 2);
-}
-
-#[test]
-fn gs4_2_fusion_analysis() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![],
-            output_elements: 1024,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseBinary,
-            inputs: vec![0],
-            output_elements: 1024,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    assert!(graph.num_fusions() >= 1);
-}
-
-#[test]
-fn gs4_3_can_fuse_elementwise() {
-    use crate::gpu_codegen::fusion::{GpuOp, OpKind, can_fuse};
-    let producer = GpuOp {
-        id: 0,
-        kind: OpKind::ElementWiseUnary,
-        inputs: vec![],
-        output_elements: 512,
-    };
-    let consumer = GpuOp {
-        id: 1,
-        kind: OpKind::ElementWiseBinary,
-        inputs: vec![0],
-        output_elements: 512,
-    };
-    assert!(can_fuse(&producer, &consumer));
-}
-
-#[test]
-fn gs4_4_cannot_fuse_matmul_reduction() {
-    use crate::gpu_codegen::fusion::{GpuOp, OpKind, can_fuse};
-    let producer = GpuOp {
-        id: 0,
-        kind: OpKind::Matmul,
-        inputs: vec![],
-        output_elements: 1024,
-    };
-    let consumer = GpuOp {
-        id: 1,
-        kind: OpKind::Reduction,
-        inputs: vec![0],
-        output_elements: 1,
-    };
-    assert!(!can_fuse(&producer, &consumer));
-}
-
-#[test]
-fn gs4_5_op_kind_display() {
-    use crate::gpu_codegen::fusion::OpKind;
-    assert_eq!(format!("{}", OpKind::Matmul), "Matmul");
-    assert_eq!(format!("{}", OpKind::Softmax), "Softmax");
-}
-
-#[test]
-fn gs4_6_device_allocator_creation() {
-    use crate::gpu_codegen::gpu_memory::DeviceAllocator;
-    let alloc = DeviceAllocator::new(0, 1024 * 1024, 4 * 1024 * 1024);
-    let stats = alloc.stats();
-    assert_eq!(stats.used_bytes, 0);
-}
-
-#[test]
-fn gs4_7_device_allocator_alloc_free() {
-    use crate::gpu_codegen::gpu_memory::DeviceAllocator;
-    let mut alloc = DeviceAllocator::new(0, 1024 * 1024, 4 * 1024 * 1024);
-    let a = alloc.allocate(4096).unwrap();
-    assert_eq!(a.size, 4096);
-    assert!(a.in_use);
-    let stats = alloc.stats();
-    assert_eq!(stats.used_bytes, 4096);
-    alloc.free(a.id).unwrap();
-    let stats2 = alloc.stats();
-    assert_eq!(stats2.used_bytes, 0);
-}
-
-#[test]
-fn gs4_8_device_allocator_oom() {
-    use crate::gpu_codegen::gpu_memory::{AllocError, DeviceAllocator};
-    let mut alloc = DeviceAllocator::new(0, 1024, 1024);
-    let result = alloc.allocate(2048);
-    assert!(matches!(result, Err(AllocError::OutOfMemory { .. })));
-}
-
-#[test]
 fn gs4_9_gpu_backend_display() {
     use crate::gpu_codegen::spirv::GpuBackend;
     assert_eq!(format!("{}", GpuBackend::Ptx), "ptx");
@@ -3841,106 +3424,6 @@ fn pr2_10_version_constraint_tilde() {
 
 // Sprint PR3: Signing & Bundles
 
-#[test]
-fn pr3_1_oidc_authenticate() {
-    use crate::package::signing::oidc_authenticate;
-    let token = oidc_authenticate("github").unwrap();
-    assert!(!token.identity.is_empty());
-}
-
-#[test]
-fn pr3_2_request_certificate() {
-    use crate::package::signing::{oidc_authenticate, request_certificate};
-    let oidc = oidc_authenticate("github").unwrap();
-    let cert = request_certificate(&oidc).unwrap();
-    assert!(cert.pem.contains("CERTIFICATE"));
-}
-
-#[test]
-fn pr3_3_sign_package() {
-    use crate::package::signing::{oidc_authenticate, request_certificate, sign_package};
-    let oidc = oidc_authenticate("github").unwrap();
-    let cert = request_certificate(&oidc).unwrap();
-    let sig = sign_package("sha256:deadbeef", &cert).unwrap();
-    assert!(!sig.bytes.is_empty());
-}
-
-#[test]
-fn pr3_4_rekor_submit() {
-    use crate::package::signing::{
-        oidc_authenticate, request_certificate, sign_package, submit_to_rekor,
-    };
-    let oidc = oidc_authenticate("github").unwrap();
-    let cert = request_certificate(&oidc).unwrap();
-    let sig = sign_package("sha256:abcdef", &cert).unwrap();
-    let entry = submit_to_rekor(&sig, &cert, "sha256:abcdef").unwrap();
-    assert!(entry.log_index > 0);
-}
-
-#[test]
-fn pr3_5_signature_bundle_roundtrip() {
-    use crate::package::signing::{
-        FjSignatureBundle, oidc_authenticate, request_certificate, sign_package, submit_to_rekor,
-    };
-    let oidc = oidc_authenticate("github").unwrap();
-    let cert = request_certificate(&oidc).unwrap();
-    let sig = sign_package("sha256:112233", &cert).unwrap();
-    let rekor = submit_to_rekor(&sig, &cert, "sha256:112233").unwrap();
-    let bundle = FjSignatureBundle::new(&cert, &sig, &rekor);
-    let json = bundle.to_json();
-    let restored = FjSignatureBundle::from_json(&json).unwrap();
-    assert!(!restored.signature.is_empty());
-}
-
-#[test]
-fn pr3_6_signing_config_default() {
-    use crate::package::signing::SigningConfig;
-    let config = SigningConfig::default();
-    assert!(!config.fulcio_url.is_empty());
-    assert!(!config.rekor_url.is_empty());
-}
-
-#[test]
-fn pr3_7_sbom_document_creation() {
-    use crate::package::sbom::{SbomDocument, SbomFormat};
-    let doc = SbomDocument::new(SbomFormat::CycloneDx);
-    assert!(doc.packages.is_empty());
-}
-
-#[test]
-fn pr3_8_sbom_add_package() {
-    use crate::package::sbom::{SbomDocument, SbomFormat, SbomPackage};
-    let mut doc = SbomDocument::new(SbomFormat::Spdx);
-    doc.add_package(SbomPackage::new(
-        "serde",
-        "1.0.0",
-        "sha256:abc",
-        Some("MIT".into()),
-    ));
-    assert_eq!(doc.packages.len(), 1);
-}
-
-#[test]
-fn pr3_9_generate_sbom() {
-    use crate::package::sbom::{DepInfo, SbomFormat, generate_sbom};
-    let deps = vec![DepInfo {
-        name: "serde".into(),
-        version: "1.0.0".into(),
-        sha256: "abc".into(),
-        license: Some("MIT".into()),
-        dev_only: false,
-    }];
-    let json = generate_sbom("test-project", &deps, SbomFormat::CycloneDx).unwrap();
-    assert!(json.contains("test-project"));
-}
-
-#[test]
-fn pr3_10_sbom_format_variants() {
-    use crate::package::sbom::SbomFormat;
-    let formats = [SbomFormat::CycloneDx, SbomFormat::Spdx];
-    assert_eq!(formats.len(), 2);
-}
-
 // Sprint PR4: Security & Audit
 
 #[test]
@@ -4045,28 +3528,9 @@ fn pr4_10_audit_report_count() {
 //
 // 2026-05-12 Path C SMT-freeze (Compass §5.1): n1_1..n1_6 + n1_9 + n1_10
 // removed alongside deletion of verify::{smt,certification,pipeline}.
-// See docs/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md +
+// See docs/archive/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md +
 // docs/decisions/2026-05-12-verify-path-c-deletion.md.
 // n1_7 + n1_8 retained — they exercise verify::symbolic (production-live).
-
-#[test]
-fn n1_7_symbolic_engine_creation() {
-    use crate::verify::symbolic::SymbolicEngine;
-    let mut engine = SymbolicEngine::new();
-    engine.init_symbolic_var("addr");
-    engine.complete_paths();
-    let _ = engine; // verifies creation and basic ops
-}
-
-#[test]
-fn n1_8_symbolic_engine_property_check() {
-    use crate::verify::symbolic::SymbolicEngine;
-    let mut engine = SymbolicEngine::new();
-    engine.init_symbolic_var("size");
-    let counterexamples = engine.check_property("size >= 0", "kernel.fj", 42);
-    // Symbolic vars are unconstrained, so may find counterexample
-    let _ = counterexamples;
-}
 
 // Sprint N2: Kernel Optimization
 
@@ -4199,41 +3663,6 @@ fn n4_4_dispatch_decision_cpu() {
     };
     let decision = decide_dispatch(&workload, &DeviceSet::cpu_only());
     assert_eq!(format!("{:?}", decision.primary), "Cpu");
-}
-
-#[test]
-fn n4_5_fusion_graph_matmul() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::Matmul,
-            inputs: vec![],
-            output_elements: 1024,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 1024,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    // Matmul + elementwise should fuse
-    assert!(graph.total_fused_ops() >= 1);
-}
-
-#[test]
-fn n4_6_device_allocator_multiple() {
-    use crate::gpu_codegen::gpu_memory::DeviceAllocator;
-    let mut alloc = DeviceAllocator::new(0, 1024 * 1024, 4 * 1024 * 1024);
-    let a1 = alloc.allocate(1024).unwrap();
-    let a2 = alloc.allocate(2048).unwrap();
-    let stats = alloc.stats();
-    assert_eq!(stats.used_bytes, 3072);
-    alloc.free(a1.id).unwrap();
-    alloc.free(a2.id).unwrap();
 }
 
 #[test]
@@ -4378,24 +3807,6 @@ fn n6_7_ptx_type_all() {
 }
 
 #[test]
-fn n6_8_fusion_no_fuse_independent() {
-    use crate::gpu_codegen::fusion::{GpuOp, OpKind, can_fuse};
-    let a = GpuOp {
-        id: 0,
-        kind: OpKind::ElementWiseUnary,
-        inputs: vec![],
-        output_elements: 100,
-    };
-    let b = GpuOp {
-        id: 1,
-        kind: OpKind::ElementWiseUnary,
-        inputs: vec![],
-        output_elements: 100,
-    };
-    assert!(!can_fuse(&a, &b)); // b doesn't depend on a
-}
-
-#[test]
 fn n6_9_memory_manager_default() {
     use crate::runtime::os::memory::MemoryManager;
     let mm = MemoryManager::with_default_size();
@@ -4405,21 +3816,6 @@ fn n6_9_memory_manager_default() {
 // 2026-05-12 Path C SMT-freeze: n6_10 (smt) removed.
 
 // Sprint N7: Userland Libraries
-
-#[test]
-fn n7_6_ffi_mangle_name() {
-    use crate::ffi_v2::cpp::mangle_name;
-    let mangled = mangle_name(&["std".into()], "sort", &[]);
-    assert!(!mangled.is_empty());
-}
-
-#[test]
-fn n7_7_ffi_demangle_name() {
-    use crate::ffi_v2::cpp::{demangle_name, mangle_name};
-    let mangled = mangle_name(&[], "hello", &[]);
-    let demangled = demangle_name(&mangled);
-    assert!(demangled.contains("hello"));
-}
 
 // Sprint N8: GUI Framework
 
@@ -4475,34 +3871,6 @@ fn n8_8_memory_alloc_free_reuse() {
 
 // 2026-05-12 Path C SMT-freeze: n8_9 (smt) removed.
 
-#[test]
-fn n8_10_fusion_total_ops() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![],
-            output_elements: 100,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 100,
-        },
-        GpuOp {
-            id: 2,
-            kind: OpKind::ElementWiseBinary,
-            inputs: vec![1],
-            output_elements: 100,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    assert!(graph.total_fused_ops() >= 2);
-}
-
 // Sprint N9: Package Manager
 
 #[test]
@@ -4539,40 +3907,12 @@ fn n9_4_version_constraint_exact() {
 }
 
 #[test]
-fn n9_7_sbom_spdx() {
-    use crate::package::sbom::{DepInfo, SbomFormat, generate_sbom};
-    let deps = vec![DepInfo {
-        name: "core".into(),
-        version: "1.0.0".into(),
-        sha256: "abc".into(),
-        license: Some("MIT".into()),
-        dev_only: false,
-    }];
-    let spdx = generate_sbom("fajaros", &deps, SbomFormat::Spdx).unwrap();
-    assert!(spdx.contains("fajaros"));
-}
-
-#[test]
 fn n9_8_audit_empty_db() {
     use crate::package::audit::{AdvisoryDatabase, audit_dependencies};
     let db = AdvisoryDatabase::new();
     let deps = vec![("anything".into(), "1.0.0".into())];
     let report = audit_dependencies(&deps, &db);
     assert_eq!(report.finding_count(), 0);
-}
-
-#[test]
-fn n9_9_signing_full_flow() {
-    use crate::package::signing::{
-        FjSignatureBundle, oidc_authenticate, request_certificate, sign_package, submit_to_rekor,
-    };
-    let oidc = oidc_authenticate("github").unwrap();
-    let cert = request_certificate(&oidc).unwrap();
-    let sig = sign_package("sha256:pkg-hash", &cert).unwrap();
-    let rekor = submit_to_rekor(&sig, &cert, "sha256:pkg-hash").unwrap();
-    let bundle = FjSignatureBundle::new(&cert, &sig, &rekor);
-    let json = bundle.to_json();
-    assert!(json.contains("certificate_pem"));
 }
 
 #[test]
@@ -4629,26 +3969,6 @@ fn n10_4_registry_yank_nonexistent() {
 }
 
 #[test]
-fn n10_7_ffi_generate_class() {
-    use crate::ffi_v2::cpp::{CppClass, generate_class_binding};
-    let class = CppClass {
-        name: "Widget".into(),
-        namespace: vec![],
-        bases: vec![],
-        fields: vec![],
-        methods: vec![],
-        constructors: vec![],
-        has_destructor: false,
-        is_abstract: false,
-        template_params: vec![],
-        size_bytes: 0,
-        align_bytes: 0,
-    };
-    let binding = generate_class_binding(&class);
-    assert!(binding.contains("Widget"));
-}
-
-#[test]
 fn n10_8_memory_manager_stress() {
     use crate::runtime::os::memory::MemoryManager;
     let mut mm = MemoryManager::new(16 * 1024 * 1024);
@@ -4686,76 +4006,6 @@ fn w1_1_ffi_bindgen_config() {
         "bindings.fj",
     );
     assert_eq!(config.source_path, "opencv2/core.hpp");
-}
-
-#[test]
-fn w1_2_cpp_mangle_with_namespace() {
-    use crate::ffi_v2::cpp::{CppType, mangle_name};
-    let mangled = mangle_name(&["cv".into()], "imread", &[CppType::String]);
-    assert!(!mangled.is_empty());
-}
-
-#[test]
-fn w1_3_cpp_class_binding() {
-    use crate::ffi_v2::cpp::{CppClass, CppFunction, CppIntSize, CppType, generate_class_binding};
-    let class = CppClass {
-        name: "Mat".into(),
-        namespace: vec![],
-        bases: vec![],
-        fields: vec![],
-        methods: vec![CppFunction {
-            name: "rows".into(),
-            namespace: vec![],
-            return_type: CppType::Int(CppIntSize::I32),
-            params: vec![],
-            is_const: true,
-            is_static: false,
-            is_virtual: false,
-            is_noexcept: false,
-            template_params: vec![],
-        }],
-        constructors: vec![],
-        has_destructor: true,
-        is_abstract: false,
-        template_params: vec![],
-        size_bytes: 0,
-        align_bytes: 0,
-    };
-    let binding = generate_class_binding(&class);
-    assert!(binding.contains("Mat"));
-    assert!(binding.contains("rows"));
-}
-
-#[test]
-fn w1_4_cpp_demangle() {
-    use crate::ffi_v2::cpp::demangle_name;
-    let result =
-        demangle_name("_ZN2cv6imreadERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEi");
-    assert!(result.contains("imread") || result.contains("unknown"));
-}
-
-#[test]
-fn w1_5_ffi_fajar_bindings() {
-    use crate::ffi_v2::cpp::{
-        CppDecl, CppFunction, CppIntSize, CppParam, CppType, generate_fajar_bindings,
-    };
-    let decls = vec![CppDecl::Function(CppFunction {
-        name: "detect_faces".into(),
-        namespace: vec![],
-        return_type: CppType::Int(CppIntSize::I32),
-        params: vec![CppParam {
-            name: "img".into(),
-            param_type: CppType::Pointer(Box::new(CppType::Void)),
-            has_default: false,
-        }],
-        is_static: false,
-        is_const: false,
-        is_virtual: false,
-        is_noexcept: false,
-        template_params: vec![],
-    })];
-    let fj = generate_fajar_bindings(&decls);
-    assert!(fj.contains("detect_faces"));
 }
 
 #[test]
@@ -4873,51 +4123,6 @@ fn w3_3_interpreter_dense_layer() {
 // 2026-05-12 Path C SMT-freeze: w3_7 (smt) removed.
 
 #[test]
-fn w3_8_fusion_chain() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::Matmul,
-            inputs: vec![],
-            output_elements: 3584,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 3584,
-        }, // relu
-        GpuOp {
-            id: 2,
-            kind: OpKind::Matmul,
-            inputs: vec![1],
-            output_elements: 280,
-        },
-        GpuOp {
-            id: 3,
-            kind: OpKind::Softmax,
-            inputs: vec![2],
-            output_elements: 280,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    assert!(graph.num_fusions() >= 1);
-}
-
-#[test]
-fn w3_9_device_alloc_gpu_memory() {
-    use crate::gpu_codegen::gpu_memory::DeviceAllocator;
-    let mut alloc = DeviceAllocator::new(0, 256 * 1024 * 1024, 512 * 1024 * 1024);
-    // Allocate space for MNIST weights
-    let _w1 = alloc.allocate(784 * 128 * 4).unwrap(); // 784→128 f32
-    let _w2 = alloc.allocate(128 * 10 * 4).unwrap(); // 128→10 f32
-    let stats = alloc.stats();
-    assert!(stats.used_bytes > 0);
-}
-
-#[test]
 fn w3_10_interpreter_relu() {
     let mut interp = Interpreter::new();
     let result =
@@ -4926,18 +4131,6 @@ fn w3_10_interpreter_relu() {
 }
 
 // Sprint W4: PyTorch Model Inference
-
-#[test]
-fn w4_1_ffi_python_types() {
-    use crate::ffi_v2::cpp::{CppIntSize, CppType};
-    let types = [
-        CppType::Int(CppIntSize::I32),
-        CppType::Float,
-        CppType::Double,
-        CppType::Void,
-    ];
-    assert_eq!(types.len(), 4);
-}
 
 #[test]
 fn w4_2_interpreter_softmax() {
@@ -4965,53 +4158,6 @@ fn w4_5_interpreter_transpose() {
     let mut interp = Interpreter::new();
     let result = interp.eval_source("let t = zeros(3, 5)\nlet r = transpose(t)\nshape(r)");
     assert!(result.is_ok());
-}
-
-#[test]
-fn w4_6_ffi_class_with_methods() {
-    use crate::ffi_v2::cpp::{CppClass, CppFunction, CppParam, CppType, generate_class_binding};
-    let class = CppClass {
-        name: "TorchModel".into(),
-        namespace: vec![],
-        bases: vec![],
-        fields: vec![],
-        methods: vec![
-            CppFunction {
-                name: "forward".into(),
-                namespace: vec![],
-                return_type: CppType::Pointer(Box::new(CppType::Float)),
-                params: vec![CppParam {
-                    name: "input".into(),
-                    param_type: CppType::Pointer(Box::new(CppType::Float)),
-                    has_default: false,
-                }],
-                is_const: false,
-                is_static: false,
-                is_virtual: true,
-                is_noexcept: false,
-                template_params: vec![],
-            },
-            CppFunction {
-                name: "eval".into(),
-                namespace: vec![],
-                return_type: CppType::Void,
-                params: vec![],
-                is_const: false,
-                is_static: false,
-                is_virtual: false,
-                is_noexcept: false,
-                template_params: vec![],
-            },
-        ],
-        constructors: vec![],
-        has_destructor: true,
-        is_abstract: false,
-        template_params: vec![],
-        size_bytes: 0,
-        align_bytes: 0,
-    };
-    let binding = generate_class_binding(&class);
-    assert!(binding.contains("forward"));
 }
 
 #[test]
@@ -5176,13 +4322,6 @@ m = map_insert(m, "key", "value")
 map_get(m, "key")"#,
     );
     assert!(result.is_ok());
-}
-
-#[test]
-fn w6_5_ffi_mangle_params() {
-    use crate::ffi_v2::cpp::{CppType, mangle_name};
-    let m = mangle_name(&["serde".into()], "to_json", &[CppType::String]);
-    assert!(!m.is_empty());
 }
 
 #[test]
@@ -5514,36 +4653,6 @@ fn w10_4_registry_full_workflow() {
     let c = VersionConstraint::parse("^1.0.0").unwrap();
     let v = reg.resolve("web-app", &c).unwrap();
     assert_eq!(v, SemVer::new(1, 1, 0));
-}
-
-#[test]
-fn w10_5_sbom_full_project() {
-    use crate::package::sbom::{DepInfo, SbomFormat, generate_sbom};
-    let deps = vec![
-        DepInfo {
-            name: "http-fj".into(),
-            version: "1.0.0".into(),
-            sha256: "aaa".into(),
-            license: Some("MIT".into()),
-            dev_only: false,
-        },
-        DepInfo {
-            name: "db-fj".into(),
-            version: "0.5.0".into(),
-            sha256: "bbb".into(),
-            license: Some("Apache-2.0".into()),
-            dev_only: false,
-        },
-        DepInfo {
-            name: "test-fj".into(),
-            version: "1.0.0".into(),
-            sha256: "ccc".into(),
-            license: Some("MIT".into()),
-            dev_only: true,
-        },
-    ];
-    let sbom = generate_sbom("fullstack-app", &deps, SbomFormat::CycloneDx).unwrap();
-    assert!(sbom.contains("fullstack-app"));
 }
 
 #[test]

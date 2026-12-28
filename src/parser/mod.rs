@@ -21,7 +21,6 @@ pub mod ast;
 mod expr;
 mod items;
 pub mod pratt;
-pub mod recovery;
 
 use ast::*;
 use pratt::*;

@@ -3,7 +3,7 @@
 > **Date:** 2026-05-02
 > **Predecessor:** `docs/HONEST_AUDIT_V26.md` (2026-04-11)
 > **Scope:** Hands-on re-audit of Fajar Lang post V27/V27.5/V28.5/V29.P1-P3/V30/V30.SIM/V30.GEMMA3/V31.B.P2/V31.C/V31.D/V31.4 (~3 weeks of changes since V26)
-> **Method:** 6-phase structured audit per `docs/HONEST_AUDIT_V32_PLAN.md`. Hand-verified with runnable commands per CLAUDE.md §6.8 R2. Per-phase findings in `HONEST_AUDIT_V32_PHASE_{1..5}_FINDINGS.md`.
+> **Method:** 6-phase structured audit per `docs/archive/HONEST_AUDIT_V32_PLAN.md`. Hand-verified with runnable commands per CLAUDE.md §6.8 R2. Per-phase findings in `HONEST_AUDIT_V32_PHASE_{1..5}_FINDINGS.md`.
 > **Author:** Claude Opus 4.7 (1M context) + Fajar (PrimeCore.id)
 > **Total effort:** ~7h actual (vs 20-31h estimated — -65%; agent-batching + V26's groundwork made bulk verification fast)
 
@@ -183,7 +183,7 @@ Per §3 above: 5 numerical claims drift beyond ±5% tolerance:
 
 **4-fix follow-up COMPLETE 2026-05-02.** Items 1-4 closed; item 5
 remains opportunistic. Total follow-up effort ~90 min vs plan 145 min
-= -38%, well under 3h cap. See `docs/HONEST_AUDIT_V32_FOLLOWUP_PLAN.md`
+= -38%, well under 3h cap. See `docs/archive/HONEST_AUDIT_V32_FOLLOWUP_PLAN.md`
 for the followup plan; commits chain from `bc0f7020` to `3f4aaeea`.
 
 **Items 1-4 = ~3 hours total** (actual: 90 min, -38% under estimate),

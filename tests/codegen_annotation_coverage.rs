@@ -5,7 +5,7 @@
 // test fails, the lexer will reject the annotation as "unknown" before
 // the codegen ever sees it, causing the silent-build-failure pattern
 // that led to V29.P1 in the first place (see
-// `docs/V29_P1_COMPILER_ENHANCEMENT_PLAN.md` for full context).
+// `docs/archive/V29_P1_COMPILER_ENHANCEMENT_PLAN.md` for full context).
 //
 // Closes the bug class permanently — future codegen contributors who
 // add a match arm in `apply_function_attributes` without wiring the
@@ -46,7 +46,7 @@ fn codegen_annotations_all_present_in_lexer() {
          entries: {:?}. Add them to `src/lexer/token.rs` ANNOTATIONS \
          HashMap or the compiler will silently reject code using them. \
          This is the V29.P1 prevention layer (see \
-         docs/V29_P1_COMPILER_ENHANCEMENT_PLAN.md §7).",
+         docs/archive/V29_P1_COMPILER_ENHANCEMENT_PLAN.md §7).",
         missing
     );
 }

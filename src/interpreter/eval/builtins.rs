@@ -2288,7 +2288,6 @@ impl Interpreter {
                     .into());
                 }
                 let size = Self::count_arg("const_alloc: size", &args[0], 1)?;
-                let _target = crate::const_alloc::TargetInfo::x86_64();
                 let alloc = crate::const_alloc::ConstAllocation {
                     name: "const_buffer".to_string(),
                     bytes: vec![0u8; size],
@@ -3997,7 +3996,7 @@ impl Interpreter {
             return self.builtin_db_rollback(args);
         }
         // CQ1.4 (2026-05-09): Crypto signing builtins.
-        // Per docs/CQ1_4_RSA_B0_FINDINGS.md §3 Option B.
+        // Per docs/archive/CQ1_4_RSA_B0_FINDINGS.md §3 Option B.
         if name == "rsa_generate_2048" {
             return self.builtin_rsa_generate_2048(args);
         }
@@ -4803,7 +4802,7 @@ impl Interpreter {
 
     // ════════════════════════════════════════════════════════════════════
     // CQ1.4 (2026-05-09): Crypto signing builtins (RSA + ed25519 + sha256)
-    // Per docs/CQ1_4_RSA_B0_FINDINGS.md §3 Option B. All byte-array I/O
+    // Per docs/archive/CQ1_4_RSA_B0_FINDINGS.md §3 Option B. All byte-array I/O
     // is hex-encoded as `str` for .fj-source ergonomics.
     // ════════════════════════════════════════════════════════════════════
 

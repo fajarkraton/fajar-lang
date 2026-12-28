@@ -3,7 +3,7 @@
 > **Date:** 2026-05-12
 > **Owner:** Fajar (user decision after B0)
 > **Status:** ✅ Decided — Action C (mixed: delete metal+hlsl, freeze spirv)
-> **B0 source:** `docs/GPU_CODEGEN_SIMPLIFICATION_B0_FINDINGS.md`
+> **B0 source:** `docs/archive/GPU_CODEGEN_SIMPLIFICATION_B0_FINDINGS.md`
 > **Compass source:** `docs/1/STRATEGIC_COMPASS.md` §5.1 (GPU codegen row,
 > verdict "Sederhanakan")
 > **Plan Hygiene §6.8 R6:** This file is the committed decision.
@@ -141,8 +141,8 @@ B0 step.
 
 ## References
 
-- B0: `docs/GPU_CODEGEN_SIMPLIFICATION_B0_FINDINGS.md`
-- Compass §5 audit: `docs/COMPASS_5_FREEZE_CANDIDATES_B0_FINDINGS.md`
+- B0: `docs/archive/GPU_CODEGEN_SIMPLIFICATION_B0_FINDINGS.md`
+- Compass §5 audit: `docs/archive/COMPASS_5_FREEZE_CANDIDATES_B0_FINDINGS.md`
 - Source compass: `docs/1/STRATEGIC_COMPASS.md` §5.1
 - Predecessor decisions (same session):
   - `docs/decisions/2026-05-12-cranelift-builtin-list-shape.md` (B-δ)

@@ -17,11 +17,6 @@
 //! ONNX model → optimize → quantize → partition → compile → run
 //! ```
 
-pub mod openvino;
-pub mod pipeline;
-pub mod qnn;
-pub mod xdna;
-
 use serde::Serialize;
 
 // ═══════════════════════════════════════════════════════════════════════

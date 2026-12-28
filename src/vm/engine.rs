@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
-use crate::interpreter::RuntimeError;
 use crate::interpreter::value::Value;
+use crate::interpreter::{EvalError, Interpreter, RuntimeError};
+use crate::parser::ast::{BinOp, UnaryOp};
 
 use super::chunk::Chunk;
 use super::instruction::Op;
@@ -52,6 +53,9 @@ pub struct VM {
     output: Vec<String>,
     /// Whether to capture output instead of printing.
     capture_output: bool,
+    /// The interpreter whose builtins the VM calls, see
+    /// [`Self::call_builtin`]. It runs no program.
+    builtins: Interpreter,
 }
 
 impl VM {
@@ -65,6 +69,7 @@ impl VM {
             ip: 0,
             output: Vec::new(),
             capture_output: false,
+            builtins: Interpreter::new(),
         }
     }
 
@@ -72,6 +77,7 @@ impl VM {
     pub fn new_capturing(chunk: Chunk) -> Self {
         let mut vm = Self::new(chunk);
         vm.capture_output = true;
+        vm.builtins = Interpreter::new_capturing();
         vm
     }
 
@@ -168,25 +174,25 @@ impl VM {
         self.frames.last().map_or(0, |f| f.stack_base)
     }
 
-    fn binary_op(
-        &mut self,
-        f: impl FnOnce(Value, Value) -> Result<Value, RuntimeError>,
-    ) -> Result<(), RuntimeError> {
+    /// Applies a binary operator to the two values on top of the stack:
+    /// the operator of the interpreter, so that the two engines cannot
+    /// differ. The VM had its own, in which a shift by 64 or by a negative
+    /// count was a Rust panic, `[1] + [2]` a type error, and `==` on two
+    /// arrays false.
+    fn binary(&mut self, op: BinOp) -> Result<(), RuntimeError> {
         let b = self.pop()?;
         let a = self.pop()?;
-        let result = f(a, b)?;
+        let result = from_interpreter(self.builtins.binary_on_values(a, op, b))?;
         self.push(result);
         Ok(())
     }
 
-    fn compare_op(
-        &mut self,
-        check: impl FnOnce(std::cmp::Ordering) -> bool,
-    ) -> Result<(), RuntimeError> {
-        let b = self.pop()?;
-        let a = self.pop()?;
-        let ord = compare_values(&a, &b)?;
-        self.push(Value::Bool(check(ord)));
+    /// Applies a unary operator to the value on top of the stack, as
+    /// [`Self::binary`] does for two.
+    fn unary(&mut self, op: UnaryOp) -> Result<(), RuntimeError> {
+        let value = self.pop()?;
+        let result = from_interpreter(self.builtins.unary_on_value(op, value))?;
+        self.push(result);
         Ok(())
     }
 
@@ -240,7 +246,7 @@ impl VM {
                     args.push(self.pop()?);
                 }
                 args.reverse();
-                let result = self.call_builtin(name, &args)?;
+                let result = self.call_builtin(name, args)?;
                 self.push(result);
             }
             _ => {
@@ -315,77 +321,32 @@ impl VM {
             }
 
             // Arithmetic
-            Op::Add => self.binary_op(arith_add)?,
-            Op::Sub => self.binary_op(arith_sub)?,
-            Op::Mul => self.binary_op(arith_mul)?,
-            Op::Div => self.binary_op(arith_div)?,
-            Op::Rem => self.binary_op(arith_rem)?,
-            Op::Pow => self.binary_op(arith_pow)?,
-            Op::Neg => {
-                let v = self.pop()?;
-                match v {
-                    // The smallest i64 has no negative: an overflow, as
-                    // in the interpreter.
-                    Value::Int(n) => match n.checked_neg() {
-                        Some(negated) => self.push(Value::Int(negated)),
-                        None => {
-                            return Err(RuntimeError::IntegerOverflow {
-                                op: "-".into(),
-                                lhs: 0,
-                                rhs: n,
-                            });
-                        }
-                    },
-                    Value::Float(f) => self.push(Value::Float(-f)),
-                    _ => {
-                        return Err(RuntimeError::TypeError(format!(
-                            "cannot negate {}",
-                            v.type_name()
-                        )));
-                    }
-                }
-            }
+            Op::Add => self.binary(BinOp::Add)?,
+            Op::Sub => self.binary(BinOp::Sub)?,
+            Op::Mul => self.binary(BinOp::Mul)?,
+            Op::Div => self.binary(BinOp::Div)?,
+            Op::Rem => self.binary(BinOp::Rem)?,
+            Op::Pow => self.binary(BinOp::Pow)?,
+            Op::Neg => self.unary(UnaryOp::Neg)?,
 
             // Comparison
-            Op::Eq => self.binary_op(|a, b| Ok(Value::Bool(values_eq(&a, &b))))?,
-            Op::Ne => self.binary_op(|a, b| Ok(Value::Bool(!values_eq(&a, &b))))?,
-            Op::Lt => self.compare_op(|ord| ord.is_lt())?,
-            Op::Le => self.compare_op(|ord| ord.is_le())?,
-            Op::Gt => self.compare_op(|ord| ord.is_gt())?,
-            Op::Ge => self.compare_op(|ord| ord.is_ge())?,
+            Op::Eq => self.binary(BinOp::Eq)?,
+            Op::Ne => self.binary(BinOp::Ne)?,
+            Op::Lt => self.binary(BinOp::Lt)?,
+            Op::Le => self.binary(BinOp::Le)?,
+            Op::Gt => self.binary(BinOp::Gt)?,
+            Op::Ge => self.binary(BinOp::Ge)?,
 
             // Logical
-            Op::Not => {
-                let v = self.pop()?;
-                match v {
-                    Value::Bool(b) => self.push(Value::Bool(!b)),
-                    _ => {
-                        return Err(RuntimeError::TypeError(format!(
-                            "cannot apply ! to {}",
-                            v.type_name()
-                        )));
-                    }
-                }
-            }
+            Op::Not => self.unary(UnaryOp::Not)?,
 
             // Bitwise
-            Op::BitAnd => self.binary_op(bitwise_and)?,
-            Op::BitOr => self.binary_op(bitwise_or)?,
-            Op::BitXor => self.binary_op(bitwise_xor)?,
-            Op::BitNot => {
-                let v = self.pop()?;
-                match v {
-                    Value::Int(n) => self.push(Value::Int(!n)),
-                    _ => {
-                        return Err(RuntimeError::TypeError(format!(
-                            "cannot apply ~ to {}",
-                            v.type_name()
-                        )));
-                    }
-                }
-            }
-            Op::Shl => self.binary_op(bitwise_shl)?,
-            Op::Shr => self.binary_op(bitwise_shr)?,
+            Op::BitAnd => self.binary(BinOp::BitAnd)?,
+            Op::BitOr => self.binary(BinOp::BitOr)?,
+            Op::BitXor => self.binary(BinOp::BitXor)?,
+            Op::BitNot => self.unary(UnaryOp::BitNot)?,
+            Op::Shl => self.binary(BinOp::Shl)?,
+            Op::Shr => self.binary(BinOp::Shr)?,
 
             // Variables
             Op::GetLocal(slot) => {
@@ -434,13 +395,13 @@ impl VM {
             }
             Op::JumpIfFalse(target) => {
                 let cond = self.pop()?;
-                if !is_truthy(&cond) {
+                if !cond.is_truthy() {
                     self.ip = target as usize;
                 }
             }
             Op::JumpIfTrue(target) => {
                 let cond = self.pop()?;
-                if is_truthy(&cond) {
+                if cond.is_truthy() {
                     self.ip = target as usize;
                 }
             }
@@ -750,465 +711,43 @@ impl VM {
             .insert("E".to_string(), Value::Float(std::f64::consts::E));
     }
 
-    fn call_builtin(&mut self, name: &str, args: &[Value]) -> Result<Value, RuntimeError> {
-        match name {
-            "len" => match args.first() {
-                Some(Value::Array(arr)) => Ok(Value::Int(arr.len() as i64)),
-                Some(Value::Str(s)) => Ok(Value::Int(s.len() as i64)),
-                _ => Ok(Value::Int(0)),
-            },
-            "type_of" => match args.first() {
-                Some(v) => Ok(Value::Str(v.type_name().to_string())),
-                None => Ok(Value::Str("null".to_string())),
-            },
-            "to_string" => match args.first() {
-                Some(v) => Ok(Value::Str(format_value(v))),
-                None => Ok(Value::Str(String::new())),
-            },
-            "to_int" => match args.first() {
-                Some(Value::Float(f)) => Ok(Value::Int(*f as i64)),
-                Some(Value::Int(n)) => Ok(Value::Int(*n)),
-                Some(Value::Str(s)) => s
-                    .parse::<i64>()
-                    .map(Value::Int)
-                    .map_err(|_| RuntimeError::TypeError(format!("cannot convert '{s}' to int"))),
-                Some(Value::Bool(b)) => Ok(Value::Int(if *b { 1 } else { 0 })),
-                _ => Ok(Value::Int(0)),
-            },
-            "to_float" => match args.first() {
-                Some(Value::Int(n)) => Ok(Value::Float(*n as f64)),
-                Some(Value::Float(f)) => Ok(Value::Float(*f)),
-                Some(Value::Str(s)) => s
-                    .parse::<f64>()
-                    .map(Value::Float)
-                    .map_err(|_| RuntimeError::TypeError(format!("cannot convert '{s}' to float"))),
-                _ => Ok(Value::Float(0.0)),
-            },
-            "abs" => match args.first() {
-                Some(Value::Int(n)) => Ok(Value::Int(n.abs())),
-                Some(Value::Float(f)) => Ok(Value::Float(f.abs())),
-                _ => Ok(Value::Int(0)),
-            },
-            "sqrt" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.sqrt()))
-            }
-            "pow" => {
-                let base = to_f64(args.first())?;
-                let exp = to_f64(args.get(1))?;
-                Ok(Value::Float(base.powf(exp)))
-            }
-            "log" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.ln()))
-            }
-            "log2" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.log2()))
-            }
-            "log10" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.log10()))
-            }
-            "sin" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.sin()))
-            }
-            "cos" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.cos()))
-            }
-            "tan" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.tan()))
-            }
-            "floor" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.floor()))
-            }
-            "ceil" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.ceil()))
-            }
-            "round" => {
-                let v = to_f64(args.first())?;
-                Ok(Value::Float(v.round()))
-            }
-            "min" => {
-                let a = to_f64(args.first())?;
-                let b = to_f64(args.get(1))?;
-                Ok(Value::Float(a.min(b)))
-            }
-            "max" => {
-                let a = to_f64(args.first())?;
-                let b = to_f64(args.get(1))?;
-                Ok(Value::Float(a.max(b)))
-            }
-            "clamp" => {
-                let v = to_f64(args.first())?;
-                let lo = to_f64(args.get(1))?;
-                let hi = to_f64(args.get(2))?;
-                Ok(Value::Float(v.clamp(lo, hi)))
-            }
-            "assert" => {
-                if let Some(Value::Bool(true)) = args.first() {
-                    Ok(Value::Null)
-                } else {
-                    Err(RuntimeError::TypeError("assertion failed".to_string()))
-                }
-            }
-            "assert_eq" => {
-                if args.len() >= 2 && values_eq(&args[0], &args[1]) {
-                    Ok(Value::Null)
-                } else {
-                    Err(RuntimeError::TypeError(format!(
-                        "assertion failed: {:?} != {:?}",
-                        args.first(),
-                        args.get(1)
-                    )))
-                }
-            }
-            "push" => {
-                // Cannot mutate in VM easily without references
-                Ok(Value::Null)
-            }
-            "pop" => Ok(Value::Null),
-            "panic" => {
-                let msg = args
-                    .first()
-                    .map(format_value)
-                    .unwrap_or_else(|| "panic!".to_string());
-                Err(RuntimeError::TypeError(format!("panic: {msg}")))
-            }
-            "todo" => {
-                let msg = args
-                    .first()
-                    .map(format_value)
-                    .unwrap_or_else(|| "not yet implemented".to_string());
-                Err(RuntimeError::TypeError(format!("todo: {msg}")))
-            }
-            "dbg" => {
-                if let Some(v) = args.first() {
-                    let text = format!("[debug] {}", format_value(v));
-                    if self.capture_output {
-                        self.output.push(text);
-                    } else {
-                        eprintln!("{text}");
-                    }
-                    Ok(v.clone())
-                } else {
-                    Ok(Value::Null)
-                }
-            }
-            "eprint" | "eprintln" => {
-                if let Some(v) = args.first() {
-                    let text = format_value(v);
-                    if self.capture_output {
-                        self.output.push(text);
-                    } else if name == "eprintln" {
-                        eprintln!("{text}");
-                    } else {
-                        eprint!("{text}");
-                    }
-                }
-                Ok(Value::Null)
-            }
-            _ => Err(RuntimeError::UndefinedVariable(format!("builtin '{name}'"))),
+    /// Calls a builtin: the one of the interpreter.
+    ///
+    /// The VM had a copy of its own of each builtin that it registers, and
+    /// the copies were looser: `push` and `pop` gave `null`, `min`, `max`
+    /// and `clamp` gave a float for integers, `abs` of text was 0, an
+    /// argument too many was ignored, and `abs` of the smallest integer
+    /// was a Rust panic.
+    fn call_builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let result = self.builtins.call_builtin(name, args);
+        if self.capture_output {
+            self.output.extend(self.builtins.take_output());
         }
+        from_interpreter(result)
     }
 }
 
-// ── Arithmetic helpers ──────────────────────────────────────────────────
-
-/// The result of a checked integer operation, or RE009: the interpreter
-/// reports an overflow, and so does the VM (it used to wrap, and `MIN / -1`
-/// was a Rust panic).
-fn checked(result: Option<i64>, op: &str, lhs: i64, rhs: i64) -> Result<Value, RuntimeError> {
-    result
-        .map(Value::Int)
-        .ok_or_else(|| RuntimeError::IntegerOverflow {
-            op: op.into(),
-            lhs,
-            rhs,
-        })
-}
-
-fn arith_add(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (&a, &b) {
-        (Value::Int(a), Value::Int(b)) => checked(a.checked_add(*b), "+", *a, *b),
-        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
-        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(*a as f64 + b)),
-        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a + *b as f64)),
-        (Value::Str(a), Value::Str(b)) => {
-            crate::interpreter::budget::check_request(a.len() + b.len())?;
-            Ok(Value::Str(format!("{a}{b}")))
-        }
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot add {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn arith_sub(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => checked(a.checked_sub(b), "-", a, b),
-        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a - b)),
-        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 - b)),
-        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a - b as f64)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot subtract {} from {}",
-            b.type_name(),
-            a.type_name()
-        ))),
-    }
-}
-
-fn arith_mul(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => checked(a.checked_mul(b), "*", a, b),
-        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a * b)),
-        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 * b)),
-        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a * b as f64)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot multiply {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn arith_div(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(_), Value::Int(0)) => Err(RuntimeError::DivisionByZero),
-        (Value::Int(a), Value::Int(b)) => checked(a.checked_div(b), "/", a, b),
-        (Value::Float(_), Value::Float(0.0)) => Err(RuntimeError::DivisionByZero),
-        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a / b)),
-        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 / b)),
-        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a / b as f64)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot divide {} by {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn arith_rem(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(_), Value::Int(0)) => Err(RuntimeError::DivisionByZero),
-        (Value::Int(a), Value::Int(b)) => checked(a.checked_rem(b), "%", a, b),
-        (Value::Float(_), Value::Float(0.0)) => Err(RuntimeError::DivisionByZero),
-        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a % b)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot compute {} % {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn arith_pow(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => {
-            if b >= 0 {
-                let exponent = u32::try_from(b).ok();
-                checked(exponent.and_then(|e| a.checked_pow(e)), "**", a, b)
-            } else {
-                Ok(Value::Float((a as f64).powf(b as f64)))
-            }
-        }
-        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a.powf(b))),
-        (Value::Int(a), Value::Float(b)) => Ok(Value::Float((a as f64).powf(b))),
-        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a.powf(b as f64))),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot compute {} ** {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-// ── Bitwise helpers ─────────────────────────────────────────────────────
-
-fn bitwise_and(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a & b)),
-        (Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a && b)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot apply & to {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn bitwise_or(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a | b)),
-        (Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a || b)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot apply | to {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn bitwise_xor(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a ^ b)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot apply ^ to {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn bitwise_shl(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a << b)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot apply << to {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn bitwise_shr(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a >> b)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot apply >> to {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-// ── Comparison helpers ──────────────────────────────────────────────────
-
-fn values_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => a == b,
-        (Value::Float(a), Value::Float(b)) => a == b,
-        (Value::Bool(a), Value::Bool(b)) => a == b,
-        (Value::Str(a), Value::Str(b)) => a == b,
-        (Value::Char(a), Value::Char(b)) => a == b,
-        (Value::Null, Value::Null) => true,
-        _ => false,
-    }
-}
-
-fn compare_values(a: &Value, b: &Value) -> Result<std::cmp::Ordering, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(a.cmp(b)),
-        (Value::Float(a), Value::Float(b)) => a
-            .partial_cmp(b)
-            .ok_or(RuntimeError::TypeError("NaN comparison".to_string())),
-        (Value::Int(a), Value::Float(b)) => (*a as f64)
-            .partial_cmp(b)
-            .ok_or(RuntimeError::TypeError("NaN comparison".to_string())),
-        (Value::Float(a), Value::Int(b)) => a
-            .partial_cmp(&(*b as f64))
-            .ok_or(RuntimeError::TypeError("NaN comparison".to_string())),
-        (Value::Str(a), Value::Str(b)) => Ok(a.cmp(b)),
-        (a, b) => Err(RuntimeError::TypeError(format!(
-            "cannot compare {} and {}",
-            a.type_name(),
-            b.type_name()
-        ))),
-    }
-}
-
-fn is_truthy(v: &Value) -> bool {
-    match v {
-        Value::Bool(b) => *b,
-        Value::Null => false,
-        Value::Int(0) => false,
-        _ => true,
-    }
-}
-
-fn format_value(v: &Value) -> String {
-    match v {
-        Value::Null => "null".to_string(),
-        Value::Int(n) => n.to_string(),
-        Value::Float(f) => {
-            if f.fract() == 0.0 && !f.is_infinite() && !f.is_nan() {
-                format!("{f:.1}")
-            } else {
-                f.to_string()
-            }
-        }
-        Value::Bool(b) => b.to_string(),
-        Value::Char(c) => c.to_string(),
-        Value::Str(s) => s.clone(),
-        Value::Array(arr) => {
-            let items: Vec<String> = arr.iter().map(format_value).collect();
-            format!("[{}]", items.join(", "))
-        }
-        Value::Tuple(elems) => {
-            let items: Vec<String> = elems.iter().map(format_value).collect();
-            format!("({})", items.join(", "))
-        }
-        Value::Struct { name, fields } => {
-            let fs: Vec<String> = fields
-                .iter()
-                .map(|(k, v)| format!("{k}: {}", format_value(v)))
-                .collect();
-            format!("{name} {{ {} }}", fs.join(", "))
-        }
-        Value::Enum { variant, data } => {
-            if let Some(d) = data {
-                format!("{variant}({})", format_value(d))
-            } else {
-                variant.clone()
-            }
-        }
-        Value::Function(f) => format!("<fn {}>", f.name),
-        Value::BuiltinFn(name) => format!("<builtin {name}>"),
-        Value::Pointer(p) => format!("0x{p:016x}"),
-        Value::Tensor(_) => "<tensor>".to_string(),
-        Value::Quantized(q) => format!("{q}"),
-        Value::Optimizer(_) => "<optimizer>".to_string(),
-        Value::Layer(_) => "<layer>".to_string(),
-        Value::Map(m) => {
-            let items: Vec<String> = m
-                .iter()
-                .map(|(k, v)| format!("\"{k}\": {}", format_value(v)))
-                .collect();
-            format!("{{{}}}", items.join(", "))
-        }
-        Value::Iterator(_) => "<iterator>".to_string(),
-        Value::Future { task_id } => format!("<future:{task_id}>"),
-        Value::TraitObject {
-            trait_name,
-            concrete_type,
-            ..
-        } => format!("<dyn {trait_name} ({concrete_type})>"),
-        Value::Generator { name, .. } => format!("<generator {name}>"),
-        Value::Cap { inner } => {
-            let guard = inner.lock().expect("cap lock");
-            match &*guard {
-                Some(v) => format!("Cap({})", format_value(v)),
-                None => "Cap(<consumed>)".to_string(),
-            }
-        }
-    }
-}
-
-fn to_f64(v: Option<&Value>) -> Result<f64, RuntimeError> {
-    match v {
-        Some(Value::Float(f)) => Ok(*f),
-        Some(Value::Int(n)) => Ok(*n as f64),
-        _ => Err(RuntimeError::TypeError(
-            "expected numeric value".to_string(),
+/// What a builtin or an operator of the interpreter gave, as the VM
+/// reports it.
+fn from_interpreter(result: Result<Value, EvalError>) -> Result<Value, RuntimeError> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(EvalError::Runtime(error)) | Err(EvalError::RuntimeWithSpan(error, _)) => Err(error),
+        // `break`, `continue` and `return` belong to a program; a builtin
+        // or an operator runs none.
+        Err(EvalError::Control(_)) => Err(RuntimeError::Unsupported(
+            "bytecode VM: a builtin or an operator ended in a jump".into(),
         )),
     }
+}
+
+/// The text of a value: the one the interpreter prints.
+///
+/// The VM had a copy of its own, and the two differed: a whole float was
+/// `4.0` here and `4` there, a pointer had sixteen digits here and eight
+/// there.
+fn format_value(v: &Value) -> String {
+    v.to_string()
 }
 
 #[cfg(test)]
@@ -1372,6 +911,41 @@ mod tests {
                 "a loop label",
             ),
             ("fn main() { println(1, 2) }", "other than one argument"),
+            // V37 Phase 3.1: these ran, and printed something else.
+            (
+                "fn sub(a: i64, b: i64) -> i64 { a - b }\nfn main() { println(sub(b: 3, a: 10)) }",
+                "a named argument",
+            ),
+            (
+                "fn main() { let base = 10\nlet add = |x: i64| x + base\nprintln(add(5)) }",
+                "a closure that uses a variable",
+            ),
+            // The use may be anywhere in the closure: in an assignment, in
+            // an array, as an index.
+            (
+                "fn main() { let mut count = 0\nlet inc = || { count = count + 1 }\ninc()\nprintln(count) }",
+                "a closure that uses a variable",
+            ),
+            (
+                "fn main() { let k = 3\nlet f = || [k, k]\nprintln(f()) }",
+                "a closure that uses a variable",
+            ),
+            (
+                "fn main() { let ok: { n: i64 | n > 0 } = 5\nprintln(ok) }",
+                "a refinement type",
+            ),
+            (
+                "fn takes(v: { n: i64 | n > 0 }) -> i64 { v }\nfn main() { println(takes(1)) }",
+                "a refinement type",
+            ),
+            (
+                "fn give() -> { n: i64 | n > 0 } { 1 }\nfn main() { println(give()) }",
+                "a refinement type",
+            ),
+            (
+                "fn main() { let f = |v: { n: i64 | n > 0 }| v\nprintln(f(1)) }",
+                "a refinement type",
+            ),
         ] {
             let constructs = refused(source);
             assert!(

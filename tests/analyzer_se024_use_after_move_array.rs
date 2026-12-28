@@ -1,6 +1,6 @@
 //! FJARR_LEAK Phase 2 — SE024 test fixtures (D-LITE GREEN, 2026-05-08).
 //!
-//! Per `docs/FJARR_LEAK_PLAN.md` row 18.D.1 + decision file
+//! Per `docs/archive/FJARR_LEAK_PLAN.md` row 18.D.1 + decision file
 //! `docs/decisions/2026-05-07-fjarr-leak-strategy.md` (Choice F adapted
 //! to D-LITE: opt-in `--strict-ownership` flag + SE024 dispatch shim
 //! instead of always-on cascade). User picked SE024 catalog code in

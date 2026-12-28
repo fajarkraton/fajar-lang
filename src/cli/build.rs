@@ -3,6 +3,8 @@
 //! Extracted from `main.rs` (REFACTOR_2026_07 Phase 2); pure code motion.
 
 use super::util::read_source;
+#[cfg(any(feature = "native", feature = "llvm"))]
+use super::util::{Experimental, note_experimental};
 use crate::{EXIT_COMPILE, EXIT_USAGE};
 use fajar_lang::FjDiagnostic;
 use fajar_lang::lexer::tokenize;
@@ -272,12 +274,6 @@ pub(crate) fn cmd_build(
     lint: bool,
     opt_level: u8,
 ) -> ExitCode {
-    // Wire gpu_codegen: detect GPU-eligible tensor ops for kernel fusion.
-    let _fusion_graph = fajar_lang::gpu_codegen::fusion::FusionGraph::new(vec![]);
-
-    // Wire accelerator: classify workload for automatic dispatch.
-    let _workload_class = fajar_lang::accelerator::dispatch::classify_workload(0, 0, 1);
-
     cmd_build_native(
         path,
         target,
@@ -655,6 +651,10 @@ pub(crate) fn cmd_build_llvm(
 
     if verbose && is_bare_metal {
         eprintln!("[verbose] Bare-metal mode: target={target_str}, no_std={no_std}");
+    }
+    // The kernel build is tier 1; a hosted program on LLVM is not.
+    if !is_bare_metal {
+        note_experimental(Experimental::LlvmHosted);
     }
     #[cfg(feature = "native")]
     let is_user_target = target.as_ref().is_some_and(|t| t.is_user_mode);
@@ -1179,6 +1179,7 @@ pub(crate) fn cmd_build_native(
     lint: bool,
     opt_level: u8,
 ) -> ExitCode {
+    note_experimental(Experimental::Cranelift);
     // V20 2.1-2.3: Run pre-build hook from fj.toml [build] section.
     if let Some(project_dir) = path.parent() {
         let toml_path = project_dir.join("fj.toml");

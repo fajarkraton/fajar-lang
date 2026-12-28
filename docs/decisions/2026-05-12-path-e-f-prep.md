@@ -4,8 +4,8 @@
 **Decider:** Fajar Putranto — "lanjutkan sesuai dengan rekomendasi"
   (executing Phase 0 first-step per plan §3)
 **Status:** Phase 0 logic CLOSED. Awaiting Fajar's GitHub repo registration (D-0.1 codename approval).
-**Plan:** `docs/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md` (commit `8cdbad97`)
-**Predecessor B0:** `docs/COMPASS_5_FREEZE_REMAINING_B0_FINDINGS.md` (commit `eb3a3c25`)
+**Plan:** `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md` (commit `8cdbad97`)
+**Predecessor B0:** `docs/archive/COMPASS_5_FREEZE_REMAINING_B0_FINDINGS.md` (commit `eb3a3c25`)
 
 ## Context
 
@@ -253,8 +253,8 @@ gh repo view fajarkraton/fajar-distributed --json name 2>&1 | head -1
 ## §11. Sign-off
 
 - This file: `docs/decisions/2026-05-12-path-e-f-prep.md`
-- Plan reference: `docs/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md`
-- B0 predecessor: `docs/COMPASS_5_FREEZE_REMAINING_B0_FINDINGS.md`
+- Plan reference: `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md`
+- B0 predecessor: `docs/archive/COMPASS_5_FREEZE_REMAINING_B0_FINDINGS.md`
 - Companion this session: 23 commits, ~-15.6K LOC dead-code reclaim
 - Fajar action pending: 2 GitHub repos to create
 

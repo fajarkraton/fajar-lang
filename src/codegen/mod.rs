@@ -16,19 +16,8 @@
 //! ```
 
 pub mod aarch64_asm;
-pub mod amx;
-pub mod analysis;
-pub mod avx10;
-pub mod avx512;
-pub mod benchmarks;
-pub mod interop;
-pub mod ipc_stub;
 pub mod nostd;
 pub mod opt_passes;
-pub mod optimizer;
-pub mod perf_report;
-pub mod pgo;
-pub mod ptx;
 pub mod security;
 
 #[cfg(feature = "native")]
@@ -44,9 +33,6 @@ pub mod types;
 
 #[cfg(feature = "llvm")]
 pub mod llvm;
-
-#[cfg(feature = "wasm")]
-pub mod wasm;
 
 /// Error type for code generation.
 #[derive(Debug, Clone, thiserror::Error)]

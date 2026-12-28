@@ -4,7 +4,7 @@
 //! `scope_contains` only collides on identical strings — the
 //! placeholders only collide by index, never by name.
 //!
-//! Source of truth: `docs/T4_DUP_FN_PLAN.md` §3.2 + resume protocol
+//! Source of truth: `docs/archive/T4_DUP_FN_PLAN.md` §3.2 + resume protocol
 //! `memory/project_resume_lanjut_protocol.md` step T4 A4.
 
 #[test]
@@ -25,7 +25,7 @@ fn analyzer_extract_ident_returns_real_text_not_placeholder() {
     assert!(
         offending.is_empty(),
         "extract_ident reverted to placeholder — T4 dup-fn detection broken; \
-         see docs/T4_DUP_FN_PLAN.md §3.2 + memory/project_resume_lanjut_protocol.md.\n\
+         see docs/archive/T4_DUP_FN_PLAN.md §3.2 + memory/project_resume_lanjut_protocol.md.\n\
          Offending lines: {offending:?}"
     );
 }

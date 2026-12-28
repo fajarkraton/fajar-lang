@@ -587,7 +587,7 @@ CLAUDE.md §6.1: correctness, then safety, then the rest.
 | website/ | v21.0.0, MIT, SMT verification, certification support, install script from a planned domain | examples-docs-4 |
 | certification/, CONTRIBUTING.md | certification programme, weekly office hours, Discord | examples-docs-11 |
 | packaging/, snap/, editors/ | versions 3.0.0 to 11.0.0, licence MIT | examples-docs-12 |
-| docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md:91 | `cmd_run_vm` calls `analyze()` | contexts-ownership verifier |
+| docs/archive/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md:91 | `cmd_run_vm` calls `analyze()` | contexts-ownership verifier |
 
 ## Limits of this audit
 

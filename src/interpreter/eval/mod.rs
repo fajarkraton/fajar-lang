@@ -1249,6 +1249,12 @@ impl Interpreter {
         &self.output
     }
 
+    /// Takes the captured output lines away. The bytecode VM, which calls
+    /// the builtins of an interpreter, moves them into its own output.
+    pub(crate) fn take_output(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.output)
+    }
+
     /// Registers built-in functions in the global environment.
     /// The names of the builtin functions that every program can call, in
     /// the order in which they are registered. `Some`, `None`, `Ok` and
@@ -2870,22 +2876,36 @@ impl Interpreter {
         let lv = self.eval_expr(left)?;
         let rv = self.eval_expr(right)?;
 
-        // Attach source span to any runtime error from binary operations
-        let attach_span = |r: EvalResult| -> EvalResult {
-            r.map_err(|e| match e {
-                EvalError::Runtime(re) => re.with_span(span),
-                other => other,
-            })
-        };
+        // An error of an operation on two numbers gets the place of the
+        // expression in the source.
+        let numbers = matches!(
+            (&lv, &rv),
+            (
+                Value::Int(_) | Value::Float(_),
+                Value::Int(_) | Value::Float(_)
+            )
+        );
+        let result = self.binary_on_values(lv, op, rv);
+        if !numbers {
+            return result;
+        }
+        result.map_err(|e| match e {
+            EvalError::Runtime(re) => re.with_span(span),
+            other => other,
+        })
+    }
+
+    /// Applies a binary operator other than `&&` and `||` to two values.
+    ///
+    /// This is the one place that says what an operator does. The
+    /// bytecode VM calls it too: it had a copy of its own, in which a
+    /// shift by 64 was a Rust panic and two arrays could not be added.
+    pub(crate) fn binary_on_values(&mut self, lv: Value, op: BinOp, rv: Value) -> EvalResult {
         match (&lv, &rv) {
-            (Value::Int(a), Value::Int(b)) => attach_span(self.eval_int_binop(*a, op, *b)),
-            (Value::Float(a), Value::Float(b)) => attach_span(self.eval_float_binop(*a, op, *b)),
-            (Value::Int(a), Value::Float(b)) => {
-                attach_span(self.eval_float_binop(*a as f64, op, *b))
-            }
-            (Value::Float(a), Value::Int(b)) => {
-                attach_span(self.eval_float_binop(*a, op, *b as f64))
-            }
+            (Value::Int(a), Value::Int(b)) => self.eval_int_binop(*a, op, *b),
+            (Value::Float(a), Value::Float(b)) => self.eval_float_binop(*a, op, *b),
+            (Value::Int(a), Value::Float(b)) => self.eval_float_binop(*a as f64, op, *b),
+            (Value::Float(a), Value::Int(b)) => self.eval_float_binop(*a, op, *b as f64),
             (Value::Str(a), Value::Str(b)) => self.eval_str_binop(a, op, b),
             // Pointer arithmetic: ptr + offset, offset + ptr, ptr - offset
             (Value::Pointer(addr), Value::Int(offset)) => match op {
@@ -3073,6 +3093,12 @@ impl Interpreter {
     /// Evaluates a unary expression.
     fn eval_unary(&mut self, op: UnaryOp, operand: &Expr) -> EvalResult {
         let val = self.eval_expr(operand)?;
+        self.unary_on_value(op, val)
+    }
+
+    /// Applies a unary operator to a value. The bytecode VM calls it too,
+    /// see [`Self::binary_on_values`].
+    pub(crate) fn unary_on_value(&mut self, op: UnaryOp, val: Value) -> EvalResult {
         match (op, &val) {
             // The smallest i64 has no negative: an overflow like `0 - v`.
             (UnaryOp::Neg, Value::Int(v)) => v.checked_neg().map(Value::Int).ok_or_else(|| {

@@ -545,7 +545,7 @@ pub struct X25519KeyExchange {
 /// non-X25519 public keys per the TODO comment in v35.3.0). The
 /// fix is BREAKING for any v35.3.0-generated keypairs.
 ///
-/// Per `docs/V35_3_1_X25519_DH_B0_FINDINGS.md`.
+/// Per `docs/archive/V35_3_1_X25519_DH_B0_FINDINGS.md`.
 pub fn x25519_generate() -> X25519KeyExchange {
     use rand::rngs::OsRng;
     use x25519_dalek::{PublicKey, StaticSecret};

@@ -115,17 +115,28 @@ fj run hello.fj
 
 ### Choose your backend
 
+The interpreter is the reference: when another engine disagrees with it,
+the interpreter is right. The engines below it are **experimental** for
+hosted programs: each says so when it runs, compiles a subset of the
+language, and still gives wrong results for some programs that the
+interpreter runs correctly. [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md)
+has the counts per engine, generated from the conformance corpus, and
+[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) says what does
+not work yet, the reference included. The LLVM
+backend is tier 1 for one use: the kernel build (`--no-std`) that produces
+FajarOS.
+
 ```bash
-# Tree-walking interpreter (default, great for scripting)
+# Tree-walking interpreter (the default and the reference)
 fj run hello.fj
 
-# Cranelift JIT (needs a build with --features native)
+# Cranelift JIT, experimental (needs a build with --features native)
 fj run --native hello.fj
 
-# LLVM JIT (needs llvm-18-dev and a build with --features llvm)
+# LLVM JIT, experimental (needs llvm-18-dev and a build with --features llvm)
 fj run --llvm hello.fj
 
-# Ahead of time: an executable from Cranelift, or from LLVM (O0 to O3)
+# Ahead of time, experimental: an executable from Cranelift, or from LLVM (O0 to O3)
 fj build hello.fj
 fj build --backend llvm --opt-level 2 hello.fj
 fj build --release hello.fj                  # LLVM, O2, optimized as a whole program
@@ -156,8 +167,6 @@ cargo build --release --features llvm
 
 ```bash
 cargo build --features gui          # Real OS windowing (winit + softbuffer)
-cargo build --features cpp-ffi      # C++ FFI via libclang (needs libclang-dev)
-cargo build --features python-ffi   # Python interop via pyo3 (needs python3-dev)
 cargo build --features llvm         # LLVM backend (needs llvm-18-dev)
 cargo build --features vulkan       # Vulkan compute (needs Vulkan SDK)
 ```
@@ -177,7 +186,7 @@ fj repl
 - **Rust-inspired syntax** — familiar to systems programmers, no lifetime annotations required
 - **Dual-context safety** — `@kernel` / `@device` / `@safe` / `@unsafe` enforced at compile time
 - **Native tensor types** — `Tensor` is a first-class citizen with compile-time shape checking
-- **Generics and traits** — monomorphized generics, trait objects (`dyn Trait`), GAT, async traits
+- **Generics and traits** — monomorphized generics, trait objects (`dyn Trait`), async traits. Associated types in a trait do not parse yet, so there are no GATs (audit `module-honesty-10`)
 - **Pattern matching** — exhaustive `match` on enums, structs, tuples with `Option<T>` / `Result<T,E>`
 - **Algebraic effects** *(experimental)* — structured side-effect control with handlers and delimited continuations
 - **Macro system** — `macro_rules!`, `format!`, `matches!`, `println!`, `assert_eq!`, `cfg!`, `#[derive(...)]`, token tree expansion engine
@@ -189,12 +198,12 @@ fj repl
 
 ### Compilation
 
-- **2 native backends** — Cranelift (JIT + AOT) and LLVM (O0-O3), both behind feature flags. No WebAssembly output exists in this crate (audit `module-honesty-6`)
-- **LLVM O2/O3** — production-grade optimizations: target-specific CPU codegen (`--target-cpu=native`), function attributes (inline/noinline/cold), noalias/nonnull/readonly on refs
+- **2 native backends** — Cranelift (JIT + AOT) and LLVM (O0-O3), both behind feature flags and both experimental for hosted programs (see [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md)); LLVM is tier 1 for the kernel build of FajarOS. No WebAssembly output exists in this crate (audit `module-honesty-6`)
+- **LLVM O2/O3** — the optimization passes of LLVM itself: target-specific CPU codegen (`--target-cpu=native`), function attributes (inline/noinline/cold), noalias/nonnull/readonly on refs
 - **Whole-program and profile-guided optimization** — `--lto` (done in the compiler: the program is one module), `--pgo=generate` then `--pgo=use=<file>` with `llvm-profdata`; `--release` selects LLVM, O2 and `--lto`
 - **Cross-compilation** — ARM64, RISC-V, x86_64, Wasm, bare-metal targets with `--reloc`, `--code-model`, `--target-features`
 - **WASI** — the WASI Preview 2 code lives in the extracted `fajar-wasi-p2` crate; `fj build --target wasm32-wasi-p2` says "not implemented"
-- **Incremental compilation** — file-level dependency graph, content hashing, artifact caching
+- **`--incremental`** — skips the build when the file and the target are unchanged: a check of the whole file, not incremental compilation (audit `module-honesty-8`)
 - **Security hardening** — not implemented: `--security` says so, and native code has no array bounds checks (audit `cranelift-1`)
 
 ### ML Runtime
@@ -205,8 +214,7 @@ fj repl
 - **Optimizers** — SGD (with momentum), Adam, AdamW, RMSprop, learning rate schedulers
 - **Training** — the shipped training examples end at chance accuracy; no `.fj` program reaches the "MNIST 90%+" that this page used to state (audit `ml-runtime-5`)
 - **GPU** — the `gpu_*` builtins run on the CPU in every released binary; CUDA code sits behind the `cuda` feature, which no release enables (audit `gpu-accel-2`)
-- **Model optimization** — structured pruning, knowledge distillation, compression pipeline
-- **Export** — ONNX, TFLite, GGUF, Safetensors
+- **Not there** — pruning, distillation, model compression and export to ONNX, TFLite or GGUF, which this page listed: no builtin reached that code, and it was removed (V37 Phase 3.2)
 
 ### OS and Embedded
 
@@ -224,7 +232,7 @@ fj repl
 - **Formatter** — `fj fmt` normalises indentation and spacing, keeps your line breaks and comments, and checks that the program is unchanged before it writes (no style options yet)
 - **Test framework** — `@test`, `@should_panic`, `@ignore`, `fj test`
 - **Doc generation** — `///` doc comments, `fj doc` HTML output
-- **Package manager** — `fj.toml`, registry, `fj add/update/tree/audit`, git/path deps, workspaces, feature flags, package signing, SBOM
+- **Package manager** — `fj.toml`, registry, `fj add/update/tree/audit`, git/path deps, workspaces, feature flags. `fj audit`, `fj update` and `fj sbom` say that they are not implemented, and there is no package signing (audit `tooling-6`)
 - **VS Code extension** — syntax highlighting, snippets, LSP client
 
 ---
@@ -381,19 +389,19 @@ The counts below come from the repository itself (`python3 scripts/numbers.py`);
 
 | What | Count | How it is counted |
 |---|---|---|
-| Library tests | 6,708 | `cargo test --lib -- --list` |
-| Integration tests | 3,122 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
-| Doc tests | 16 | `cargo test --doc -- --list` |
-| Tests in all | 9,846 | default features, on Linux |
+| Library tests | 3,662 | `cargo test --lib -- --list` |
+| Integration tests | 2,940 in 87 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Doc tests | 11 | `cargo test --doc -- --list` |
+| Tests in all | 6,613 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
-| Modules at the root of the library | 40 | `pub mod` in `src/lib.rs` |
-| Rust source | about 410,000 lines in 376 files | `src/**/*.rs`, to the nearest thousand |
-| Cargo features | 18 | `[features]` in `Cargo.toml`, without `default` |
+| Modules at the root of the library | 38 | `pub mod` in `src/lib.rs` |
+| Rust source | about 244,000 lines in 204 files | `src/**/*.rs`, to the nearest thousand |
+| Cargo features | 12 | `[features]` in `Cargo.toml`, without `default` |
 | Examples | 309 | `examples/**/*.fj` |
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
-| Error codes | 143, of which a program prints 69 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
+| Error codes | 136, of which a program prints 68 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
 | CI workflows | 6 | `.github/workflows/*.yml` |
-| Documents at the top level of `docs/` | 288 | `docs/*.md` |
+| Documents at the top level of `docs/` | 98 | `docs/*.md` |
 
 <!-- numbers:end -->
 | Desktop | Compositor + animations + virtual desktops + 5 apps |
@@ -477,10 +485,10 @@ ARM64 benchmarks on Radxa Dragon Q6A (Qualcomm QCS6490, 8-core Kryo 670):
 
 | Command | Description |
 |---------|-------------|
-| `fj run <file.fj>` | Execute with tree-walking interpreter |
-| `fj run --native <file.fj>` | Execute with Cranelift JIT |
-| `fj run --llvm <file.fj>` | Execute with LLVM JIT |
-| `fj run --vm <file.fj>` | Execute with bytecode VM |
+| `fj run <file.fj>` | Execute with the tree-walking interpreter (the reference) |
+| `fj run --native <file.fj>` | Execute with the Cranelift JIT (experimental) |
+| `fj run --llvm <file.fj>` | Execute with the LLVM JIT (experimental) |
+| `fj run --vm <file.fj>` | Execute with the bytecode VM (experimental) |
 | `fj repl` | Start interactive REPL |
 | `fj check <file.fj>` | Type-check without executing |
 | `fj build` | Build project from `fj.toml` |
@@ -512,11 +520,10 @@ fajar-lang/
     parser/             AST (Pratt + recursive descent, macros)
     analyzer/           Types, scope, borrow checker, NLL CFG
     interpreter/        Tree-walking evaluator + async runtime (tokio bridge)
-    vm/                 Bytecode compiler + VM (45 opcodes)
+    vm/                 Bytecode compiler + VM (44 opcodes, experimental)
     codegen/
       cranelift/        Cranelift JIT/AOT (150+ runtime fns, security canary)
       llvm/             LLVM backend (inkwell, O0-O3)
-      wasm/             WebAssembly backend
     runtime/
       os/               Memory, IRQ, syscall, paging, drivers
       ml/               Tensor, autograd, layers, optimizers, GPU
@@ -524,7 +531,7 @@ fajar-lang/
     debugger/           DAP server (breakpoints, stepping, time-travel)
     lsp/                LSP server (inlay hints, signature help, semantic tokens)
     formatter/          Code formatter
-    package/            Package manager, registry, signing, SBOM
+    package/            Package manager, registry
     profiler/           Function profiling (interpreter + Cranelift native)
     concurrency_v2/     Async actors (tokio::spawn + mpsc)
     stdlib_v3/          Crypto, networking, database, formats, regex
@@ -557,7 +564,7 @@ to catch upstream drift.
 | `fajarquant` | [`fajarkraton/fajarquant`](https://github.com/fajarkraton/fajarquant) | Quantization research algorithms + Phase D IntLLM training | Wired via path dep + re-export shim; 16 integ tests pin wire-up |
 
 These crates were extracted to keep the core embedded ML focus
-sharp — see `docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` (and
+sharp — see `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` (and
 the `1/STRATEGIC_COMPASS.md` for the §5.1 verdict text).
 
 ---
@@ -584,7 +591,7 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 
 | Metric | Value |
 |--------|-------|
-| Release | **v36.0.0 "Compass §5 Closure"** (2026-05-13) — Compass §5 Path E + F extraction: `wasi_p2` and `distributed` modules re-homed to standalone crates ([fajar-wasi-p2](https://github.com/fajarkraton/fajar-wasi-p2), [fajar-distributed](https://github.com/fajarkraton/fajar-distributed)); `run-cluster` CLI removed. Combined with v35.6.0 (context-dimension `@safe` default) and v35.5.0 (type-system D-FULL), Compass §4.4 + §5 are fully closed. Sources: `docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md`. **Note**: internal-engineering closure of the design Compass; not a production-deployment milestone. |
+| Release | **v36.0.0 "Compass §5 Closure"** (2026-05-13) — Compass §5 Path E + F extraction: `wasi_p2` and `distributed` modules re-homed to standalone crates ([fajar-wasi-p2](https://github.com/fajarkraton/fajar-wasi-p2), [fajar-distributed](https://github.com/fajarkraton/fajar-distributed)); `run-cluster` CLI removed. Combined with v35.6.0 (context-dimension `@safe` default) and v35.5.0 (type-system D-FULL), Compass §4.4 + §5 are fully closed. Sources: `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md`. **Note**: internal-engineering closure of the design Compass; not a production-deployment milestone. |
 | Tests | 0 failures with default features (`cargo test`, pinned toolchain). The counts are in the table below. Earlier versions of this page said 16,121: that sum counted the library tests twice |
 | Doc coverage | **95.93% pub-item** + **100% stdlib_v3** — strict-mode rustdoc passes; `scripts/check_doc_coverage.sh` + `scripts/check_stdlib_docs.sh` enforce |
 | Error codes | A real program makes `fj` print each code that has one (`tests/error_codes/`); the others are listed with the reason, among them codes that are declared and never emitted — `python3 scripts/audit_error_codes.py --strict` |
@@ -597,7 +604,7 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 | Error codes | 133 across 12 prefixes (LE, PE, SE, KE, DE, NE, TE, RE, ME, CE, IPC, EE) |
 | Standard packages | 37 (math, nn, hal, http, json, crypto, mqtt, db, ...) — `ls packages/` |
 | Built-in macros | 14 (`vec!`, `format!`, `matches!`, `println!`, `assert_eq!`, `cfg!`, `dbg!`, `todo!`, `env!`, `stringify!`, `concat!`, `assert!`, `include_str!`, `line!`) |
-| Codegen backends | 2 native (Cranelift JIT/AOT, LLVM O0-O3), behind feature flags; plus the interpreter and an experimental bytecode VM |
+| Engines | The interpreter is the reference (tier 1). LLVM is tier 1 for the kernel build that produces FajarOS. The bytecode VM, Cranelift (JIT, AOT, `fj build`) and LLVM for hosted programs are experimental. What each engine does with the conformance corpus is in [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md), which is generated from it |
 | LLVM optimizations | O0-O3, Os, Oz, native CPU targeting, whole-program optimization (`--lto`), PGO generate/use |
 | Cross-compile targets | ARM64, RISC-V, x86_64, bare-metal (no_std) |
 | Package manager | `fj add/update/tree/audit/publish/install`, git/path deps, workspaces, features |
@@ -614,7 +621,7 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 | FajarOS Nova (x86_64) | **v4.0.0** — 100% Fajar Lang (ZERO non-fj LOC since v33.2.0), 108K+ LOC, 183 .fj files, 35 kernel tests, **SMEP+SMAP+NX security triple closed**, ASLR, VFS write (RamFS+FAT32+ext2), Ring 3 user mode, NVMe, FajarQuant kernel-native, 14 LLM shell commands, Gemma 3 1B foundation audit-complete |
 | FajarOS Surya (ARM64) | Cross-compiled to aarch64 ELF (82 KB), Q6A BSP (73 tests) |
 | Hardware | Developed and tested on an Intel i9-14900HX with an NVIDIA RTX 4090. No run on embedded hardware is recorded in this repository |
-| FFI v2 | C++ templates/STL/smart-ptr, Python async/NumPy, Rust traits, `fj bindgen` |
+| FFI | `extern` functions through the interpreter's FFI, and `fj bindgen` (its output is not usable yet, audit `module-honesty-11`). The C++, Python and Rust-trait bridges that this row listed were reached by no command and were removed (V37 Phase 3.2) |
 | Verification | `@kernel`/`@device` context-isolation enforcement at compile time. **Not certified** to DO-178C / ISO-26262 — those standards require multi-year third-party audit and Fajar Lang has not undergone certification. |
 | Effects | Algebraic effects + handlers — **experimental**, partial. Surface-level features work in examples; not yet stable for production. |
 | GPU codegen | SPIR-V and PTX emitters exist in the tree. There is no kernel fusion and no automatic dispatch, and the "3x speedup" this page cited has no measurement behind it (audit `gpu-accel-6`). Embedded NPU paths are not wired |
@@ -628,22 +635,22 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 
 | Version | Codename | Highlights |
 |---------|----------|------------|
-| [**v36.0.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v36.0.0) | **Compass §5 Closure** | **MAJOR version bump (2026-05-13).** Compass §5 Path E + F extraction: `src/wasi_p2/` (12 files, ~13.8K LOC) and `src/distributed/` (16 files, ~15.3K LOC) re-homed to standalone crates [`fajar-wasi-p2`](https://github.com/fajarkraton/fajar-wasi-p2) and [`fajar-distributed`](https://github.com/fajarkraton/fajar-distributed). `run-cluster` CLI subcommand removed. Compass §5.1 freezes removed dep-types, GPU non-PTX, and SMT-verification dead modules (~15.6K LOC across 14 modules). Net LOC: ~437K → ~408K (-29.6K). Module count: 54 → 40. 5 platform binaries (Linux x86_64/aarch64, macOS x86_64/arm64, Windows MSVC). Source: `docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md`. |
-| [**v35.6.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.6.0) | **@safe Default** | **Compass §4.4 context-dimension closed (2026-05-10).** `fn` without annotation = `@safe` (microkernel-isolated) by default. D-α decision: `@safe` is the ergonomic bridge layer, CAN call `@kernel`/`@device` directly (SE021/SE022 emission removed). 28 sites annotated across 8 files. Source: `docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` + `docs/decisions/2026-05-10-default-safe-bridge.md`. |
-| [**v35.5.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.5.0) | **FJARR_LEAK D-FULL** | **Compass §4.4 type-system dimension closed (2026-05-10).** Affine semantics default-on; non-primitive types Move by default; reuse → explicit `.clone()`. COW `_FjArr` (rc+grow). Phase17 self-compile byte-equality preserved. Source: `docs/FJARR_LEAK_PHASE_2_D_FULL_FINDINGS.md`. |
+| [**v36.0.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v36.0.0) | **Compass §5 Closure** | **MAJOR version bump (2026-05-13).** Compass §5 Path E + F extraction: `src/wasi_p2/` (12 files, ~13.8K LOC) and `src/distributed/` (16 files, ~15.3K LOC) re-homed to standalone crates [`fajar-wasi-p2`](https://github.com/fajarkraton/fajar-wasi-p2) and [`fajar-distributed`](https://github.com/fajarkraton/fajar-distributed). `run-cluster` CLI subcommand removed. Compass §5.1 freezes removed dep-types, GPU non-PTX, and SMT-verification dead modules (~15.6K LOC across 14 modules). Net LOC: ~437K → ~408K (-29.6K). Module count: 54 → 40. 5 platform binaries (Linux x86_64/aarch64, macOS x86_64/arm64, Windows MSVC). Source: `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md`. |
+| [**v35.6.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.6.0) | **@safe Default** | **Compass §4.4 context-dimension closed (2026-05-10).** `fn` without annotation = `@safe` (microkernel-isolated) by default. D-α decision: `@safe` is the ergonomic bridge layer, CAN call `@kernel`/`@device` directly (SE021/SE022 emission removed). 28 sites annotated across 8 files. Source: `docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` + `docs/decisions/2026-05-10-default-safe-bridge.md`. |
+| [**v35.5.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.5.0) | **FJARR_LEAK D-FULL** | **Compass §4.4 type-system dimension closed (2026-05-10).** Affine semantics default-on; non-primitive types Move by default; reuse → explicit `.clone()`. COW `_FjArr` (rc+grow). Phase17 self-compile byte-equality preserved. Source: `docs/archive/FJARR_LEAK_PHASE_2_D_FULL_FINDINGS.md`. |
 | [**v35.4.1**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.4.1) | **parser_ast byte_at cascade** | char_at + byte_at builtins; 94+43 substring sites migrated in parser_ast.fj; 10-20× chain-bootstrap parse performance. |
 | [**v35.3.2**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.3.2) | **char_at analyzer fix** | Analyzer: `char_at` returns `Type::Char` (was `Str`). |
 | [**v35.3.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.3.0) | **Full crypto** | All 31 crypto.rs fns reachable from .fj source + RSA + Ed25519 + X25519-dalek fix. |
 | [**v35.2.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.2.0) | **FJARR_LEAK Phase 1+2 D-LITE** | Stage 2 self-host triple-test byte-identical; FJARR_LEAK arena migration (0 bytes lost); CALL_INDEX miscompile resolved; SE024 UseAfterMoveArray (opt-in via `--strict-ownership`). |
 | [**v35.1.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v35.1.0) | **FJARR_LEAK Phase 1** | `_FjArr` realloc-leak class closed (88 bytes/array → 0); arena migration; 102 self-host tests; Stage 2 byte-equality preserved. |
-| [**v34.0.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v34.0.0) | **Stage 2 Lite reproducibility** | **MAJOR version bump (2026-05-05).** v33.x was the Stage-1-Full self-host arc; v34.0.0 begins the Stage 2 arc with "Stage 2 Lite" — fj-source compiler chain proven deterministic, full self-host driver pipeline working in pure fj. NEW core builtin `run_command(cmd: str) -> i64` shells out via `/bin/sh -c` (Unix) or `cmd /C` (Windows), wired in interpreter dispatch + analyzer signature + stdlib allowlist. NEW `examples/selfhost_compiler.fj` chains read_file → parse_to_ast → emit_program → write_file → run_command(gcc) → run_command(binary), all in fj-source. NEW `tests/selfhost_stage2_reproducibility.rs` ships 6 tests (P1-P6) each compiling target via chain TWICE, asserts generated C source bytes are byte-identical + gcc-compiled binary returns expected exit code: P1 binop chain, P2 if-else (RC=111), P3 for-loop sum 0..10 (RC=45), P4 struct lit + field access (RC=30), P5 match enum variants (RC=200), P6 cross-fn + while factorial (RC=120). **6/6 PASS in 0.12s.** Honest scope (CLAUDE.md §6.6 R3): this is NOT a full Stage 2 triple-test. Standard triple-test (Rust/GCC/Go/Zig) requires Stage 1 binary compiles target compiler's OWN source → Stage 2 binary; verify Stage 1 == Stage 2 byte-identical. fj-source compiler can't compile its own source yet because codegen.fj doesn't lower interpreter-builtin features (`arr.push`, `len`, `concat!`, `substring`, struct method calls). R14 NEW (codegen enrichment for self-compile) tracked as genuine separate scope, ~3-7d realistic. Binary BYTE equality also NOT tested — gcc/linker embed path-dependent strings + timestamps that vary between runs (gcc/linker concern, not fj-source compiler concern). v34.0.0 ships maximally-honest intermediate milestone: **deterministic chain + full self-host driver plumbing**. Cumulative effort across v33.4.0..v34.0.0: ~9h Claude time, **14 self-host phases CLOSED**. Source: `docs/SELFHOST_FJ_PHASE_{0..12}_FINDINGS.md`. |
-| [**v33.8.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.8.0) | **match expression** | **Closes borderline case from v33.7.x deferred list (2026-05-05).** `match` was the only "honest deferred" item that survived perfection-rule self-check ("would reasonable user be surprised?" → YES, fundamental control flow). Adds `match subject { pat => body, _ => default }` covering: enum variant patterns (`Color::Red => 100`), integer literal patterns (`1 => 10, 2 => 20`), wildcard `_` for default, full composability as expression atom (let-rhs, return-arg, inside arithmetic — P31 `match{...} + 5 = 25` proves it). Codegen via GCC statement expression: `({ int64_t _match_<pos>; if((s == p1)) _match_<pos> = b1; else if(...); else _match_<pos> = 0; _match_<pos>; })`. Position-based tmp naming guarantees uniqueness across nested matches; defensive `else = 0` avoids UB when no wildcard arm. Phase 11 closed in ~30min vs 1-2h estimate (gcc statement-expression was the leverage). 5 NEW integration tests (P27-P31): match enum variants → 200; match int literals → 30; match wildcard fallback → 77; match in return position → 1; match in arithmetic → 25. **31/31 PASS in 0.21s** (incl. v33.7.x: P23 mut field write, P24-P26 else-if + comments). Honest still-deferred (genuine separate scope): match payload extraction `Some(x) => use x` (Stage-1-Subset enums excluded payloads by design), guard clauses `x if x > 5`, nested patterns, inclusive ranges `..=`, generics/closures/async/lifetimes (Subset-excluded), Stage 2 triple-test. Cumulative effort across v33.4.0..v33.8.0: ~8h Claude time, **13 self-host phases CLOSED**. Source: `docs/SELFHOST_FJ_PHASE_{0..11}_FINDINGS.md`. |
-| [**v33.7.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.7.0) | **Stage-1 Use-Site Closure** | **Closes "struct/enum DECL hollow" gap from v33.6.0 (2026-05-05).** Adds struct literal construction `Point{x:10,y:20}` (PascalCase ident + `{` triggers C99 designated init `(Point){.x=10,.y=20}`), struct field access `p.x` (postfix `.<ident>` chain, chainable `p.a.b`), enum variant access `Color::Green` → `Color_Green` (matches enum DECL output), `for x in start..end { body }` with new `BEGIN_FOR <var> <start> FOR_RANGE_TO <end>` AST → C `for (int64_t x = start; x < end; x++)`. emit_let now infers struct type from `BEGIN_STRUCT_LIT` first-atom (was defaulting to int64_t). REAL BUG FIXED: parse_expr_emit binop RHS detection only checked INT/IDENT/BEGIN_CALL — missed FLOAT/BOOL/STR/ENUM_VARIANT/BEGIN_STRUCT_LIT (caused P22 `m == Mode::On` to silently drop BINOP); fixed via new is_atom_start helper covering all 8 atom-start tags. 5 NEW integration tests (P18-P22): struct literal + field access (P18=30); enum variant use (P19=1); for loop sum 0..5 (P20=10); composability accumulator-with-struct-literal-in-for-loop (P21=15); enum variant in if-condition (P22=100). **22/22 PASS in 0.10s.** Honest still-deferred (genuine separate scope): match (R9 — pattern compilation ~100+ LOC; if-elif over variants covers 90%), mutable struct field write `p.x = 5` (R10 NEW, ~15 LOC ext), inclusive/step ranges, generics/closures/async/lifetimes (Subset-excluded), Stage 2 triple-test. Cumulative effort across v33.4.0..v33.7.0: ~7h Claude time, **11 self-host phases CLOSED**. Source: `docs/SELFHOST_FJ_PHASE_{0..10}_FINDINGS.md`. |
-| [**v33.6.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.6.0) | **Stage-1-Full Honest Closure** | **Closes all v33.5.0 `❌ honest-scope` items (2026-05-05).** Trigger: user's perfection-over-time rule — defects in headline claim ≠ legitimate deferrals. New extensions to `stdlib/parser_ast.fj` (+200 LOC: typed params via parse_params, while/assign stmts, str literal w/ escape, float w/ `<digits>.<digits>` lookahead, bool keyword detection, struct/enum top-level dispatchers) + `stdlib/codegen_driver.fj` (+150 LOC: emit_function_typed for cross-fn calls, emit_while+emit_assign, type-inferred emit_let for STR→`const char*` and FLOAT→`double`, emit_struct→`typedef struct`, emit_enum→`typedef enum`). 9 NEW integration tests (P9-P17): cross-fn `add(2,3)=5`; while loop counter→5; string literal stdout="hello"; bool branch→1; float w/ `let pi=3.14`; cross-fn+while factorial `fact(5)=120`; struct decl→13; enum decl→17; struct+enum together→19. **17/17 PASS in 0.15s.** Honest still-deferred (genuine separate scope): for/match (R9 NEW), generic fns/closures/async/lifetimes (excluded by Subset), struct field access `.x`, enum variant construction `::Variant`, Stage 2 triple-test. Cumulative effort across v33.4.0+v33.5.0+v33.6.0: ~6h Claude time, 10 self-host phases CLOSED. Source: `docs/SELFHOST_FJ_PHASE_{0..9}_FINDINGS.md`. |
-| [**v33.5.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.5.0) | **Stage-1-Full Self-Hosting** | **fj-source compiler compiles ARBITRARY Stage-1-Subset programs (2026-05-05).** Closes Phase 5 R7 "driver narrow" risk. New `stdlib/parser_ast.fj` (346 LOC, 16 fns) builds flat-tagged AST from any subset fj source string via direct substring extraction (ident text + literal values from source, not from `[i64]` token stream). New `stdlib/codegen_driver.fj` (200 LOC, 8 fns) walks the AST and drives `stdlib/codegen.fj`'s `emit_*` API to produce C; `println(...)` mapped to `fj_println_int(...)` C runtime helper. New `tests/selfhost_stage1_full.rs` ships 8 Rust integration tests, each passing a real fj source string (not a hardcoded driver) — P1-P5 from v33.4.0 plus 3 NEW shapes the v33.4.0 driver couldn't compile (P6 chained binop `x+y+z`=17; P7 multiplication `a*b`=42; P8 subtract-in-condition `x-y>10`=99). All 8 PASS in 0.11s. Honest gaps for future Stage-1-Full extension: multi-fn cross-fn calls (new R8), while/for/match, struct/enum, string/float/bool literals — each ~10-50 LOC fj on the established pattern. Cumulative effort across v33.4.0+v33.5.0: ~4.5h Claude time vs plan 5-15d (-99% variance). Sister Rust compiler stays as production reference. Source: `docs/SELFHOST_FJ_PHASE_{0..8}_FINDINGS.md` + `docs/SELFHOST_FJ_PRODUCTION_PLAN.md`. |
-| [**v33.4.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.4.0) | **Stage-1-Subset Self-Hosting** | **fj-lang self-hosts at Stage-1-Subset level (2026-05-05).** stdlib/lexer.fj (513 LOC, 10 fns; bit-equivalent vs Rust on canonical input — 19/19 tokens match) + stdlib/parser.fj (784 LOC, 27 fns; 30/30 self-tests PASS covering all subset forms) + stdlib/analyzer.fj (432 LOC, 19 fns; 6/7 smoke; 8 of 16 SE codes) + stdlib/codegen.fj (321 LOC, 17 fns; emits valid C, gcc round-trip 2/2). New tests/selfhost_stage1_subset.rs: 5 Rust integration tests run full bootstrap chain (fj-source codegen → C → gcc → executable), each asserts exit code (P1=42, P2=7, P3=30, P4=111, P5=0+stdout=777). 7 phases CLOSED: audit (revealed Rust simulation theatre), subset lexer, subset parser, subset analyzer, subset codegen (pivoted Cranelift FFI → gcc backend), bootstrap chain wire, E2E test suite. **Honest scope**: Stage-1-Full requires parser AST-builder upgrade (~1d, deferred to post-v33.4.0); Stage 2 triple-test is roadmap-only; sister Rust compiler stays as production reference. Cumulative effort: ~3h Claude time vs plan 5-10d (-99%). Source: `docs/SELFHOST_FJ_PHASE_{0..6}_FINDINGS.md` + `docs/SELFHOST_FJ_PRODUCTION_PLAN.md`. |
-| [**v33.3.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.3.0) | **FajarQuant Algorithm 100% Fajar Lang** | **FajarQuant Rust algorithm crate (~2,649 LOC) ported to pure Fajar Lang stdlib (2026-05-05).** New `stdlib/fajarquant.fj` (986 LOC, 39 fj functions, 7 modules: hierarchical, scalar_baseline, fused_attention, turboquant LCG+beta+lloyd+quant, kivi per-channel keys + per-token values, adaptive PCA via power iteration). 70+ bit-equivalent I/O pairs verified vs Rust at FULL f64 precision (e.g. fused_attention output `1.1165579545845175` exact 16/16 decimals; PCA covariance + eigenvectors all bit-exact). One fj-lang core change: analyzer registers `wrapping_*` + `saturating_*` integer arithmetic builtins (interpreter dispatched correctly; analyzer was missing the signature registration; surfaced by FajarQuant LCG port). Sister Rust crate `fajarquant 0.4.0` continues for crates.io distribution. **Out-of-scope (locked-in)**: Python training (PyTorch ecosystem, different lifecycle phase), vendored microsoft/BitNet TL2 C++ kernel (F.11 PERMANENT-DEFERRED). Cumulative effort: ~115 minutes vs 10.5-17d original plan estimate (-99% variance). 10 NEW integration tests in `tests/fajarquant_fj_stdlib_bit_equivalent.rs`. Source: `docs/FAJARQUANT_FJ_PORT_PHASE_*_FINDINGS.md` + `docs/FAJARQUANT_RUST_TO_FJ_PLAN.md`. |
-| [**v33.2.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.2.0) | **FAJAROS_100PCT TERMINAL COMPLETE** | **9/9 fj-lang LLVM compiler gaps closed (2026-05-05)**: G-A LLVM atomics, G-B `@naked` modifier, G-C `@no_mangle`, G-G `global_asm!()`, G-H raw strings, G-I asm raw strings, G-K `@no_vectorize` modifier-stack, **G-M --code-model kernel implies `noredzone`** (NEW; prevents IRQ red-zone corruption), G-N `@naked` codegen `noinline + ret undef`. **FajarOS Nova kernel build path now ZERO non-fj LOC**: vecmat_v8.c (585 LOC) DELETED + all 4 C mailbox functions migrated to pure fj (km_vecmat_packed_v8, tfm_attention_score, tfm_rope_apply_at, mdl_ram_lmhead_argmax_v8_tied). 1572-entry RoPE sin LUT moved from C to global_asm rodata in `kernel/compute/rope_lut.fj`. Insight: "G-L EXC:14 in 295M-iter loop" was the same red-zone-corruption-under-IRQ class as G-M. 8974 lib tests, 0 clippy / 0 fmt / 0 unwrap warnings, 5/5 gemma3-e2e PASS. Source: `docs/FAJAROS_100PCT_FJ_PHASE_*_FINDINGS.md` series. |
+| [**v34.0.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v34.0.0) | **Stage 2 Lite reproducibility** | **MAJOR version bump (2026-05-05).** v33.x was the Stage-1-Full self-host arc; v34.0.0 begins the Stage 2 arc with "Stage 2 Lite" — fj-source compiler chain proven deterministic, full self-host driver pipeline working in pure fj. NEW core builtin `run_command(cmd: str) -> i64` shells out via `/bin/sh -c` (Unix) or `cmd /C` (Windows), wired in interpreter dispatch + analyzer signature + stdlib allowlist. NEW `examples/selfhost_compiler.fj` chains read_file → parse_to_ast → emit_program → write_file → run_command(gcc) → run_command(binary), all in fj-source. NEW `tests/selfhost_stage2_reproducibility.rs` ships 6 tests (P1-P6) each compiling target via chain TWICE, asserts generated C source bytes are byte-identical + gcc-compiled binary returns expected exit code: P1 binop chain, P2 if-else (RC=111), P3 for-loop sum 0..10 (RC=45), P4 struct lit + field access (RC=30), P5 match enum variants (RC=200), P6 cross-fn + while factorial (RC=120). **6/6 PASS in 0.12s.** Honest scope (CLAUDE.md §6.6 R3): this is NOT a full Stage 2 triple-test. Standard triple-test (Rust/GCC/Go/Zig) requires Stage 1 binary compiles target compiler's OWN source → Stage 2 binary; verify Stage 1 == Stage 2 byte-identical. fj-source compiler can't compile its own source yet because codegen.fj doesn't lower interpreter-builtin features (`arr.push`, `len`, `concat!`, `substring`, struct method calls). R14 NEW (codegen enrichment for self-compile) tracked as genuine separate scope, ~3-7d realistic. Binary BYTE equality also NOT tested — gcc/linker embed path-dependent strings + timestamps that vary between runs (gcc/linker concern, not fj-source compiler concern). v34.0.0 ships maximally-honest intermediate milestone: **deterministic chain + full self-host driver plumbing**. Cumulative effort across v33.4.0..v34.0.0: ~9h Claude time, **14 self-host phases CLOSED**. Source: `docs/archive/SELFHOST_FJ_PHASE_{0..12}_FINDINGS.md`. |
+| [**v33.8.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.8.0) | **match expression** | **Closes borderline case from v33.7.x deferred list (2026-05-05).** `match` was the only "honest deferred" item that survived perfection-rule self-check ("would reasonable user be surprised?" → YES, fundamental control flow). Adds `match subject { pat => body, _ => default }` covering: enum variant patterns (`Color::Red => 100`), integer literal patterns (`1 => 10, 2 => 20`), wildcard `_` for default, full composability as expression atom (let-rhs, return-arg, inside arithmetic — P31 `match{...} + 5 = 25` proves it). Codegen via GCC statement expression: `({ int64_t _match_<pos>; if((s == p1)) _match_<pos> = b1; else if(...); else _match_<pos> = 0; _match_<pos>; })`. Position-based tmp naming guarantees uniqueness across nested matches; defensive `else = 0` avoids UB when no wildcard arm. Phase 11 closed in ~30min vs 1-2h estimate (gcc statement-expression was the leverage). 5 NEW integration tests (P27-P31): match enum variants → 200; match int literals → 30; match wildcard fallback → 77; match in return position → 1; match in arithmetic → 25. **31/31 PASS in 0.21s** (incl. v33.7.x: P23 mut field write, P24-P26 else-if + comments). Honest still-deferred (genuine separate scope): match payload extraction `Some(x) => use x` (Stage-1-Subset enums excluded payloads by design), guard clauses `x if x > 5`, nested patterns, inclusive ranges `..=`, generics/closures/async/lifetimes (Subset-excluded), Stage 2 triple-test. Cumulative effort across v33.4.0..v33.8.0: ~8h Claude time, **13 self-host phases CLOSED**. Source: `docs/archive/SELFHOST_FJ_PHASE_{0..11}_FINDINGS.md`. |
+| [**v33.7.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.7.0) | **Stage-1 Use-Site Closure** | **Closes "struct/enum DECL hollow" gap from v33.6.0 (2026-05-05).** Adds struct literal construction `Point{x:10,y:20}` (PascalCase ident + `{` triggers C99 designated init `(Point){.x=10,.y=20}`), struct field access `p.x` (postfix `.<ident>` chain, chainable `p.a.b`), enum variant access `Color::Green` → `Color_Green` (matches enum DECL output), `for x in start..end { body }` with new `BEGIN_FOR <var> <start> FOR_RANGE_TO <end>` AST → C `for (int64_t x = start; x < end; x++)`. emit_let now infers struct type from `BEGIN_STRUCT_LIT` first-atom (was defaulting to int64_t). REAL BUG FIXED: parse_expr_emit binop RHS detection only checked INT/IDENT/BEGIN_CALL — missed FLOAT/BOOL/STR/ENUM_VARIANT/BEGIN_STRUCT_LIT (caused P22 `m == Mode::On` to silently drop BINOP); fixed via new is_atom_start helper covering all 8 atom-start tags. 5 NEW integration tests (P18-P22): struct literal + field access (P18=30); enum variant use (P19=1); for loop sum 0..5 (P20=10); composability accumulator-with-struct-literal-in-for-loop (P21=15); enum variant in if-condition (P22=100). **22/22 PASS in 0.10s.** Honest still-deferred (genuine separate scope): match (R9 — pattern compilation ~100+ LOC; if-elif over variants covers 90%), mutable struct field write `p.x = 5` (R10 NEW, ~15 LOC ext), inclusive/step ranges, generics/closures/async/lifetimes (Subset-excluded), Stage 2 triple-test. Cumulative effort across v33.4.0..v33.7.0: ~7h Claude time, **11 self-host phases CLOSED**. Source: `docs/archive/SELFHOST_FJ_PHASE_{0..10}_FINDINGS.md`. |
+| [**v33.6.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.6.0) | **Stage-1-Full Honest Closure** | **Closes all v33.5.0 `❌ honest-scope` items (2026-05-05).** Trigger: user's perfection-over-time rule — defects in headline claim ≠ legitimate deferrals. New extensions to `stdlib/parser_ast.fj` (+200 LOC: typed params via parse_params, while/assign stmts, str literal w/ escape, float w/ `<digits>.<digits>` lookahead, bool keyword detection, struct/enum top-level dispatchers) + `stdlib/codegen_driver.fj` (+150 LOC: emit_function_typed for cross-fn calls, emit_while+emit_assign, type-inferred emit_let for STR→`const char*` and FLOAT→`double`, emit_struct→`typedef struct`, emit_enum→`typedef enum`). 9 NEW integration tests (P9-P17): cross-fn `add(2,3)=5`; while loop counter→5; string literal stdout="hello"; bool branch→1; float w/ `let pi=3.14`; cross-fn+while factorial `fact(5)=120`; struct decl→13; enum decl→17; struct+enum together→19. **17/17 PASS in 0.15s.** Honest still-deferred (genuine separate scope): for/match (R9 NEW), generic fns/closures/async/lifetimes (excluded by Subset), struct field access `.x`, enum variant construction `::Variant`, Stage 2 triple-test. Cumulative effort across v33.4.0+v33.5.0+v33.6.0: ~6h Claude time, 10 self-host phases CLOSED. Source: `docs/archive/SELFHOST_FJ_PHASE_{0..9}_FINDINGS.md`. |
+| [**v33.5.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.5.0) | **Stage-1-Full Self-Hosting** | **fj-source compiler compiles ARBITRARY Stage-1-Subset programs (2026-05-05).** Closes Phase 5 R7 "driver narrow" risk. New `stdlib/parser_ast.fj` (346 LOC, 16 fns) builds flat-tagged AST from any subset fj source string via direct substring extraction (ident text + literal values from source, not from `[i64]` token stream). New `stdlib/codegen_driver.fj` (200 LOC, 8 fns) walks the AST and drives `stdlib/codegen.fj`'s `emit_*` API to produce C; `println(...)` mapped to `fj_println_int(...)` C runtime helper. New `tests/selfhost_stage1_full.rs` ships 8 Rust integration tests, each passing a real fj source string (not a hardcoded driver) — P1-P5 from v33.4.0 plus 3 NEW shapes the v33.4.0 driver couldn't compile (P6 chained binop `x+y+z`=17; P7 multiplication `a*b`=42; P8 subtract-in-condition `x-y>10`=99). All 8 PASS in 0.11s. Honest gaps for future Stage-1-Full extension: multi-fn cross-fn calls (new R8), while/for/match, struct/enum, string/float/bool literals — each ~10-50 LOC fj on the established pattern. Cumulative effort across v33.4.0+v33.5.0: ~4.5h Claude time vs plan 5-15d (-99% variance). Sister Rust compiler stays as production reference. Source: `docs/archive/SELFHOST_FJ_PHASE_{0..8}_FINDINGS.md` + `docs/archive/SELFHOST_FJ_PRODUCTION_PLAN.md`. |
+| [**v33.4.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.4.0) | **Stage-1-Subset Self-Hosting** | **fj-lang self-hosts at Stage-1-Subset level (2026-05-05).** stdlib/lexer.fj (513 LOC, 10 fns; bit-equivalent vs Rust on canonical input — 19/19 tokens match) + stdlib/parser.fj (784 LOC, 27 fns; 30/30 self-tests PASS covering all subset forms) + stdlib/analyzer.fj (432 LOC, 19 fns; 6/7 smoke; 8 of 16 SE codes) + stdlib/codegen.fj (321 LOC, 17 fns; emits valid C, gcc round-trip 2/2). New tests/selfhost_stage1_subset.rs: 5 Rust integration tests run full bootstrap chain (fj-source codegen → C → gcc → executable), each asserts exit code (P1=42, P2=7, P3=30, P4=111, P5=0+stdout=777). 7 phases CLOSED: audit (revealed Rust simulation theatre), subset lexer, subset parser, subset analyzer, subset codegen (pivoted Cranelift FFI → gcc backend), bootstrap chain wire, E2E test suite. **Honest scope**: Stage-1-Full requires parser AST-builder upgrade (~1d, deferred to post-v33.4.0); Stage 2 triple-test is roadmap-only; sister Rust compiler stays as production reference. Cumulative effort: ~3h Claude time vs plan 5-10d (-99%). Source: `docs/archive/SELFHOST_FJ_PHASE_{0..6}_FINDINGS.md` + `docs/archive/SELFHOST_FJ_PRODUCTION_PLAN.md`. |
+| [**v33.3.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.3.0) | **FajarQuant Algorithm 100% Fajar Lang** | **FajarQuant Rust algorithm crate (~2,649 LOC) ported to pure Fajar Lang stdlib (2026-05-05).** New `stdlib/fajarquant.fj` (986 LOC, 39 fj functions, 7 modules: hierarchical, scalar_baseline, fused_attention, turboquant LCG+beta+lloyd+quant, kivi per-channel keys + per-token values, adaptive PCA via power iteration). 70+ bit-equivalent I/O pairs verified vs Rust at FULL f64 precision (e.g. fused_attention output `1.1165579545845175` exact 16/16 decimals; PCA covariance + eigenvectors all bit-exact). One fj-lang core change: analyzer registers `wrapping_*` + `saturating_*` integer arithmetic builtins (interpreter dispatched correctly; analyzer was missing the signature registration; surfaced by FajarQuant LCG port). Sister Rust crate `fajarquant 0.4.0` continues for crates.io distribution. **Out-of-scope (locked-in)**: Python training (PyTorch ecosystem, different lifecycle phase), vendored microsoft/BitNet TL2 C++ kernel (F.11 PERMANENT-DEFERRED). Cumulative effort: ~115 minutes vs 10.5-17d original plan estimate (-99% variance). 10 NEW integration tests in `tests/fajarquant_fj_stdlib_bit_equivalent.rs`. Source: `docs/archive/FAJARQUANT_FJ_PORT_PHASE_*_FINDINGS.md` + `docs/archive/FAJARQUANT_RUST_TO_FJ_PLAN.md`. |
+| [**v33.2.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.2.0) | **FAJAROS_100PCT TERMINAL COMPLETE** | **9/9 fj-lang LLVM compiler gaps closed (2026-05-05)**: G-A LLVM atomics, G-B `@naked` modifier, G-C `@no_mangle`, G-G `global_asm!()`, G-H raw strings, G-I asm raw strings, G-K `@no_vectorize` modifier-stack, **G-M --code-model kernel implies `noredzone`** (NEW; prevents IRQ red-zone corruption), G-N `@naked` codegen `noinline + ret undef`. **FajarOS Nova kernel build path now ZERO non-fj LOC**: vecmat_v8.c (585 LOC) DELETED + all 4 C mailbox functions migrated to pure fj (km_vecmat_packed_v8, tfm_attention_score, tfm_rope_apply_at, mdl_ram_lmhead_argmax_v8_tied). 1572-entry RoPE sin LUT moved from C to global_asm rodata in `kernel/compute/rope_lut.fj`. Insight: "G-L EXC:14 in 295M-iter loop" was the same red-zone-corruption-under-IRQ class as G-M. 8974 lib tests, 0 clippy / 0 fmt / 0 unwrap warnings, 5/5 gemma3-e2e PASS. Source: `docs/archive/FAJAROS_100PCT_FJ_PHASE_*_FINDINGS.md` series. |
 | [**v33.1.1**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.1.1) | **Inline asm dialect fix** | options(att_syntax) explicit dialect; documented `$ → $$` escape for LLVM inline asm template (LLVM uses `$0`/`$1` for constraint refs). Surfaced as silent codegen failure in Phase 6.6 console_putchar after clean rebuild — cached `.o.saved` had been masking 0-byte combined.o for 1+ session. |
 | [**v33.1.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.1.0) | **FAJAROS_100PCT partial** | 8/9 compiler gaps closed; Phase 6.6 12/17 fajaros runtime stubs migrated to `@naked fn` (5 cluster-stubs principled-retained in `global_asm!()` for tightly-coupled IDT/TSS/PIT/ISR cluster). Phases CLOSED: 0,1,2,3,4.A,4.B,4.C,5,7. New tests: `at_no_vectorize_stacks_with_kernel`. |
 | [**v33.0.0**](https://github.com/fajarkraton/fajar-lang/releases/tag/v33.0.0) | **Perfection-Plan Complete** | **FAJAR_LANG_PERFECTION_PLAN P0-P9 closed engineering-side (2026-05-03).** All 10 phases shipped, 22/25 work-items PASS, 3 await founder external action. Cumulative effort ~14h actual vs 218-336h plan estimate (~95% under). Adds: ~280 new tests (`error_code_coverage`, `polonius_property_tests`, `fuzz_target_canary` + 3 fuzz_targets, `editor_packages`, `lsp_v3_semantic_tokens`, `error_display_golden`, `release_workflow`, 2 `@no_vectorize` codegen tests); 5 audit/prevention scripts (`audit_error_codes.py`, `check_doc_coverage.sh`, `check_stdlib_docs.sh`, `check_publish_ready.sh`, `run_baselines.sh`); 13 docs (`HONEST_AUDIT_V33.md` + 9 phase findings + `TUTORIAL.md` 10 chapters + `CRATES_IO_PUBLISH_PLAN.md` + `LLVM_O2_VECMAT_MISCOMPILE_REPRO.md`); 6 real-project example folders (3 NEW: calculator-cli, tcp-echo-server, embedded-mnist); 5 baseline benchmarks vs C/Rust/Go (matrix_multiply + mandelbrot NEW). Quality state: 7626 lib + 2498+ integ tests 0 fail / 0 flake, 162 LLVM tests, 0 production unwrap, 0 clippy / 0 fmt / 0 rustdoc warning, 95.79% pub-item doc coverage, 100% stdlib_v3 doc coverage, 0 error-code coverage gap. |
@@ -692,7 +699,10 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 | Security Model | [`docs/SECURITY.md`](docs/SECURITY.md) |
 | Examples Guide | [`docs/EXAMPLES.md`](docs/EXAMPLES.md) |
 | mdBook (40+ pages) | [`book/`](book/) |
-| Roadmap | [`docs/ROADMAP_V1.1.md`](docs/ROADMAP_V1.1.md) |
+| Support matrix (what each engine does with the conformance corpus) | [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md) |
+| Known limitations | [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) |
+| The audit and the order of repair | [`docs/HONEST_AUDIT_V37.md`](docs/HONEST_AUDIT_V37.md) |
+| Plans and findings of earlier phases | [`docs/archive/`](docs/archive/) |
 
 ---
 

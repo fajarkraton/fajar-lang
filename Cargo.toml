@@ -67,9 +67,6 @@ x25519-dalek = { version = "2", features = ["static_secrets"] }  # v35.3.1 (2026
 rustls = { version = "0.23", optional = true }
 webpki-roots = { version = "0.26", optional = true }
 
-# V8 GC2: Real FFI (C++ via libclang, Python via pyo3)
-clang-sys = { version = "1.8", optional = true, features = ["clang_18_0", "runtime"] }
-pyo3 = { version = "0.29", optional = true, features = ["auto-initialize"] }
 
 # GUI windowing (feature-gated)
 winit = { version = "0.30", optional = true }
@@ -121,18 +118,12 @@ native = [
 ]
 llvm = ["dep:inkwell"]
 tls = ["dep:rustls", "dep:webpki-roots"]
-cpp-ffi = ["dep:clang-sys"]
-python-ffi = ["dep:pyo3"]
 gui = ["dep:winit", "dep:softbuffer"]
 websocket = ["dep:tungstenite"]
 mqtt = ["dep:rumqttc"]
 ble = ["dep:btleplug"]
 https = ["dep:native-tls"]
 playground-wasm = ["dep:wasm-bindgen", "getrandom/js"]
-wasm = []
-freertos = []
-zephyr = []
-esp32 = []
 
 # Lints that are off for every target of the crate. Both ask for a newer
 # idiom (let-chains; `as_chunks` in sixteen byte decoders) and began to fire
@@ -150,10 +141,6 @@ criterion = { version = "0.5", features = ["html_reports"] }
 
 [[bench]]
 name = "interpreter_bench"
-harness = false
-
-[[bench]]
-name = "embedded_bench"
 harness = false
 
 [[bench]]

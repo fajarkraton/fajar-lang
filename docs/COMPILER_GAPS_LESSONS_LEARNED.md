@@ -2,7 +2,7 @@
 title: Fajar Lang LLVM Compiler Gaps — Lessons Learned (Post FAJAROS_100PCT)
 status: Reference — closed plan retrospective
 date: 2026-05-05
-sources: docs/FAJAROS_100PCT_FJ_PHASE_*_FINDINGS.md (closure proofs); v33.0.0 → v33.2.0 commits
+sources: docs/archive/FAJAROS_100PCT_FJ_PHASE_*_FINDINGS.md (closure proofs); v33.0.0 → v33.2.0 commits
 ---
 
 # Fajar Lang LLVM Compiler Gaps — Lessons Learned
@@ -207,8 +207,8 @@ needs a clean rebuild check.
 
 ## References
 
-- Per-phase findings: `docs/FAJAROS_100PCT_FJ_PHASE_{0..7,4D,6_6}_FINDINGS.md`
-- Plan: `docs/FAJAROS_100PCT_FJ_PLAN.md` (terminal-complete)
+- Per-phase findings: `docs/archive/FAJAROS_100PCT_FJ_PHASE_{0..7,4D,6_6}_FINDINGS.md`
+- Plan: `docs/archive/FAJAROS_100PCT_FJ_PLAN.md` (terminal-complete)
 - Closure commits in fj-lang: 1b694406 (G-A), 29bfcdba (G-B), 1cf7dc05 (G-C), 85e8b3aa (G-K), df865161 (G-N), 25deb883 (dialect), 211cb8d1 (G-M)
 - Closure commits in fajaros-x86: 457e0d0..541db09 (Phase 1 → 4.G + vecmat_v8.c deletion)
 - CHANGELOG.md v33.0.0 → v33.2.0 entries for full per-version detail

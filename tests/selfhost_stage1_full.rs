@@ -1137,7 +1137,7 @@ fn full_p86_call_index_push_into_str_array() {
 // skip sites (before and after the optional `pub` modifier). All four tests
 // pass the source through the self-host parse_to_ast → emit_program chain,
 // which is the actual unit-under-test for D1.A. See
-// docs/V35_7_PARSER_ANNOTATION_GRAMMAR_B0_FINDINGS.md.
+// docs/archive/V35_7_PARSER_ANNOTATION_GRAMMAR_B0_FINDINGS.md.
 
 #[test]
 fn full_p87_at_safe_on_main() {

@@ -93,7 +93,7 @@
 16array/nested_2d timeout llvm-4
 16array/oob_negative accepted llvm-5
 16array/oob_read accepted llvm-5
-16array/oob_write crash llvm-5
+16array/oob_write undefined llvm-5
 16array/print_array wrong-output llvm-4
 16array/push_functional error llvm-9
 16array/push_statement error llvm-9

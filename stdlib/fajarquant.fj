@@ -4,8 +4,8 @@
 //
 // Source: github.com/fajarkraton/fajarquant @ commit 192c14d
 // Companion docs:
-//   docs/FAJARQUANT_RUST_TO_FJ_PLAN.md (master plan)
-//   docs/FAJARQUANT_FJ_PORT_PHASE_0_FINDINGS.md (audit)
+//   docs/archive/FAJARQUANT_RUST_TO_FJ_PLAN.md (master plan)
+//   docs/archive/FAJARQUANT_FJ_PORT_PHASE_0_FINDINGS.md (audit)
 
 // ═══════════════════════════════════════════════════════════════════════
 // PHASE 1.A — tensor_init_with helpers

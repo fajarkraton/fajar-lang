@@ -228,11 +228,11 @@ After the mentored phase:
 | File | Purpose | When to Update |
 |------|---------|----------------|
 | `CLAUDE.md` | Master reference, auto-loaded by Claude Code | Major changes, new features |
-| `docs/GAP_ANALYSIS_V2.md` | Honest codebase audit | Semi-annually or after major releases |
+| `docs/archive/GAP_ANALYSIS_V2.md` | Honest codebase audit | Semi-annually or after major releases |
 | `docs/CHANGELOG.md` | Version history | Every release |
 | `.github/labels.yml` | Label definitions | When adding new labels |
 | `Cargo.toml` | Dependencies and version | Every release, dependency updates |
-| `docs/V1_RULES.md` | Coding rules | Rarely (rules are stable) |
+| `docs/archive/V1_RULES.md` | Coding rules | Rarely (rules are stable) |
 
 ---
 

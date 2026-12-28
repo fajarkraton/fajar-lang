@@ -2,8 +2,8 @@
 decision: @safe default = ergonomic bridge (can call @kernel + @device)
 date: 2026-05-10
 status: ACCEPTED 2026-05-10 (D-α; D-β rejected)
-prereq: docs/KERNEL_MODE_B0_FINDINGS.md, docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md
-plan: docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md §5
+prereq: docs/archive/KERNEL_MODE_B0_FINDINGS.md, docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md
+plan: docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md §5
 gate: D1 (Phase A Bucket 3 path)
 ---
 
@@ -19,7 +19,7 @@ D-β (tighten doc to match current SE021/SE022 enforcement) is
 **rejected**.
 
 > **Status: ACCEPTED 2026-05-10.** Mandatory pre-flight for Phase A.1 +
-> A.3 in `docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §5. Phase A may
+> A.3 in `docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §5. Phase A may
 > not commit downstream without this decision file checked in.
 
 ## Rationale (≥3 sentences)

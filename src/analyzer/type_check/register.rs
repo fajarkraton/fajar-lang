@@ -277,14 +277,14 @@ impl TypeChecker {
             ("db_query", vec![Type::Unknown], Type::Unknown),
             // TQ12.2 closure (2026-05-08): register the 4 builtins that
             // were dispatched in interpreter but missing from analyzer
-            // name table. Per docs/TQ12_2_SQLITE_B0_FINDINGS.md.
+            // name table. Per docs/archive/TQ12_2_SQLITE_B0_FINDINGS.md.
             ("db_close", vec![Type::I64], Type::Void),
             ("db_begin", vec![Type::I64], Type::Void),
             ("db_commit", vec![Type::I64], Type::Void),
             ("db_rollback", vec![Type::I64], Type::Void),
             // CQ1.4 closure (2026-05-09): expose 7 crypto fns to .fj
             // source (RSA + ed25519 + sha256). All byte-array I/O is
-            // hex-encoded as `str` per docs/CQ1_4_RSA_B0_FINDINGS.md §3
+            // hex-encoded as `str` per docs/archive/CQ1_4_RSA_B0_FINDINGS.md §3
             // Option B. Closes the systemic gap where 30 crypto.rs fns
             // were unreachable from .fj source. Slow keygen (~1-3s) is
             // accepted trade-off for a usable signing capability.
@@ -312,7 +312,7 @@ impl TypeChecker {
             ),
             ("sha256", vec![Type::Str], Type::Str),
             // v35.3.0 Batch 1 (2026-05-09): trivial wrappers per
-            // docs/V35_3_0_FULL_CRYPTO_B0_FINDINGS.md §2.
+            // docs/archive/V35_3_0_FULL_CRYPTO_B0_FINDINGS.md §2.
             ("sha384", vec![Type::Str], Type::Str),
             ("sha512", vec![Type::Str], Type::Str),
             ("hex_encode_str", vec![Type::Str], Type::Str),
@@ -392,7 +392,7 @@ impl TypeChecker {
             // adds x25519_dh for shared-secret derivation; also fixed
             // x25519_generate impl from broken Ed25519-proxy → real
             // X25519 via x25519-dalek (BREAKING for v35.3.0 keys).
-            // Per docs/V35_3_1_X25519_DH_B0_FINDINGS.md.
+            // Per docs/archive/V35_3_1_X25519_DH_B0_FINDINGS.md.
             (
                 "x25519_generate",
                 vec![],

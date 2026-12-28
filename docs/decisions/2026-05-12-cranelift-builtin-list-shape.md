@@ -3,7 +3,7 @@
 > **Date:** 2026-05-12
 > **Owner:** Fajar (user decision after B0)
 > **Status:** ✅ Decided — B-δ this session, B-γ deferred to v36.x
-> **B0 source:** `docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md`
+> **B0 source:** `docs/archive/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md`
 > **Plan Hygiene §6.8 R6:** This file is the committed decision; downstream
 > work is gated on this shape.
 
@@ -101,7 +101,7 @@ equality is unchanged from HEAD `bd11e8e3`.
 
 ## References
 
-- B0 findings: `docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md` (commit `2bf6f7c6`)
+- B0 findings: `docs/archive/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md` (commit `2bf6f7c6`)
 - Resume protocol: `memory/project_resume_lanjut_protocol.md` §2.A
-- Predecessor §4.4 closure: `docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §3 micro-gap #2
+- Predecessor §4.4 closure: `docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §3 micro-gap #2
 - D-α companion decision: `docs/decisions/2026-05-10-default-safe-bridge.md`

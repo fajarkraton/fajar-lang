@@ -19,7 +19,7 @@
 1. **Explicitness over magic** — no hidden allocation or hidden cost
 2. **Dual-context safety** — @kernel disables heap+tensor; @device disables raw pointers. Compiler enforces isolation
 3. **Rust-inspired but simpler** — ownership lite without lifetime annotations
-4. **Native tensor types** — Tensor is a first-class citizen in the type system; shapes are checked at compile time whenever statically known (gradual: literal-arg constructors propagate concrete dims through matmul/reshape/elementwise; `Tensor<f64>[B, I]` symbolic dims unify per call site → TE011; dynamic dims never falsely rejected). Closed Compass §6.3 P1-P4, 2026-06-12 — `docs/TENSOR_SHAPE_CT_PLAN.md`
+4. **Native tensor types** — Tensor is a first-class citizen in the type system; shapes are checked at compile time whenever statically known (gradual: literal-arg constructors propagate concrete dims through matmul/reshape/elementwise; `Tensor<f64>[B, I]` symbolic dims unify per call site → TE011; dynamic dims never falsely rejected). Closed Compass §6.3 P1-P4, 2026-06-12 — `docs/archive/TENSOR_SHAPE_CT_PLAN.md`
 
 **Target Audience:** Embedded AI engineers (drone, robot, IoT), OS research teams (AI-integrated kernels), Safety-critical ML systems (automotive, aerospace, medical)
 
@@ -34,7 +34,7 @@ on what user wants vs what's real → **ACT** per TDD workflow (§8) → **VERIF
 
 ### Completion Status (v35.6.0 baseline, 2026-05-10; engineering-only changes through EOS-40 2026-05-13)
 
-**By what a user of `fj` can reach, of the `pub mod` entries at the lib.rs root, `docs/HONEST_AUDIT_V37.md` (2026-12-28) counts 14 production, 19 partial, 6 test-only and 1 dead** (finding module-honesty-2); 165 files, about 154K lines, are named by no production code. The earlier "40 [x] / 0 [sim] / 0 [f] / 0 [s], zero framework, zero stubs" counted modules that compile, not end-to-end use. 38 CLI subcommands. Module count dropped 54 → 42 (EOS-37 §5.1 freezes, ~15.6K LOC) → 40 (EOS-40 §5 Path E + F extraction, ~29.6K LOC).
+**By what a user of `fj` can reach, of the `pub mod` entries at the lib.rs root, `docs/HONEST_AUDIT_V37.md` (2026-12-28) counts 14 production, 19 partial, 6 test-only and 1 dead** (finding module-honesty-2); 165 files, about 154K lines, were named by no production code, and Phase 3.2 removed the 160 of them that were still there on 2026-12-28, and 12 more that Phase 0 had left without a caller. The earlier "40 [x] / 0 [sim] / 0 [f] / 0 [s], zero framework, zero stubs" counted modules that compile, not end-to-end use. 38 CLI subcommands. Module count dropped 54 → 42 (EOS-37 §5.1 freezes, ~15.6K LOC) → 40 (EOS-40 §5 Path E + F extraction, ~29.6K LOC) → 38 (V37 Phase 3.2, ~165K LOC in 172 files; `wasi_v12` and `selfhost`).
 
 - **COMPASS §4.4 FULLY CLOSED.** v35.5.0 closed type-system (affine D-FULL); v35.6.0 closes context (`fn` = `@safe` by default). D-α: `@safe` is ergonomic bridge — CAN call `@kernel`/`@device` (SE021/SE022 removed).
 - **FJARR_LEAK Phase 1+2 closed** (v35.1.0..v35.5.0): arena migration → 0 bytes lost; affine semantics default-on; COW `_FjArr`.
@@ -45,7 +45,7 @@ on what user wants vs what's real → **ACT** per TDD workflow (§8) → **VERIF
 
 > **The closure claims above predate HONEST_AUDIT_V37**, which reproduced some and refuted others; where they disagree the audit holds, and its Phase 0 repairs are on branch `fix/v37-phase0` (see `CHANGELOG.md`, Unreleased).
 >
-> **Source of truth:** `docs/HONEST_AUDIT_V37.md` + `docs/audit_v37/`; then `docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` + `docs/FJARR_LEAK_PHASE_{1,2}_FINDINGS.md` + `docs/SELFHOST_FJ_PHASE_{16,17,18}_FINDINGS.md` + `docs/FAJAROS_100PCT_FJ_PHASE_*_FINDINGS.md` + `docs/HONEST_AUDIT_V36.md`. Predecessors: `HONEST_AUDIT_V{33,32,26,17}.md`, `HONEST_STATUS_V26.md`.
+> **Source of truth:** `docs/HONEST_AUDIT_V37.md` + `docs/audit_v37/`; then `docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` + `docs/archive/FJARR_LEAK_PHASE_{1,2}_FINDINGS.md` + `docs/archive/SELFHOST_FJ_PHASE_{16,17,18}_FINDINGS.md` + `docs/archive/FAJAROS_100PCT_FJ_PHASE_*_FINDINGS.md` + `docs/HONEST_AUDIT_V36.md`. Predecessors: `HONEST_AUDIT_V{33,32,26,17}.md`, `HONEST_STATUS_V26.md`.
 
 **Core compiler (v1.0 → v0.5):** ALL COMPLETE — 506 + 739 + 40 + 80 + 130 tasks across
 lexer, parser, analyzer, Cranelift, ML runtime, concurrency, OS runtime, generic enums,
@@ -58,17 +58,19 @@ detailed entries.
 
 ### Key Documents
 
-- **`docs/FAJAROS_100PCT_FJ_PLAN.md`** — 9-phase plan, **TERMINAL COMPLETE 2026-05-05**. ZERO non-fj LOC in fajaros kernel; 9/9 compiler gaps closed.
-- **`docs/FAJAROS_100PCT_FJ_PHASE_{0..7,4D,6_6}_FINDINGS.md` series** — per-phase findings docs (closure proofs)
+- **`docs/archive/FAJAROS_100PCT_FJ_PLAN.md`** — 9-phase plan, **TERMINAL COMPLETE 2026-05-05**. ZERO non-fj LOC in fajaros kernel; 9/9 compiler gaps closed.
+- **`docs/archive/FAJAROS_100PCT_FJ_PHASE_{0..7,4D,6_6}_FINDINGS.md` series** — per-phase findings docs (closure proofs)
 - **`docs/HONEST_AUDIT_V37.md`** — deep audit with nvdriver as reference (2026-12-28): 225 verified findings, root causes RC1-RC9, repair order Phase 0-5; appendix in `docs/audit_v37/`
+- **`docs/KNOWN_LIMITATIONS.md`** — the short list of what does not work yet, each line with its finding; **`docs/SUPPORT_MATRIX.md`** — what each engine does with the conformance corpus (generated)
 - **`docs/HONEST_AUDIT_V36.md`** — re-audit at v36.0.0+3 (2026-06-12, predecessor): it reproduced the headline numbers as written, without checking what they counted
 - **`docs/HONEST_AUDIT_V33.md`** — perfection-plan exit scorecard (2026-05-03, predecessor)
-- **`docs/FAJAR_LANG_PERFECTION_PLAN.md`** — 25-item / 10-phase plan (CLOSED engineering-side)
+- **`docs/archive/FAJAR_LANG_PERFECTION_PLAN.md`** — 25-item / 10-phase plan (CLOSED engineering-side)
 - **`docs/HONEST_AUDIT_V32.md`** — V32 deep re-audit (2026-05-02)
 - **`docs/TUTORIAL.md`** — 10-chapter language tutorial (P6.E3)
-- `docs/HONEST_STATUS_V26.md` — V26 per-module status snapshot (still authoritative for module classification)
+- `docs/archive/HONEST_STATUS_V26.md` — V26 per-module status snapshot (superseded: the V37 audit classifies the modules by what `fj` reaches, finding `module-honesty-2`)
+- `docs/archive/` — the dated plan and findings documents of earlier phases, as they were written (moved there on 2026-12-28)
 - `docs/HONEST_AUDIT_V26.md` / `V17.md` — historical audit trail
-- `docs/V1_RULES.md` — coding conventions (mostly subsumed by §6 below)
+- `docs/archive/V1_RULES.md` — coding conventions (mostly subsumed by §6 below)
 - See §18 for full document index.
 
 ---
@@ -92,19 +94,19 @@ them.
 
 | What | Count | How it is counted |
 |---|---|---|
-| Library tests | 6,708 | `cargo test --lib -- --list` |
-| Integration tests | 3,122 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
-| Doc tests | 16 | `cargo test --doc -- --list` |
-| Tests in all | 9,846 | default features, on Linux |
+| Library tests | 3,662 | `cargo test --lib -- --list` |
+| Integration tests | 2,940 in 87 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Doc tests | 11 | `cargo test --doc -- --list` |
+| Tests in all | 6,613 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
-| Modules at the root of the library | 40 | `pub mod` in `src/lib.rs` |
-| Rust source | about 410,000 lines in 376 files | `src/**/*.rs`, to the nearest thousand |
-| Cargo features | 18 | `[features]` in `Cargo.toml`, without `default` |
+| Modules at the root of the library | 38 | `pub mod` in `src/lib.rs` |
+| Rust source | about 244,000 lines in 204 files | `src/**/*.rs`, to the nearest thousand |
+| Cargo features | 12 | `[features]` in `Cargo.toml`, without `default` |
 | Examples | 309 | `examples/**/*.fj` |
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
-| Error codes | 143, of which a program prints 69 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
+| Error codes | 136, of which a program prints 68 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
 | CI workflows | 6 | `.github/workflows/*.yml` |
-| Documents at the top level of `docs/` | 288 | `docs/*.md` |
+| Documents at the top level of `docs/` | 98 | `docs/*.md` |
 
 <!-- numbers:end -->
 
@@ -116,16 +118,22 @@ Tests:     0 failed with default features (`cargo test`, pinned toolchain).
 Binary:    18.8 MB (default features, release, measured 2026-12-28)
            Rust: pinned to 1.98.1 in rust-toolchain.toml, the only version CI tests.
            Dependencies need 1.88 (default) and 1.91 (--features native).
-Modules:   By reachability from `fj` (HONEST_AUDIT_V37):
-           14 production, 19 partial, 6 test-only, 1 dead.
+Modules:   HONEST_AUDIT_V37 classed the 40 modules of its day by what `fj`
+           reaches: 14 production, 19 partial, 6 test-only, 1 dead. Phase 3.2
+           (2026-12-28) removed the 172 files that no production code named
+           (164,800 lines, with their tests); `wasi_v12` and `selfhost` went
+           entirely. `python3 scripts/unreferenced_files.py --check` is a step
+           of the gate and accepts no file today.
            (the root had 42 modules pre-EOS-40 and 54 pre-EOS-37; Path E + F extraction reclaimed ~29.6K LOC across 28 source files; EOS-37 freezes reclaimed ~15.6K across 14 modules)
 CLI:       run-cluster removed at F.4 per Compass §5.1 Option α; the smt feature removed in Path C.
            Commands that have no implementation say so and exit with status 4
            (verify, bootstrap, audit, update, sbom, --security, the wasm target).
 Quality:   clippy --all-targets and fmt clean on the pinned toolchain
-           Engines: the interpreter is the reference; LLVM builds FajarOS;
-           Cranelift and the bytecode VM are experimental (the VM refuses what
-           it cannot run).
+           Engines: `fj check` and the interpreter are tier 1 (the reference);
+           LLVM is tier 1 for the kernel build (--no-std) that produces FajarOS;
+           the bytecode VM, Cranelift and LLVM for hosted programs are
+           experimental. docs/SUPPORT_MATRIX.md, generated from the conformance
+           corpus, says what each engine does with it.
 GPU:       CUDA code exists behind the `cuda` feature, which no released binary
            enables; the gpu_* builtins run on the CPU. The "3× speedup" has no
            reproducible measurement (gpu-accel-2, gpu-accel-6).
@@ -166,7 +174,7 @@ Labels: [x]=production · [sim]=simulation (src/runtime/os where fj reaches it, 
 - **Lexer** (`src/lexer/`): `&str → Vec<Token>` (LE001-LE008)
 - **Parser** (`src/parser/`): `Vec<Token> → Program` (recursive descent + Pratt, 19 levels)
 - **Analyzer** (`src/analyzer/`): `&Program → Result<(), Vec<SemanticError>>` (types, scope, @kernel/@device contexts)
-- **Backends:** tree-walking interpreter (the reference), LLVM (builds FajarOS), Cranelift and a bytecode VM of 45 opcodes (both experimental; the VM runs a subset and refuses the rest)
+- **Backends:** tree-walking interpreter (the reference, tier 1), LLVM (tier 1 for the kernel build of FajarOS; experimental for hosted programs), Cranelift and a bytecode VM of 44 opcodes (both experimental; the VM runs a subset and refuses the rest). `docs/SUPPORT_MATRIX.md` has the counts per engine
 
 ### 4.2 Top-Level Types
 
@@ -275,7 +283,7 @@ let val = risky_fn()?   // propagate with ?
 
 ## 6. Coding Rules (Non-Negotiable)
 
-> **Full production rules:** `docs/V1_RULES.md`
+> **Full production rules:** `docs/archive/V1_RULES.md`
 
 ### 6.1 Core Principles
 
@@ -321,7 +329,7 @@ Error codes:         PREFIX + NUMBER -> SE004, KE001, CE003
 - `unsafe` is permitted ONLY on the FFI/hardware surface enumerated in the
   `ALLOWED` list of `scripts/audit_unsafe.py` (codegen, runtime/{os,gpu},
   runtime/ml/{npu,ops SIMD}, ffi_v2, bsp, hw, jit, plugin loader,
-  interpreter FFI, stdlib_v3 {system,crypto}, main.rs). Adding `unsafe` to
+  interpreter FFI, stdlib_v3 crypto, main.rs). Adding `unsafe` to
   any new file requires extending that allowlist in the same commit with a
   one-line justification — the gate fails otherwise.
 - Every `unsafe` block/fn/impl MUST have a `// SAFETY:` comment (one
@@ -360,6 +368,8 @@ These rules exist because of GAP_ANALYSIS_V2 + HONEST_AUDIT_V32 findings. They p
 
 6. **Distinguish real vs framework.** When a module has type definitions but no external integration (no networking, no FFI, no solver calls), document it honestly as "framework — needs X integration".
 
+7. **No source file that only its own tests use.** A file of `src/` must be named by code that `fj` reaches. A `pub use`, a test and a binding that is never read (`let _x = module::Thing::new();`) do not count. `python3 scripts/unreferenced_files.py --check` is a step of the gate; a file that fails it is removed, used, or given a line with its reason in `scripts/unreferenced_allow.txt`. (HONEST_AUDIT_V37 found 160 such files, 37% of the source, behind the claim "40 modules, all production".)
+
 ### 6.7 Test Hygiene Rules (No Wall-Clock Assertions in Unit Tests)
 
 > **Reason:** V26 A1.3: 14 tests asserting `elapsed < threshold` on
@@ -379,7 +389,7 @@ These rules exist because of GAP_ANALYSIS_V2 + HONEST_AUDIT_V32 findings. They p
 > **Reason:** V26 surfaced 8 systemic distortion patterns. Examples:
 > "174 unwraps" was actually 3 (58× inflation). "1 flaky test" was 14.
 > fajaros-x86 had 40 unpushed commits for 5 days. Full evidence:
-> `docs/V26_PRODUCTION_PLAN.md` §10.5.
+> `docs/archive/V26_PRODUCTION_PLAN.md` §10.5.
 
 When writing or reviewing any plan, audit, or status doc:
 
@@ -425,7 +435,7 @@ Eight NO answers = revert. Eight YES answers = ship.
 > artifact, not an algorithmic advantage. Worse: my benchmark TurboQuant was
 > a "naive TQ" missing the published method's outlier handling, so even the
 > head-to-head was unfair in TurboQuant's disfavor. Full evidence:
-> `docs/V26_C1_6_PATH_B_PLAN.md` "Why this plan exists", commits `c9b2ff5`
+> `docs/archive/V26_C1_6_PATH_B_PLAN.md` "Why this plan exists", commits `c9b2ff5`
 > → `3015545` → R-α.1 smoke test. Companion memory:
 > `memory/feedback_research_integrity.md`.
 
@@ -557,12 +567,12 @@ LE001-LE008 · PE001-PE012 (PE012=TooDeeplyNested) · SE001-SE027 (SE024=UseAfte
 SE025=UndefinedMacro, SE026=ImportedFileError, SE027=ReferencesNotImplemented)
 KE001-KE004 · DE001-DE003 · NE001-NE004 · TE001-TE011 (TE011=SymbolicDimMismatch, Compass §6.3 P3)
 RE001-RE012 (RE011=ValueTooLarge, RE012=MemoryLimitExceeded)
-ME001-ME013 (ME006-ME008 reserved for runtime/OS)
+ME001-ME010 (ME006-ME008 reserved for runtime/OS)
 CE001-CE010 · IPC001-2 · EE001-4
 
-Canonical: docs/ERROR_CODES.md: 143 codes. A real program makes `fj` print 69 of
-them (tests/error_codes/<CODE>.fj); the other 74 are listed with the reason in
-tests/error_codes/no_program.txt (2026-12-28).
+Canonical: docs/ERROR_CODES.md. For some codes a real program makes `fj` report
+the code (tests/error_codes/<CODE>.fj); the others are listed with the reason in
+tests/error_codes/no_program.txt. The counts are in the table of §3.
 ```
 
 Key: **SE024** UseAfterMoveArray (always-on for `[T]`) | **ME001** UseAfterMove (non-Copy types; on by default, `--strict-ownership` changes nothing) | **SE004** TypeMismatch | **KE001** HeapAllocInKernel | **DE001** RawPointerInDevice | **RE003** StackOverflow (call depth, or the stack of the host)
@@ -573,7 +583,7 @@ Key: **SE024** UseAfterMoveArray (always-on for `[T]`) | **ME001** UseAfterMove 
 
 ## 8. TDD Workflow (Per Task)
 
-> **Full workflow:** `docs/V1_WORKFLOW.md`
+> **Full workflow:** `docs/archive/V1_WORKFLOW.md`
 
 ```
 +-- 1. THINK   -> Read task from V1_TASKS.md
@@ -728,7 +738,7 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 
 ## 17. Repository Structure
 
-`src/`: lexer, parser, analyzer, interpreter, vm, codegen/{cranelift,llvm}, runtime/{os,ml}, gpu_codegen, dependent, verify, lsp, package, ffi_v2, formatter, selfhost, const_*, gui (gated). (distributed + wasi_p2 extracted to standalone crates at v36.0.0.) **Glob discovery preferred** — use `Glob "src/**/mod.rs"` rather than reading this map. Companion dirs: `tests/`, `examples/` (.fj files incl. project folders), `docs/` (counts: the generated table in §3), `benches/`, `fuzz/`, `audit/`, `scripts/`, `.github/workflows/`.
+`src/`: lexer, parser, analyzer, interpreter, vm, codegen/{cranelift,llvm}, runtime/{os,ml}, gpu_codegen, dependent, verify, lsp, package, ffi_v2, formatter, const_*, gui (gated). (distributed + wasi_p2 extracted to standalone crates at v36.0.0.) **Glob discovery preferred** — use `Glob "src/**/mod.rs"` rather than reading this map. Companion dirs: `tests/`, `examples/` (.fj files incl. project folders), `docs/` (counts: the generated table in §3), `benches/`, `fuzz/`, `audit/`, `scripts/`, `.github/workflows/`.
 
 ---
 
@@ -736,30 +746,32 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 
 | When You Need... | Read This |
 |---|---|
-| **Compass §4.4 context-dimension closure (2026-05-10, v35.6.0)** | **`docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md`** + decision `docs/decisions/2026-05-10-default-safe-bridge.md` (D-α: `@safe` is ergonomic bridge, CAN call `@kernel`/`@device`) + `docs/SAFE_BLOCKED_BUILTINS_AUDIT.md` (3-criteria carve-out test). 28 sites annotated; SE021/SE022 emission removed; `str_byte_at`+`str_len` carved out as pure-functional. |
-| **FJARR_LEAK Phase 2 D-FULL closure (2026-05-10, v35.5.0)** | **`docs/FJARR_LEAK_PHASE_2_D_FULL_FINDINGS.md`** + plan `docs/D_FULL_OPTION_B_PHASE_PLAN.md` + B0 `docs/D_FULL_CASCADE_B0_FINDINGS.md`. Affine semantics default-on; COW `_FjArr` (rc+grow); Compass §4.4 closed at type-system dimension. |
-| **FJARR_LEAK Phase 1 CLOSED (2026-05-08, v35.1.0)** | **`docs/FJARR_LEAK_PHASE_1_FINDINGS.md`** + plan `docs/FJARR_LEAK_PLAN.md` + B0 `docs/FJARR_LEAK_B0_FINDINGS.md` + decision `docs/decisions/2026-05-07-fjarr-leak-strategy.md` (Choice F: A-now arena + D-Phase-19 linear types). `_FjArr` realloc-leak class CLOSED 88 bytes/array → 0; 102 self-host tests; Stage 2 byte-equality preserved. Phase 2 (D linear-types) deferred to v36.x roadmap. |
-| **Phase 18 CALL_INDEX CLOSED (2026-05-07, commit 9c9ff2a8)** | **`docs/SELFHOST_FJ_PHASE_18_FINDINGS.md`** + plan `docs/CALL_INDEX_PLAN.md` + B0 `docs/CALL_INDEX_B0_FINDINGS.md` + decision `docs/decisions/2026-05-07-call-index-shape.md` (D1.A + D2.A + D3.B). Silent-miscompile class for `f()[i]` / `obj.m()[i]` resolved; 6 new P-tests (P81..P86) + pre-push regression hook. |
-| **T4 dup-fn detection CLOSED (commit 38e23f56)** | **`docs/T4_DUP_FN_PLAN.md`** — closed independently from FJARR_LEAK / CALL_INDEX. |
-| **FAJAROS_100PCT_FJ_PLAN (TERMINAL COMPLETE 2026-05-05)** | **`docs/FAJAROS_100PCT_FJ_PLAN.md`** + per-phase findings `docs/FAJAROS_100PCT_FJ_PHASE_{0..7,4D,6_6}_FINDINGS.md`. 9/9 fj-lang LLVM compiler gaps closed (G-A through G-N); ZERO non-fj LOC in fajaros kernel build path. v33.2.0 caps the plan. |
-| **Compass §6.3 tensor shape compile-time (CLOSED 2026-06-12)** | **`docs/TENSOR_SHAPE_CT_FINDINGS.md`** — P1-P4 closure: shape-aware builtins, return-stmt soundness fix, symbolic dims `Tensor<f64>[B, I]` + TE011, 18-probe CI corpus. Plan + B0 + decision D1a/D2a/D3a alongside |
+| **Compass §4.4 context-dimension closure (2026-05-10, v35.6.0)** | **`docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md`** + decision `docs/decisions/2026-05-10-default-safe-bridge.md` (D-α: `@safe` is ergonomic bridge, CAN call `@kernel`/`@device`) + `docs/SAFE_BLOCKED_BUILTINS_AUDIT.md` (3-criteria carve-out test). 28 sites annotated; SE021/SE022 emission removed; `str_byte_at`+`str_len` carved out as pure-functional. |
+| **FJARR_LEAK Phase 2 D-FULL closure (2026-05-10, v35.5.0)** | **`docs/archive/FJARR_LEAK_PHASE_2_D_FULL_FINDINGS.md`** + plan `docs/archive/D_FULL_OPTION_B_PHASE_PLAN.md` + B0 `docs/archive/D_FULL_CASCADE_B0_FINDINGS.md`. Affine semantics default-on; COW `_FjArr` (rc+grow); Compass §4.4 closed at type-system dimension. |
+| **FJARR_LEAK Phase 1 CLOSED (2026-05-08, v35.1.0)** | **`docs/archive/FJARR_LEAK_PHASE_1_FINDINGS.md`** + plan `docs/archive/FJARR_LEAK_PLAN.md` + B0 `docs/archive/FJARR_LEAK_B0_FINDINGS.md` + decision `docs/decisions/2026-05-07-fjarr-leak-strategy.md` (Choice F: A-now arena + D-Phase-19 linear types). `_FjArr` realloc-leak class CLOSED 88 bytes/array → 0; 102 self-host tests; Stage 2 byte-equality preserved. Phase 2 (D linear-types) deferred to v36.x roadmap. |
+| **Phase 18 CALL_INDEX CLOSED (2026-05-07, commit 9c9ff2a8)** | **`docs/archive/SELFHOST_FJ_PHASE_18_FINDINGS.md`** + plan `docs/archive/CALL_INDEX_PLAN.md` + B0 `docs/archive/CALL_INDEX_B0_FINDINGS.md` + decision `docs/decisions/2026-05-07-call-index-shape.md` (D1.A + D2.A + D3.B). Silent-miscompile class for `f()[i]` / `obj.m()[i]` resolved; 6 new P-tests (P81..P86) + pre-push regression hook. |
+| **T4 dup-fn detection CLOSED (commit 38e23f56)** | **`docs/archive/T4_DUP_FN_PLAN.md`** — closed independently from FJARR_LEAK / CALL_INDEX. |
+| **FAJAROS_100PCT_FJ_PLAN (TERMINAL COMPLETE 2026-05-05)** | **`docs/archive/FAJAROS_100PCT_FJ_PLAN.md`** + per-phase findings `docs/archive/FAJAROS_100PCT_FJ_PHASE_{0..7,4D,6_6}_FINDINGS.md`. 9/9 fj-lang LLVM compiler gaps closed (G-A through G-N); ZERO non-fj LOC in fajaros kernel build path. v33.2.0 caps the plan. |
+| **Compass §6.3 tensor shape compile-time (CLOSED 2026-06-12)** | **`docs/archive/TENSOR_SHAPE_CT_FINDINGS.md`** — P1-P4 closure: shape-aware builtins, return-stmt soundness fix, symbolic dims `Tensor<f64>[B, I]` + TE011, 18-probe CI corpus. Plan + B0 + decision D1a/D2a/D3a alongside |
 | **Latest audit (V37) — deep audit, nvdriver as reference** | **`docs/HONEST_AUDIT_V37.md`** + `docs/audit_v37/{1_language,2_backends_kernel,3_runtime_tools_process}.md` — 225 verified findings (183 confirmed, 42 partly), root causes RC1-RC9, repair order Phase 0-5; Phase 0 repairs on branch `fix/v37-phase0`, listed in `CHANGELOG.md` under Unreleased |
 | **Audit predecessor (V36) — re-audit at v36.0.0** | **`docs/HONEST_AUDIT_V36.md`** — every CLAUDE.md/README claim re-verified 2026-06-12; all headline numbers reproduced exactly; findings F1-F9 + G1-G3 with remediation log |
 | **Audit predecessor (V33) — perfection plan** | `docs/HONEST_AUDIT_V33.md` — exit scorecard for all 25 perfection-plan work-items (2026-05-03) |
-| **Current per-module status** | **`docs/HONEST_STATUS_V26.md`** — V26 module classification (still authoritative; V33 added no demotions) |
-| **Perfection plan (CLOSED engineering-side)** | **`docs/FAJAR_LANG_PERFECTION_PLAN.md`** — 25-item / 10-phase plan; per-phase findings in `docs/FAJAR_LANG_PERFECTION_PHASE_{1..8}_FINDINGS.md` |
+| **Current per-module status** | **`docs/HONEST_AUDIT_V37.md`**, finding `module-honesty-2` (14 production, 19 partial, 6 test-only, 1 dead by what `fj` reaches). The V26 classification, which counted modules that compile, is in `docs/archive/HONEST_STATUS_V26.md` |
+| **What works on which engine; what does not work yet** | **`docs/SUPPORT_MATRIX.md`** (generated from the conformance corpus) and **`docs/KNOWN_LIMITATIONS.md`** |
+| **Plans and findings of earlier phases** | `docs/archive/` — kept as they were written; they describe the state at their date |
+| **Perfection plan (CLOSED engineering-side)** | **`docs/archive/FAJAR_LANG_PERFECTION_PLAN.md`** — 25-item / 10-phase plan; per-phase findings in `docs/archive/FAJAR_LANG_PERFECTION_PHASE_{1..8}_FINDINGS.md` |
 | **Tutorial / book** | **`docs/TUTORIAL.md`** — 10 chapters basics → robot control loop (P6.E3) |
 | **crates.io publish unblock** | `docs/CRATES_IO_PUBLISH_PLAN.md` — F3 closure sequence |
 | **LLVM O2 miscompile filing draft** | `docs/LLVM_O2_VECMAT_MISCOMPILE_REPRO.md` — A1 paste-ready upstream filing |
 | **Audit predecessor (V32)** | `docs/HONEST_AUDIT_V32.md` — deep re-audit 2026-05-02 |
-| **V26 audit trail** | `docs/HONEST_AUDIT_V26.md` / `docs/V26_PRODUCTION_PLAN.md` — V26 baseline + plan |
+| **V26 audit trail** | `docs/HONEST_AUDIT_V26.md` / `docs/archive/V26_PRODUCTION_PLAN.md` — V26 baseline + plan |
 | **Version history (V18-V33)** | **`CHANGELOG.md`** (root) — full Added/Changed/Fixed/Stats per version |
 | **FajarQuant standalone** | **`~/Documents/fajarquant/`** — extracted 2026-04-11. Algorithms, paper, data, scripts. fajar-lang depends via path/git Cargo dep + re-export shim |
 | **FajarQuant Phase E** (bilingual ID+EN ternary kernel-context LLM, Tier 1+2; Tier 3 → Phase F) | Plan: `~/Documents/fajarquant/docs/FJQ_PHASE_E_BILINGUAL_KERNEL_PRODUCTION_PLAN.md` v1.9. State: E0+E1+E2.0+E2.4+E2.1 CLOSED. Two honest NEGATIVE results (E2.4 balanced_calib, E2.1 Hadamard) demoted to F.5/F.6. Bilingual corpus v1.0 = 25.67 B tokens 60:40 ID:EN. Findings + decision docs in `~/Documents/fajarquant/docs/FJQ_PHASE_E_*`. Full per-sub-phase detail in `MEMORY.md`. |
 | **Honest codebase audit (older)** | `docs/HONEST_AUDIT_V17.md` (V17 baseline) |
 | **Coding rules** | CLAUDE.md §6 (V1_RULES.md is archived in docs/archive/) |
-| **Completed core tasks** | `docs/V05_PLAN.md` + `docs/V04_PLAN.md` + `docs/V03_TASKS.md` + `docs/V1_TASKS.md` |
-| **Implementation plans** | `docs/NEXT_IMPLEMENTATION_PLAN_V{2-8}.md` — all with detailed task tables |
+| **Completed core tasks** | `docs/archive/V05_PLAN.md` + `docs/archive/V04_PLAN.md` + `docs/archive/V03_TASKS.md` + `docs/archive/V1_TASKS.md` |
+| **Implementation plans** | `docs/archive/NEXT_IMPLEMENTATION_PLAN_V{2-8}.md` — all with detailed task tables |
 | Language syntax, keywords, types | `docs/FAJAR_LANG_SPEC.md` |
 | Formal EBNF grammar | `docs/GRAMMAR_REFERENCE.md` |
 | Component contracts, data flow | `docs/ARCHITECTURE.md` |
@@ -768,8 +780,8 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 | Security model | `docs/SECURITY.md` |
 | Example programs | `docs/EXAMPLES.md` |
 | Git workflow | `docs/CONTRIBUTING.md` |
-| OS plans | `docs/V30_PLAN.md` + `docs/COMPILER_ENHANCEMENT_PLAN.md` |
-| **FajarOS 100% Fajar Lang plan** | **`docs/FAJAROS_100PCT_FJ_PLAN.md`** — 9-phase migration: remove all .S/.c/.cpp from kernel build path + close 3 fj-lang gaps (LLVM atomics, @naked, @no_mangle); ~21-32d realistic |
+| OS plans | `docs/archive/V30_PLAN_SURYA_FAJAROS.md` + `docs/archive/COMPILER_ENHANCEMENT_PLAN.md` |
+| **FajarOS 100% Fajar Lang plan** | **`docs/archive/FAJAROS_100PCT_FJ_PLAN.md`** — 9-phase migration: remove all .S/.c/.cpp from kernel build path + close 3 fj-lang gaps (LLVM atomics, @naked, @no_mangle); ~21-32d realistic |
 
 ---
 
@@ -786,6 +798,7 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 
 ---
 
-*CLAUDE.md Version: 36.0 (Compass §5 closure release) — base release v35.6.0 (Compass §4.4 context-dimension closure). EOS-29..40 session arc (2026-05-12..13, engineering-only) executed Compass §5.1 freeze closures (dep-types + GPU non-PTX + SMT-verification, -15.6K LOC across 14 modules at EOS-37) and Compass §5 Path E + F extraction (wasi_p2 + distributed re-homed to standalone crates, -29.6K LOC across 28 modules at EOS-29..40). Quality gates @ HEAD post-Path-E+F: **6,591 lib** + 91/91 stage1_full + 4/4 phase17 byte-equality + 9,516 integ (80 files; 12 new smoke tests) + 149/149 context_safety + clippy/fmt clean. Source of truth: `docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` + `docs/decisions/2026-05-12-*.md` + B0 audits `docs/{TENSOR_SHAPES,ARRAYS_PATTERNS,DEVICE_PROOFS,VERIFY_PATH_C,PATH_E_WASI_P2,PATH_F_DISTRIBUTED}_*_B0_FINDINGS.md` + v35.6.0 base docs. Detail → `CHANGELOG.md` + `MEMORY.md`. Active rules: §6.1–§6.11. Re-audit 2026-06-12 (`docs/HONEST_AUDIT_V36.md`): all headline gates reproduced at HEAD; §6.4 rewritten + `scripts/audit_unsafe.py` gate added; 10 stale doc items synced (F2-F6, F8, G1-G3); benches clippy fixed (F1).*
+*CLAUDE.md Version: 36.0 (Compass §5 closure release) — base release v35.6.0 (Compass §4.4 context-dimension closure). EOS-29..40 session arc (2026-05-12..13, engineering-only) executed Compass §5.1 freeze closures (dep-types + GPU non-PTX + SMT-verification, -15.6K LOC across 14 modules at EOS-37) and Compass §5 Path E + F extraction (wasi_p2 + distributed re-homed to standalone crates, -29.6K LOC across 28 modules at EOS-29..40). Quality gates @ HEAD post-Path-E+F: **6,591 lib** + 91/91 stage1_full + 4/4 phase17 byte-equality + 9,516 integ (80 files; 12 new smoke tests) + 149/149 context_safety + clippy/fmt clean. Source of truth: `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` + `docs/decisions/2026-05-12-*.md` + B0 audits `docs/archive/{TENSOR_SHAPES,ARRAYS_PATTERNS,DEVICE_PROOFS,VERIFY_PATH_C,PATH_E_WASI_P2,PATH_F_DISTRIBUTED}_*_B0_FINDINGS.md` + v35.6.0 base docs. Detail → `CHANGELOG.md` + `MEMORY.md`. Active rules: §6.1–§6.11. Re-audit 2026-06-12 (`docs/HONEST_AUDIT_V36.md`): all headline gates reproduced at HEAD; §6.4 rewritten + `scripts/audit_unsafe.py` gate added; 10 stale doc items synced (F2-F6, F8, G1-G3); benches clippy fixed (F1).*
 *Corrected 2026-12-28 (HONEST_AUDIT_V37 Phase 0.11): module status, test totals, toolchain, GPU and hardware statements, the §5.3 context table, §7 error-code ranges, §9.1, §12 status, §13 measurements. Statements in §2, §3 "Version History" and the paragraph above describe earlier releases as they were reported at the time.*
+*Phase 3 (2026-12-28): tiers for the engines, `docs/SUPPORT_MATRIX.md`, `docs/KNOWN_LIMITATIONS.md`; the dated plan and findings documents are in `docs/archive/`, and the paths in this file were changed with them; the 172 source files that no production code named are gone (tag `audit-v37-before-shrink` is the last commit that has them), §6.6 rule 7 and the gate step `unreferenced-files` keep it so.*
 *Last Updated: 2026-12-28*

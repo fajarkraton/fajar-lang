@@ -12,7 +12,7 @@
 //! the formatted error name. Run via in-process Interpreter and
 //! assert on captured output.
 //!
-//! Source of truth: `docs/T4_DUP_FN_PLAN.md` §3.1 + resume protocol
+//! Source of truth: `docs/archive/T4_DUP_FN_PLAN.md` §3.1 + resume protocol
 //! `memory/project_resume_lanjut_protocol.md` step T4 A4.
 
 use fajar_lang::interpreter::Interpreter;

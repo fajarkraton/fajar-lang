@@ -21,8 +21,6 @@ pub(crate) fn cmd_lsp() -> ExitCode {
 
 /// Starts the DAP (Debug Adapter Protocol) server on stdin/stdout.
 pub(crate) fn cmd_debug_dap() -> ExitCode {
-    // Initialize debugger_v2 recording configuration for the DAP session.
-    let _record_config = fajar_lang::debugger_v2::recording::RecordConfig::default();
     match fajar_lang::debugger::dap_server::run_dap_server(std::io::stdin(), std::io::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -280,9 +278,6 @@ pub(crate) fn cmd_doc(path: &PathBuf, output_dir: &PathBuf, open: bool) -> ExitC
 
 /// Runs @test functions in a Fajar Lang source file.
 pub(crate) fn cmd_test(path: &PathBuf, filter: Option<&str>, include_ignored: bool) -> ExitCode {
-    // Wire testing module: initialize fuzz harness seed for deterministic test discovery.
-    let _fuzz = fajar_lang::testing::stability::FuzzHarness::new(42);
-
     let source = match read_source(path) {
         Ok(s) => s,
         Err(code) => return code,

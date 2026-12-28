@@ -2,7 +2,7 @@
 //!
 //! Extracted from `main.rs` (REFACTOR_2026_07 Phase 2); pure code motion.
 
-use super::util::{CheckedProgram, front_end, read_source};
+use super::util::{CheckedProgram, Experimental, front_end, note_experimental, read_source};
 use crate::{EXIT_COMPILE, EXIT_RUNTIME};
 use fajar_lang::FjDiagnostic;
 use fajar_lang::interpreter::Interpreter;
@@ -40,10 +40,6 @@ pub(crate) fn cmd_run(path: &PathBuf) -> ExitCode {
             return ExitCode::from(EXIT_COMPILE);
         }
     };
-
-    // Wire gpu_codegen and accelerator for automatic hardware dispatch.
-    // Classify workload to determine optimal execution backend.
-    let _workload_class = fajar_lang::accelerator::dispatch::classify_workload(0, 0, 1);
 
     // Run built-in compiler plugins (lint passes) before analysis.
     {
@@ -287,6 +283,7 @@ pub(crate) fn cmd_run_jit(path: &std::path::Path) -> ExitCode {
         Ok(checked) => checked,
         Err(code) => return code,
     };
+    note_experimental(Experimental::Cranelift);
 
     // Collect function names
     let mut fn_names: Vec<String> = Vec::new();
@@ -395,10 +392,7 @@ pub(crate) fn cmd_run_vm(path: &PathBuf) -> ExitCode {
         Err(code) => return code,
     };
 
-    eprintln!(
-        "note: the bytecode VM is experimental: it runs a subset of the language \
-         (`fj run` without --vm is the reference)"
-    );
+    note_experimental(Experimental::Vm);
     let compiler = fajar_lang::vm::compiler::Compiler::new();
     let chunk = match compiler.compile_checked(&program) {
         Ok(chunk) => chunk,
@@ -434,6 +428,7 @@ pub(crate) fn cmd_run_native(path: &PathBuf) -> ExitCode {
         Ok(checked) => checked,
         Err(code) => return code,
     };
+    note_experimental(Experimental::Cranelift);
 
     // Compile to native code via Cranelift JIT
     let mut compiler = match fajar_lang::codegen::cranelift::CraneliftCompiler::new() {
@@ -489,6 +484,7 @@ pub(crate) fn cmd_run_llvm(path: &PathBuf) -> ExitCode {
         Ok(checked) => checked,
         Err(code) => return code,
     };
+    note_experimental(Experimental::LlvmHosted);
 
     // Initialize LLVM native target
     if let Err(e) = fajar_lang::codegen::llvm::LlvmCompiler::init_native_target() {

@@ -4,7 +4,7 @@
 **Date:** 2026-06-12
 **Decider:** Fajar (approved via session directive "Lanjutkan dari P3" after
 recommendations were presented twice: at plan §0 and at P2 closure report)
-**Plan:** `docs/TENSOR_SHAPE_CT_PLAN.md` §0 — this file unblocks Phase P3.
+**Plan:** `docs/archive/TENSOR_SHAPE_CT_PLAN.md` §0 — this file unblocks Phase P3.
 
 ## D1 — Runtime checks after static pass: **(a) KEEP**
 

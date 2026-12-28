@@ -8,7 +8,7 @@ use crate::parser::ast::*;
 use super::*;
 
 // ═══ P1 (Compass §6.3): shape-aware tensor builtins — pure helpers ═══
-// See docs/TENSOR_SHAPE_CT_PLAN.md §1 + docs/TENSOR_SHAPE_CT_B0_FINDINGS.md.
+// See docs/archive/TENSOR_SHAPE_CT_PLAN.md §1 + docs/archive/TENSOR_SHAPE_CT_B0_FINDINGS.md.
 
 /// Extracts a positive integer literal usable as a tensor dimension.
 fn int_literal_dim(e: &Expr) -> Option<u64> {
@@ -226,7 +226,7 @@ impl TypeChecker {
             // D-FULL affine semantics). Unannotated fns are now @safe by
             // default; explicit `@kernel`/`@device`/`@unsafe` is opt-in.
             // See docs/decisions/2026-05-10-default-safe-bridge.md (D-α)
-            // and docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md.
+            // and docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md.
             _ => crate::analyzer::scope::ScopeKind::Safe,
         };
         self.symbols.push_scope_kind(scope_kind);
@@ -3179,7 +3179,7 @@ impl TypeChecker {
             // interpreter has always returned Value::Char; the prior
             // analyzer-side Type::Str grouping caused SE004 mismatch
             // when callers compared `s.char_at(i) == 'X'`. Per
-            // docs/V35_3_2_LEXER_PERF_B0_FINDINGS.md.
+            // docs/archive/V35_3_2_LEXER_PERF_B0_FINDINGS.md.
             (Type::Str, "char_at") => Type::Char,
             // Array methods
             (Type::Array(_), "len") => Type::I64,

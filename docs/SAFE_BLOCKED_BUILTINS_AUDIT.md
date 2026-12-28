@@ -2,7 +2,7 @@
 
 **Date:** 2026-05-10 (post-v35.6.0 ship)
 **Status:** AUDIT COMPLETE — 4 additional names carved out beyond v35.6.0's `str_byte_at`/`str_len`
-**Predecessor:** `docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §3 micro-gap "audit recommendation"
+**Predecessor:** `docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §3 micro-gap "audit recommendation"
 
 ---
 

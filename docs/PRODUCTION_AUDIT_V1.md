@@ -4,7 +4,7 @@
 > **Scope:** Honest baseline audit of Fajar Lang's production-readiness vs the goal "100% production level, used by real users worldwide, better than Rust/Go/Zig in specific niches."
 > **Method:** Hand-verified with runnable commands per CLAUDE.md §6.8 Rule 2. Each finding includes a verification command.
 > **Author:** Claude Opus 4.7 (with Fajar as project owner)
-> **Predecessor:** `docs/PRODUCTION_READINESS_PLAN.md` (2026-03-26, 110-task plan, references v7.0.0; many items now stale or rendered moot by V8-V31 progress)
+> **Predecessor:** `docs/archive/PRODUCTION_READINESS_PLAN.md` (2026-03-26, 110-task plan, references v7.0.0; many items now stale or rendered moot by V8-V31 progress)
 > **Note:** This audit deliberately surfaces gaps. Strengths are also catalogued so the gap list reads in context.
 
 ---
@@ -96,9 +96,9 @@ Each gap below is verified mechanically and has a concrete close-criterion. They
 ### 3.6 PRODUCTION_READINESS_PLAN.md (2026-03-26) is stale  ⚠ Process gap
 
 - **Finding:** The 110-task production plan dated 2026-03-26 references v7.0.0 (current is v31.0.0). Many "Phase 1 Hardening" items may now be done (V26 closed `0 [f]/[s]` modules, etc.) but the plan has no completion column.
-- **Verification:** `head -5 docs/PRODUCTION_READINESS_PLAN.md` shows `Goal: Make Fajar Lang genuinely production-ready for target use cases` and `*Date:* 2026-03-26`.
+- **Verification:** `head -5 docs/archive/PRODUCTION_READINESS_PLAN.md` shows `Goal: Make Fajar Lang genuinely production-ready for target use cases` and `*Date:* 2026-03-26`.
 - **Impact:** Without a tracker, work that's done feels not-done; work that wasn't done falls out of view. This audit (V1) is intended to replace it as the live tracker — but the old plan should be marked archived.
-- **Close-criterion:** `docs/PRODUCTION_READINESS_PLAN.md` carries an `> ARCHIVED 2026-04-30: superseded by docs/PRODUCTION_AUDIT_V1.md` note in its header.
+- **Close-criterion:** `docs/archive/PRODUCTION_READINESS_PLAN.md` carries an `> ARCHIVED 2026-04-30: superseded by docs/PRODUCTION_AUDIT_V1.md` note in its header.
 - **Effort estimate:** 5 minutes.
 
 ### 3.7 CLAUDE.md and docs internal-claim drift  ⚠ Doc accuracy
@@ -285,4 +285,4 @@ The current state (V31, audit V1) ✅ items 1, 2 (partially), nothing else. Path
 
 ---
 
-*Prepared 2026-04-30. Live tracker for Fajar Lang production-readiness; supersedes `docs/PRODUCTION_READINESS_PLAN.md` (2026-03-26, archived).*
+*Prepared 2026-04-30. Live tracker for Fajar Lang production-readiness; supersedes `docs/archive/PRODUCTION_READINESS_PLAN.md` (2026-03-26, archived).*

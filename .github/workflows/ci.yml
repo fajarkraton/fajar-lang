@@ -50,8 +50,12 @@ jobs:
       #   fmt:    cargo fmt -- --check
       #   clippy: cargo clippy --all-targets -- -D warnings (the library,
       #           the binary, tests/*.rs, #[cfg(test)] modules and benches/)
-      - name: The gate checks its own rules, the formatting and the lints
-        run: python3 scripts/gate.py --only gate-self-test,fmt,clippy
+      #   support-matrix: docs/SUPPORT_MATRIX.md is what the baselines of
+      #           the conformance corpus say (python3 scripts/support_matrix.py)
+      #   unreferenced-files: every file of src/ is named by code that the
+      #           binary reaches (python3 scripts/unreferenced_files.py)
+      - name: The gate checks its own rules, the formatting, the lints, the support matrix and the unreferenced files
+        run: python3 scripts/gate.py --only gate-self-test,fmt,clippy,support-matrix,unreferenced-files
 
   test:
     name: Test (${{ matrix.os }})
@@ -248,12 +252,6 @@ jobs:
           - feature: llvm
             apt: llvm-18-dev libpolly-18-dev libzstd-dev
             pip: ""
-          - feature: cpp-ffi
-            apt: libclang-dev
-            pip: ""
-          - feature: python-ffi
-            apt: python3-dev
-            pip: numpy
           # Pure-Cargo features (no external deps). Per V32 Perfection
           # P3.CI (commit landed 2026-05-02): full matrix coverage so
           # feature-gated test paths can't silently drift.
@@ -287,19 +285,7 @@ jobs:
           - feature: ble
             apt: libdbus-1-dev
             pip: ""
-          - feature: wasm
-            apt: ""
-            pip: ""
           - feature: playground-wasm
-            apt: ""
-            pip: ""
-          - feature: freertos
-            apt: ""
-            pip: ""
-          - feature: zephyr
-            apt: ""
-            pip: ""
-          - feature: esp32
             apt: ""
             pip: ""
     steps:
@@ -369,8 +355,6 @@ jobs:
         run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_macro -- -max_total_time=30
       - name: Fuzz codegen (60s — P4.C3)
         run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_codegen -- -max_total_time=60
-      - name: Fuzz borrow / polonius (60s — P4.C3)
-        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_borrow -- -max_total_time=60
       - name: Fuzz async (60s — P4.C3)
         run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_async -- -max_total_time=60
 

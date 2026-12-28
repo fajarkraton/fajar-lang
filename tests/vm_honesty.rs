@@ -13,9 +13,23 @@
 //! - a program in [`RUNS_OR_REFUSES`] prints the same, or the VM ends with
 //!   a failing status and says why ("not supported by the bytecode VM", or
 //!   a run-time error code). It never prints something else;
-//! - a program in [`FAILS`] ends in the same run-time error on both.
+//! - a program in [`FAILS`] ends in the same run-time error on both;
+//! - a program in [`STOPPED`], which the interpreter stops with an error,
+//!   is not run to the end by the VM either.
 //!
 //! No program may time out or end in a Rust panic.
+//!
+//! Phase 3.1 added what the conformance corpus and the probes of the audit
+//! still showed: a whole float was printed as `4.0` (the interpreter
+//! prints `4`), two equal arrays or tuples compared unequal, named
+//! arguments were taken in the order written, a refinement type was not
+//! checked, and a closure kept the variables it uses in globals of the
+//! same name, so that a second closure, or a global, changed what the
+//! first one saw. The VM also had a copy of its own of each builtin
+//! that it knows: `push` gave `null`, `min(1, 2)` a float, `abs` of text
+//! 0, and `abs` of the smallest integer a Rust panic. The same held for
+//! the operators: a shift by 64 or by a negative count was a Rust panic,
+//! `!7` and `[1] + [2]` were type errors.
 //!
 //! Run: cargo test --test vm_honesty
 
@@ -66,11 +80,79 @@ fn main() {
 "#,
     ),
     (
-        "closure_capture",
+        "whole_floats",
         r#"fn main() {
-    let base = 10
-    let add = |x: i64| x + base
-    println(add(5))
+    println(4.0)
+    println(2.5 * 2.0)
+    println([1.0, 2.5])
+    println((3.0, 1))
+    println(to_string(8.0))
+    println("v=" + to_string(2.0))
+    println(1.0e20)
+    println(0.1 + 0.2)
+}
+"#,
+    ),
+    (
+        "builtins",
+        r#"fn main() {
+    println(push([1, 2], 3))
+    println(pop([1, 2]))
+    println(min(1, 2) / 2)
+    println(max(7, 2) % 4)
+    println(type_of(min(1, 2)))
+    println(type_of(floor(2.7)))
+    println(clamp(5, 1, 3))
+    println(type_of(clamp(5, 1, 3)))
+    println(pow(2, 10))
+    println(type_of(pow(2, 10)))
+    println(abs(-5))
+    println(len("héllo"))
+    println(len((1, 2, 3)))
+    println(to_int(3.9))
+    println(to_float(2))
+    println(round(2.5))
+    println(type_of(round(2.5)))
+    println(sqrt(16))
+    println(type_of(abs(-2.5)))
+    println(dbg(41) + 1)
+    assert_eq([1, 2], [1, 2])
+}
+"#,
+    ),
+    (
+        "operators",
+        r#"fn main() {
+    let a = 7
+    let back = -3
+    let wide = 64
+    println(a << back)
+    println(a >> wide)
+    println(a << 2)
+    println([1, 2] + [3])
+    println(!a)
+    let z = 0
+    let e = 9223372036854775807
+    println(z ** e)
+    println(2 ** 10)
+    println(7 / 2)
+    println(7.0 / 2)
+    println(-7 % 3)
+    println("ab" + "cd")
+    println("ab" < "b")
+    println(1 < 2.5)
+}
+"#,
+    ),
+    (
+        "equality_of_values",
+        r#"fn main() {
+    println([1, 2] == [1, 2])
+    println([1, 2] == [1, 3])
+    println((1, 2) == (1, 2))
+    println(1 == 1.0)
+    println([1, 2] != [1, 2])
+    println("a" == "a")
 }
 "#,
     ),
@@ -380,6 +462,90 @@ fn main() {
 /// the interpreter prints, or it fails and says why.
 const RUNS_OR_REFUSES: &[(&str, &str)] = &[
     (
+        "closure_capture",
+        r#"fn main() {
+    let base = 10
+    let add = |x: i64| x + base
+    println(add(5))
+}
+"#,
+    ),
+    (
+        "closure_returned",
+        r#"fn make_adder(n: i64) -> fn(i64) -> i64 { |x: i64| -> i64 { x + n } }
+fn main() {
+    let add5 = make_adder(5)
+    let add9 = make_adder(9)
+    println(add5(10))
+    println(add9(10))
+}
+"#,
+    ),
+    (
+        "closure_and_a_global_of_the_same_name",
+        r#"const LIMIT: i64 = 100
+fn shadow() -> i64 {
+    let LIMIT = 7
+    let f = || LIMIT
+    f()
+}
+fn main() {
+    println(shadow())
+    println(LIMIT)
+}
+"#,
+    ),
+    (
+        "closure_sees_a_later_assignment",
+        r#"fn main() {
+    let mut x = 1
+    let f = || x
+    x = 2
+    println(f())
+}
+"#,
+    ),
+    (
+        "closure_assigns_an_outer_variable",
+        r#"const total: i64 = 50
+fn main() {
+    let mut total = 0
+    let add = |n: i64| { total = total + n }
+    add(5)
+    println(total)
+}
+"#,
+    ),
+    (
+        "closure_puts_an_outer_variable_in_an_array",
+        r#"const k: i64 = 50
+fn main() {
+    let k = 3
+    let f = || [k, k]
+    println(f())
+}
+"#,
+    ),
+    (
+        "closure_indexes_an_outer_array",
+        r#"const xs: [i64; 2] = [70, 80]
+fn main() {
+    let xs = [1, 2]
+    let f = |i: i64| xs[i]
+    println(f(1))
+}
+"#,
+    ),
+    (
+        "named_arguments",
+        r#"fn sub(a: i64, b: i64) -> i64 { a - b }
+fn main() {
+    println(sub(a: 10, b: 3))
+    println(sub(b: 3, a: 10))
+}
+"#,
+    ),
+    (
         "cast",
         r#"fn main() {
     let n = 7
@@ -643,11 +809,61 @@ const FAILS: &[(&str, &str)] = &[
 "#,
     ),
     (
+        "abs_of_the_smallest_integer",
+        r#"fn main() {
+    let m = -9223372036854775807 - 1
+    println(abs(m))
+}
+"#,
+    ),
+    (
         "index_oob",
         r#"fn main() {
     let a = [1, 2, 3]
     let i = 7
     println(a[i])
+}
+"#,
+    ),
+];
+
+/// Programs that the interpreter stops with an error that is not a plain
+/// run-time fault of an operation: the VM must not run them to the end.
+const STOPPED: &[(&str, &str)] = &[
+    (
+        "refinement_of_a_let",
+        r#"fn main() {
+    println("before")
+    let bad: { n: i64 | n > 0 } = -5
+    println(bad)
+}
+"#,
+    ),
+    (
+        "refinement_of_a_parameter",
+        r#"fn takes(v: { n: i64 | n > 0 }) -> i64 { v }
+fn main() {
+    println(takes(-1))
+}
+"#,
+    ),
+    (
+        "a_builtin_given_text",
+        r#"let f = abs
+println(f("x"))
+"#,
+    ),
+    (
+        "a_builtin_given_one_argument_too_many",
+        r#"let f = abs
+println(f(1, 2))
+"#,
+    ),
+    (
+        "refinement_of_a_closure_parameter",
+        r#"fn main() {
+    let f = |v: { n: i64 | n > 0 }| v
+    println(f(-1))
 }
 "#,
     ),
@@ -719,6 +935,24 @@ fn the_vm_never_prints_something_else() {
         let expected = reference(label, &dir, source);
         match vm(label, &dir, source) {
             Vm::Printed(stdout) => assert_eq!(stdout, expected, "{label}: wrong output"),
+            Vm::Failed(why) => assert!(
+                why.contains("not supported by the bytecode VM") || run_time_code(&why).is_some(),
+                "{label}: the VM failed without saying why:\n{why}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn the_vm_does_not_run_a_program_that_the_interpreter_stops() {
+    for (label, source) in STOPPED {
+        let dir = Scratch::new(&format!("vm_stopped_{label}"));
+        match run(&dir, None, source) {
+            Outcome::Exited { success: false, .. } => {}
+            other => panic!("{label}: the interpreter must stop this program: {other:?}"),
+        }
+        match vm(label, &dir, source) {
+            Vm::Printed(stdout) => panic!("{label}: the VM ran it and printed {stdout:?}"),
             Vm::Failed(why) => assert!(
                 why.contains("not supported by the bytecode VM") || run_time_code(&why).is_some(),
                 "{label}: the VM failed without saying why:\n{why}"

@@ -4,7 +4,7 @@
 **Decider:** Fajar Putranto — "lanjutkan sesuai dengan rekomendasi"
   (B0 §7 recommended Path B as the sweet-spot continuation of Path A)
 **Status:** APPROVED — SHIP IMMEDIATELY
-**Audit:** `docs/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` §5 (systemic
+**Audit:** `docs/archive/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` §5 (systemic
   finding, commit `bf65136b`) — re-verified live post-EOS-35.
 
 ## Context
@@ -138,7 +138,7 @@ git log --diff-filter=D --follow -- src/verify/theories.rs
 
 ## Sign-off
 
-- Systemic B0: `docs/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` §5 (`bf65136b`)
+- Systemic B0: `docs/archive/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` §5 (`bf65136b`)
 - Path A predecessor: `a2649182` (device_proofs.rs deletion)
 - Companion decisions same session: `2026-05-12-{tensor-shapes,arrays-patterns,device-proofs}-deletion.md`
 - Compass: `docs/1/STRATEGIC_COMPASS.md` §5.1 + Decision Framework

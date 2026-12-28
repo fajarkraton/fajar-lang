@@ -1095,8 +1095,12 @@ fn vm_closure_no_capture() {
     assert_eq!(output, vec!["6"]);
 }
 
+/// The VM kept the variables that a closure uses in globals of the same
+/// name. This program printed 15, and one with two closures alive at once
+/// printed the wrong number; since V37 Phase 3.1 the VM says that it does
+/// not support such a closure (tests/vm_honesty.rs has the wrong cases).
 #[test]
-fn vm_closure_with_capture() {
+fn vm_closure_with_capture_is_refused() {
     let src = r#"
         fn main() -> void {
             let x = 10
@@ -1104,8 +1108,15 @@ fn vm_closure_with_capture() {
             println(f(5))
         }
     "#;
-    let output = vm_output(src);
-    assert_eq!(output, vec!["15"]);
+    let tokens = fajar_lang::lexer::tokenize(src).expect("lex failed");
+    let program = fajar_lang::parser::parse(tokens).expect("parse failed");
+    match fajar_lang::vm::run_program_capturing(&program) {
+        Err(fajar_lang::interpreter::RuntimeError::Unsupported(why)) => assert!(
+            why.contains("a closure that uses a variable of the function around it"),
+            "{why}"
+        ),
+        other => panic!("the VM must refuse the program: {other:?}"),
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════

@@ -3,7 +3,7 @@
 > **Date:** 2026-05-12
 > **Owner:** Fajar (user decision after B0)
 > **Status:** ✅ Decided — Action B (narrow delete + scoped test cleanup)
-> **B0 source:** `docs/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md`
+> **B0 source:** `docs/archive/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md`
 > **Compass source:** `docs/1/STRATEGIC_COMPASS.md` §5.1 (Dep types row)
 > **Plan Hygiene §6.8 R6:** This file is the committed decision.
 
@@ -114,8 +114,8 @@ rough; the actual ship came in narrower than estimated. No surprises.
 
 ## References
 
-- B0: `docs/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md`
-- Compass §5 audit: `docs/COMPASS_5_FREEZE_CANDIDATES_B0_FINDINGS.md` §2.2
+- B0: `docs/archive/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md`
+- Compass §5 audit: `docs/archive/COMPASS_5_FREEZE_CANDIDATES_B0_FINDINGS.md` §2.2
 - Source compass: `docs/1/STRATEGIC_COMPASS.md` §5.1 (Dep types row)
 - Session decision-doc companions (same day):
   - `docs/decisions/2026-05-12-cranelift-builtin-list-shape.md` (B-δ)

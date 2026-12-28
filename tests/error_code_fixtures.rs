@@ -57,6 +57,25 @@ fn run_line(source: &str) -> Result<Vec<&str>, String> {
     }
 }
 
+/// Whether `line` is a line of the program that a diagnostic quotes
+/// (` 12 | let x = 1`).
+fn is_quoted_source(line: &str) -> bool {
+    let line = line.trim_start();
+    let after_number = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    after_number.len() < line.len() && after_number.trim_start().starts_with('|')
+}
+
+/// Whether `printed` reports `code`: the code stands in a line that `fj`
+/// wrote itself. The lines of the program that a diagnostic quotes do not
+/// count: the program for GE000 was the text `GE000: top-level GAT error`,
+/// a parse error (PE002) whose diagnostic quoted that line, and it passed
+/// as a program that makes `fj` print GE000.
+fn reports(printed: &str, code: &str) -> bool {
+    printed
+        .lines()
+        .any(|line| !is_quoted_source(line) && line.contains(code))
+}
+
 /// What is wrong with the program for `code`, if anything.
 fn problem(index: usize, code: &str, source: &str) -> Option<String> {
     let mut arguments = match run_line(source) {
@@ -74,7 +93,7 @@ fn problem(index: usize, code: &str, source: &str) -> Option<String> {
         Some("a Rust panic".into())
     } else if run.code == Some(0) {
         Some("fj accepted it".into())
-    } else if !printed.contains(code) {
+    } else if !reports(&printed, code) {
         let tail: String = printed.trim().chars().rev().take(160).collect::<String>();
         Some(format!(
             "fj failed without printing {code}: …{}",
@@ -83,6 +102,21 @@ fn problem(index: usize, code: &str, source: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+#[test]
+fn a_code_in_a_quoted_line_of_the_program_is_not_a_report() {
+    let quoting = "PE002\n\n  x [PE002] expected expression at 2:6\n   ,-[program.fj:2:6]\n \
+                   1 | // RUN: check\n 2 | GE000: top-level GAT error\n   :      ^\n";
+    assert!(reports(quoting, "PE002"));
+    assert!(!reports(quoting, "GE000"));
+    // A label under the quoted line is written by fj, and counts.
+    let labelled = "RE009\n\n  x RE009: integer overflow\n 3 |     println(abs(m))\n   :             \
+                    `-- RE009: integer overflow in -\n";
+    assert!(reports(labelled, "RE009"));
+    assert!(is_quoted_source(" 12 | let x = 1"));
+    assert!(!is_quoted_source("   :      `-- RE009"));
+    assert!(!is_quoted_source("RE009"));
 }
 
 #[test]

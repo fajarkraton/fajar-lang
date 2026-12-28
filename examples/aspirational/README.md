@@ -14,7 +14,7 @@ Per `docs/1/STRATEGIC_COMPASS.md` §5.2 ("Pangkas Klaim README"):
 
 Examples here are **honest-deferred** — they document what we want
 the language to look like, separate from the working `examples/`
-proper which the [examples sweep audit](../../docs/EXAMPLES_SWEEP_2026_05_07.md)
+proper which the [examples sweep audit](../../docs/archive/EXAMPLES_SWEEP_2026_05_07.md)
 shows pass at 95.1% on `fj run`.
 
 ## Files in this directory
@@ -57,4 +57,4 @@ the underlying feature is done; promote the file to `examples/`.
 ---
 
 *Last updated 2026-05-07 per RE_AUDIT_2026_05_07 NEW-4 hygiene
-follow-up. See `docs/EXAMPLES_SWEEP_2026_05_07.md` for the full sweep.*
+follow-up. See `docs/archive/EXAMPLES_SWEEP_2026_05_07.md` for the full sweep.*

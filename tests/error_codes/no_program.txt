@@ -33,14 +33,11 @@ EE005 no program found on 2026-12-28
 EE006 no program found on 2026-12-28
 EE007 no program found on 2026-12-28
 EE008 no program found on 2026-12-28
-GE001 no program found: associated types in a trait do not parse (PE001)
-GE002 no program found: associated types in a trait do not parse (PE001)
-GE003 no program found: associated types in a trait do not parse (PE001)
-GE004 no program found: associated types in a trait do not parse (PE001)
-GE005 no program found: associated types in a trait do not parse (PE001)
-GE006 no program found: associated types in a trait do not parse (PE001)
-GE007 no program found: associated types in a trait do not parse (PE001)
-GE008 no program found: associated types in a trait do not parse (PE001)
+GE001 declared and never constructed: the SPIR-V path does not check the body of a @gpu function (HONEST_AUDIT_V37 module-honesty-5)
+GE002 declared and never constructed: the SPIR-V path does not check the body of a @gpu function (HONEST_AUDIT_V37 module-honesty-5)
+GE003 declared and never constructed: the SPIR-V path does not check the body of a @gpu function (HONEST_AUDIT_V37 module-honesty-5)
+GE004 declared and never constructed: the SPIR-V path does not check the body of a @gpu function (HONEST_AUDIT_V37 module-honesty-5)
+GE005 declared and never constructed: the SPIR-V path does not check the body of a @gpu function (HONEST_AUDIT_V37 module-honesty-5)
 KE004 the catalogue marks it as not emitted (forward-compat)
 LN001 the catalogue marks it as not emitted (forward-compat)
 LN002 the catalogue marks it as not emitted (forward-compat)
@@ -53,9 +50,6 @@ LN008 the catalogue marks it as not emitted (forward-compat)
 ME003 no program found on 2026-12-28
 ME008 the catalogue marks it as not emitted (forward-compat)
 ME009 no program found on 2026-12-28
-ME011 no program found on 2026-12-28
-ME012 no program found on 2026-12-28
-ME013 no program found on 2026-12-28
 NS001 no program found on 2026-12-28
 PE006 no program found on 2026-12-28
 PE007 no program found on 2026-12-28

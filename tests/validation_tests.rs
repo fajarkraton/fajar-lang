@@ -934,11 +934,6 @@ fn v14_w12_2_examples_parse() {
 }
 
 #[test]
-fn v14_w12_3_sbom_module() {
-    assert!(std::path::Path::new("src/package/sbom.rs").exists());
-}
-
-#[test]
 fn v14_w12_4_formatter_module() {
     assert!(std::path::Path::new("src/formatter/layout.rs").exists());
 }

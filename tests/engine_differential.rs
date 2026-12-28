@@ -201,9 +201,6 @@ fn negating_the_smallest_i64_at_run_time_is_an_overflow() {
 /// The interpreter alone.
 const REFERENCE: &[Engine] = &[Engine::Interpreter];
 
-/// The interpreter and the bytecode VM.
-const WITH_VM: &[Engine] = &[Engine::Interpreter, Engine::Vm];
-
 /// The engines that keep block scopes apart.
 const SCOPED: &[Engine] = &[Engine::Interpreter, Engine::Vm, Engine::Llvm];
 
@@ -254,23 +251,28 @@ fn a_loop_with_continue_does_not_slow_down_as_it_runs() {
 }
 
 // ── closures that outlive their block (interp-vm-5) ───────────────────────
+//
+// The interpreter only. The bytecode VM refuses a closure that uses a
+// variable of the function around it (V37 Phase 3.1, tests/vm_honesty.rs):
+// it kept such variables in globals, which was right for these three
+// programs and wrong as soon as two closures were alive at once.
 
 #[test]
 fn a_closure_returned_from_a_function_keeps_its_captured_local() {
     let source = "fn make() -> fn(i64) -> i64 {\n    let k = 7\n    let f = |n| n + k\n    f\n}\nfn main() {\n    let g = make()\n    println(g(1))\n}\n";
-    assert_engines_print("closure_escapes_fn", source, "8", WITH_VM);
+    assert_engines_print("closure_escapes_fn", source, "8", REFERENCE);
 }
 
 #[test]
 fn a_closure_assigned_out_of_a_block_keeps_its_captured_local() {
     let body = "    let mut f = |n| n\n    if true {\n        let k = 10\n        f = |n| n + k\n    }\n    println(f(1))";
-    assert_engines_print("closure_escapes_if", &main_of(body), "11", WITH_VM);
+    assert_engines_print("closure_escapes_if", &main_of(body), "11", REFERENCE);
 }
 
 #[test]
 fn a_closure_made_in_a_loop_body_keeps_the_local_of_its_iteration() {
     let body = "    let mut f = |n| n\n    let mut i = 0\n    while i < 3 {\n        let k = i * 10\n        if i == 1 {\n            f = |n| n + k\n        }\n        i = i + 1\n    }\n    println(f(1))";
-    assert_engines_print("closure_escapes_loop", &main_of(body), "11", WITH_VM);
+    assert_engines_print("closure_escapes_loop", &main_of(body), "11", REFERENCE);
 }
 
 // ── assignment to a part of a variable (interp-vm-1) ──────────────────────

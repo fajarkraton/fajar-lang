@@ -8,7 +8,7 @@
 //! (in `src/interpreter/eval/builtins.rs`) might silently drift again
 //! — same gap pattern as TQ12.2 had pre-v35.2.1.
 //!
-//! Closure of CQ1.4 per `docs/CQ1_4_RSA_B0_FINDINGS.md` §6 step 4.
+//! Closure of CQ1.4 per `docs/archive/CQ1_4_RSA_B0_FINDINGS.md` §6 step 4.
 
 use fajar_lang::interpreter::Interpreter;
 

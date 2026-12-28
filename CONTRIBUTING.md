@@ -335,8 +335,8 @@ cargo test -- --nocapture
 
 ### Current development
 
-- **v0.7 tasks** — `docs/V07_PLAN.md` (if active)
-- **v0.6 tasks** — `docs/V06_PLAN.md` (complete, for reference)
+- **v0.7 tasks** — `docs/archive/V07_PLAN.md` (if active)
+- **v0.6 tasks** — `docs/archive/V06_PLAN.md` (complete, for reference)
 
 ### Where to look for work
 

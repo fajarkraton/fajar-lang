@@ -2,8 +2,8 @@
 decision: _FjArr realloc-leak strategy
 date: 2026-05-07
 status: ACCEPTED 2026-05-07 (batch-approved with companion D-files)
-prereq: docs/FJARR_LEAK_PLAN.md, docs/FJARR_LEAK_B0_FINDINGS.md
-plan: docs/FJARR_LEAK_PLAN.md §1
+prereq: docs/archive/FJARR_LEAK_PLAN.md, docs/archive/FJARR_LEAK_B0_FINDINGS.md
+plan: docs/archive/FJARR_LEAK_PLAN.md §1
 ---
 
 # FJARR_LEAK Decision — _FjArr realloc-leak strategy
@@ -45,7 +45,7 @@ later phases anyway. F sequences A→D so we get B0.7's unbounded-growth
 class fixed within the session, with D's structural elegance as a
 named future commit.
 
-The B0 audit (`docs/FJARR_LEAK_B0_FINDINGS.md`) confirmed the leak is
+The B0 audit (`docs/archive/FJARR_LEAK_B0_FINDINGS.md`) confirmed the leak is
 real (2.73 MB / 53,818 blocks per run, exactly linear unbounded
 growth at 88 bytes/array per iteration). Strategy E (opt-in `@scoped`)
 was **pre-rejected** by B0.7 evidence: opt-in safety leaves the
@@ -76,7 +76,7 @@ exit. This is documented honestly, not hidden.
 
 ### Phase 1 (this session, target v35.1.0)
 
-1. **Pre-flight committed:** `docs/FJARR_LEAK_B0_FINDINGS.md`
+1. **Pre-flight committed:** `docs/archive/FJARR_LEAK_B0_FINDINGS.md`
    (already committed in commit `f5448b03`).
 
 2. **18.A.1**: Switch `_fj_arr_new` and `_fj_arr_grow` in
@@ -93,7 +93,7 @@ exit. This is documented honestly, not hidden.
    gate per plan §3.
 
 5. **18.Z**: CLAUDE.md update with v35.1.0 entry; close-section in
-   `docs/SELFHOST_FJ_PHASE_18_FINDINGS.md`.
+   `docs/archive/SELFHOST_FJ_PHASE_18_FINDINGS.md`.
 
 ### Phase 2 (Phase 19, deferred — target v36.x)
 

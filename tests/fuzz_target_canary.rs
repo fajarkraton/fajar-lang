@@ -9,7 +9,6 @@
 //! P4.C3 of FAJAR_LANG_PERFECTION_PLAN.
 
 use fajar_lang::analyzer;
-use fajar_lang::analyzer::polonius::{FactGenerator, PoloniusSolver};
 use fajar_lang::lexer;
 use fajar_lang::parser;
 use fajar_lang::vm::compiler::Compiler;
@@ -23,15 +22,6 @@ fn canary_fuzz_codegen_api() {
     let program = parser::parse(tokens).expect("parse");
     let _ = analyzer::analyze(&program);
     let _chunk = Compiler::new().compile(&program);
-}
-
-#[test]
-fn canary_fuzz_borrow_api() {
-    // Mirror fuzz/fuzz_targets/fuzz_borrow.rs body.
-    let tokens = lexer::tokenize(SAMPLE_SOURCE).expect("lex");
-    let program = parser::parse(tokens).expect("parse");
-    let facts = FactGenerator::new().generate(&program);
-    let _result = PoloniusSolver::with_max_iterations(200).solve(&facts);
 }
 
 #[test]
@@ -100,19 +90,6 @@ fn canary_fuzz_codegen_does_not_panic_on_garbage() {
         {
             let _ = analyzer::analyze(&program);
             let _ = Compiler::new().compile(&program);
-        }
-    }
-}
-
-#[test]
-fn canary_fuzz_borrow_does_not_panic_on_garbage() {
-    let inputs = ["", "fn f() {}", "fn f() { let x = 1\nlet r = &x\nx }"];
-    for src in &inputs {
-        if let Ok(tokens) = lexer::tokenize(src)
-            && let Ok(program) = parser::parse(tokens)
-        {
-            let facts = FactGenerator::new().generate(&program);
-            let _ = PoloniusSolver::with_max_iterations(200).solve(&facts);
         }
     }
 }
