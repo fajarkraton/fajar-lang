@@ -153,11 +153,6 @@ fn v14_n2_2_cranelift_codegen_module_exists() {
 }
 
 #[test]
-fn v14_n2_3_codegen_analysis_exists() {
-    assert!(std::path::Path::new("src/codegen/analysis.rs").exists());
-}
-
-#[test]
 fn v14_n2_4_dead_code_detection() {
     // Analyzer warns about unreachable code
     let source = r#"

@@ -4,12 +4,7 @@
 //! compilation benchmarking, edition management, API stability tooling,
 //! and release engineering for the Fajar Lang compiler pipeline.
 
-pub mod benchmark;
-pub mod edition;
 pub mod incremental;
-pub mod performance;
-pub mod release;
-pub mod security;
 
 /// Returns the pipeline stage names for the RT sensor-inference-actuator flow.
 pub fn rt_pipeline_stages() -> Vec<&'static str> {

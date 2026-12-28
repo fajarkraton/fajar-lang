@@ -669,6 +669,96 @@ runs the analyzer") has been true since 0.1.
     after: the same seven lead nowhere (eight before; the roadmap row
     was the eighth).
 
+- **3.2 The files that no production code named are removed.** 160
+  source files, 153,102 lines (37% of `src/`), with the 2,757 library
+  tests that tested them (41% of the library tests). The audit found them
+  behind the statement "40 modules, all production" (`module-honesty-2`):
+  the library exports every module, so nothing told the compiler that
+  only their own tests used them. The tag `audit-v37-before-shrink` is the
+  last commit that has them (`git show audit-v37-before-shrink:src/<path>`).
+  - What went, by module: the simulated kernel pieces of `runtime/os` (30
+    files: compositor, network stack, SMP, HAL, drivers that no builtin
+    reached), `runtime/ml` (22: pruning, distillation, model formats,
+    TFLite, mixed precision, the NPU pipelines), `compiler` (18:
+    incremental pipeline, editions, release and security checks),
+    `ffi_v2` (11: the C++, Python and Rust-trait bridges), `codegen` (12:
+    AVX-512, AMX, PGO and PTX helpers, the WebAssembly backend),
+    `selfhost` (10), `analyzer` (9: the Polonius solver, GATs, lending,
+    async-trait checks), `package` (8: signing, PubGrub, the portal),
+    `debugger` and `debugger_v2` (8), `lsp` (2: a second completion and
+    semantic-token implementation; the server keeps its own), and smaller
+    groups in 16 other modules. `wasi_v12` is gone as a module: 39 at the
+    root (40 before).
+  - How the list was proven: with the 160 files, their `mod` lines (27
+    files) and nine `pub use` lines removed, the library and the binary
+    compile with default features, with `native,llvm`, and with every
+    single feature; no removed file exported a symbol by name or
+    registered itself at start-up. The behaviour of `fj` cannot change,
+    and the gate shows it: the conformance baselines, the recorded
+    examples and the kernel object are the same.
+  - Tests that went with them: seven files of `tests/` that tested only
+    removed modules (benchmark, dtype, incremental, lsp, optimizer, perf,
+    polonius_property: 159 tests), 37 tests in seven other files (one of
+    them asserted that `src/codegen/analysis.rs` exists), 52 unit tests of
+    the interpreter that existed to reference four of the modules, one
+    bench (`embedded_bench`) and one fuzz target (`fuzz_borrow`). The
+    counts after: 3,899 library tests (6,708), 2,942 integration tests in
+    87 files (3,126 in 94), 11 doc tests (16); about 256,000 lines of
+    Rust in 216 files (410,000 in 376).
+  - Six Cargo features gated nothing any more and are removed: `cpp-ffi`,
+    `python-ffi` (with the optional dependencies `clang-sys` and `pyo3`;
+    seven packages leave `Cargo.lock`), `wasm`, `freertos`, `zephyr`,
+    `esp32`. Twelve features are left, each checked with every target.
+  - Error codes: the nine GAT codes (GE000 to GE008) and ME011 to ME013
+    were defined only in removed files and leave the catalogue: 136 codes
+    (143). The prefix GE now names what the source still declares under
+    it, five GPU-kernel errors of `src/gpu_codegen/spirv.rs` that nothing
+    constructs.
+  - **A wrong fixture of Phase 1.4, found here.** `tests/error_codes/GE000.fj`
+    never made `fj` report GE000: its text was `GE000: top-level GAT
+    error`, a parse error, and the test accepted the code anywhere in the
+    output, also in the line of the program that the diagnostic quotes.
+    The test now ignores quoted lines (and has a test of its own); the
+    other 68 programs really make `fj` report their code. "A program
+    prints 69 of 143" was 68.
+  - **A baseline line that could not hold.** `16array/oob_write` writes a
+    million elements past the end of an array. The engines that generate
+    code do not check the index, so the write lands wherever that is:
+    under `fj run --llvm` 20 of 25 runs crashed and five ended with
+    status 0, under `--jit` one of 25 ended with status 0. The baselines
+    listed it as `crash`; the first full run after the removal (another
+    binary, another layout of memory) saw it end with status 0. The
+    corpus has a kind `undefined` for it now: every result but a pass is
+    what the line says, and the line must go the day the engine reports
+    RE010. The support matrix counts such a line as wrong without saying
+    so, which moves one program from "crashes" to that column for each
+    of the five engines (Cranelift 39 to 49, LLVM for hosted programs 20
+    to 33).
+  - The README no longer lists what the removed code stood for: GATs,
+    incremental compilation, pruning, distillation and model export, the
+    C++ and Python bridges, package signing, the WebAssembly backend.
+  - **Prevention:** `scripts/unreferenced_files.py --check` is a step of
+    the gate (both tiers) and of the CI job `lint`, and §6.6 rule 7 of
+    `CLAUDE.md`. It reads `src/` as text and follows names from
+    `src/main.rs` and `src/cli/`; a `pub use`, a test and a binding that is
+    never read do not count. Run on the tree before the removal it lists
+    173 files: the 160, each of which the compiler confirmed, twelve
+    more, and one entry point. `tests/audit_scripts.rs` has a tree on
+    which it must fail.
+  - **Not removed: twelve files that the script found beyond the 160**
+    (11,712 lines), accepted with their reason in
+    `scripts/unreferenced_allow.txt`. Phase 0 took `fj bootstrap`,
+    `fj verify` and `fj sbom` off simulated code, which left
+    `src/selfhost/` (5 files), `src/verify/spec.rs` and `symbolic.rs`, and
+    `src/package/sbom.rs` without a caller, after the audit had made its
+    list. `src/gpu_codegen/fusion.rs` is named only by a binding that is
+    never read; `ffi_v2/cpp_smart_ptr.rs`, `runtime/ml/npu/qnn.rs` and
+    `runtime/os/paging.rs` by nothing. The library and the binary compile
+    without all twelve. `scripts/unreferenced_files.py --tokens` lists the
+    78 bindings that are never read; ten of them call into a module and
+    are what the audit meant by calls that exist only to create a
+    reference (in `src/cli/`, `src/analyzer/mod.rs` and one builtin).
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias
@@ -711,13 +801,13 @@ runs the analyzer") has been true since 0.1.
   `robustness-security-6`, the `catch_unwind` part).
 - `tensor_set` changes a copy on the interpreter and returns `null`: the
   tensor it was given stays as it was.
-- The simulated signing code (`src/package/signing.rs`) and the
-  verification-condition code (`src/verify/`) are still in the library; no
-  command reaches them. Install does not compare the checksum that publish
-  records (audit `tooling-6`). `fj build --lint` still scans a debug dump of
+- The verification-condition code (`src/verify/spec.rs`, `symbolic.rs`),
+  the Rust module `selfhost` and eight other files are still in the
+  library although no command reaches them; `scripts/unreferenced_allow.txt`
+  lists the twelve with the reason. Install does not compare the checksum
+  that publish records (audit `tooling-6`). `fj build --lint` still scans a debug dump of
   the syntax tree (audit `module-honesty-3`).
-- `fj fmt` has no style options: `src/formatter/config.rs` is not connected
-  to it. It does not line up `=>` or `=` in columns and does not wrap long
+- `fj fmt` has no style options. It does not line up `=>` or `=` in columns and does not wrap long
   lines.
 
 - An integer literal above `i64::MAX` (decimal or hex) is still accepted and

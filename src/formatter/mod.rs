@@ -14,7 +14,6 @@
 //! tree (`faithful.rs`); an item whose layout does not pass is kept as it
 //! was written.
 
-pub mod config;
 mod faithful;
 mod layout;
 

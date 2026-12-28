@@ -767,12 +767,11 @@ fn coverage_re010_index_out_of_bounds_runtime_format() {
 }
 
 // ════════════════════════════════════════════════════════════════════════
-// ME — Memory Errors (13 codes: ME001-ME013, except ME008 forward-compat)
+// ME — Memory Errors (10 codes: ME001-ME010, except ME008 forward-compat)
 // ════════════════════════════════════════════════════════════════════════
 //
 // ME001/003/004/005/009/010 fire from analyzer::type_check (borrow rules).
 // ME002/006/007 fire from runtime::os::memory.
-// ME011/012/013 fire from analyzer::polonius solver.
 // ME008 MutableAliasing is catalog-only (no source variant).
 
 #[test]
@@ -873,27 +872,6 @@ fn coverage_me010_linear_not_consumed_format() {
         span: Span::new(0, 0),
     };
     assert!(format!("{e}").contains("ME010"), "got: {e}");
-}
-
-#[test]
-fn coverage_me011_polonius_two_phase_format() {
-    use fajar_lang::analyzer::polonius::errors::PoloniusErrorCode;
-    let e = PoloniusErrorCode::TwoPhaseConflict;
-    assert!(format!("{e}").contains("ME011"), "got: {e}");
-}
-
-#[test]
-fn coverage_me012_polonius_reborrow_format() {
-    use fajar_lang::analyzer::polonius::errors::PoloniusErrorCode;
-    let e = PoloniusErrorCode::ReborrowConflict;
-    assert!(format!("{e}").contains("ME012"), "got: {e}");
-}
-
-#[test]
-fn coverage_me013_polonius_place_format() {
-    use fajar_lang::analyzer::polonius::errors::PoloniusErrorCode;
-    let e = PoloniusErrorCode::PlaceConflict;
-    assert!(format!("{e}").contains("ME013"), "got: {e}");
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -1080,109 +1058,6 @@ fn coverage_ct013_const_fn_overflow_format() {
     use fajar_lang::analyzer::comptime::ComptimeError;
     let e = ComptimeError::ConstFnOverflow;
     assert!(format!("{e}").contains("CT013"), "got: {e}");
-}
-
-// ════════════════════════════════════════════════════════════════════════
-// GE — GAT Errors (9 codes: GE000-GE008)
-// ════════════════════════════════════════════════════════════════════════
-
-#[test]
-fn coverage_ge000_gat_top_level_format() {
-    // GE000 emitted via gat_errors.rs catch-all (`diagnose_gat_error`
-    // builds a GatDiagnostic with code "GE000" when the variant doesn't
-    // map to a more specific GE0xx).
-    use fajar_lang::analyzer::gat_errors::GatDiagnostic;
-    use fajar_lang::lexer::token::Span;
-    let d = GatDiagnostic {
-        code: "GE000".into(),
-        message: "GE000: top-level GAT error".into(),
-        span: Span::new(0, 0),
-        labels: vec![],
-        suggestions: vec![],
-    };
-    assert_eq!(d.code, "GE000");
-    assert!(d.message.contains("GE000"));
-}
-
-#[test]
-fn coverage_ge001_through_ge008_format() {
-    use fajar_lang::analyzer::gat::GatError;
-    use fajar_lang::lexer::token::Span;
-    let triples = [
-        (
-            "GE001",
-            GatError::MissingParams {
-                trait_name: "T".into(),
-                assoc_type: "Item".into(),
-                expected: 1,
-                found: 2,
-                param_kind: "type".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-        (
-            "GE002",
-            GatError::BoundMismatch {
-                assoc_type: "Item".into(),
-                expected: "Send".into(),
-                found: "()".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-        (
-            "GE003",
-            GatError::LifetimeCapture {
-                assoc_type: "Item".into(),
-                lifetime: "'a".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-        (
-            "GE004",
-            GatError::AsyncTraitObjectSafety {
-                trait_name: "Async".into(),
-                method: "run".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-        (
-            "GE005",
-            GatError::UndefinedAssocType {
-                trait_name: "T".into(),
-                assoc_type: "Item".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-        (
-            "GE006",
-            GatError::DuplicateAssocType {
-                trait_name: "T".into(),
-                name: "Item".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-        (
-            "GE007",
-            GatError::ParamKindMismatch {
-                assoc_type: "Item".into(),
-                param: "T".into(),
-                expected: "lifetime".into(),
-                found: "type".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-        (
-            "GE008",
-            GatError::MissingImplAssocType {
-                trait_name: "T".into(),
-                assoc_type: "Item".into(),
-                span: Span::new(0, 0),
-            },
-        ),
-    ];
-    for (code, e) in &triples {
-        assert!(format!("{e}").contains(code), "expected {code}, got: {e}");
-    }
 }
 
 // ════════════════════════════════════════════════════════════════════════

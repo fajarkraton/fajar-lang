@@ -21,7 +21,6 @@
 pub mod dragon_q6a;
 pub mod dragonwing;
 pub mod esp32;
-pub mod hal;
 pub mod jetson_thor;
 pub mod rp2040;
 pub mod stm32f407;

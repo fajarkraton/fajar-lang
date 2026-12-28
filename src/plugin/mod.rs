@@ -909,7 +909,7 @@ struct point { x: i64 }
     fn pq9_4_discover_empty_dir() {
         let dir = format!(
             "{}/fj_plugin_test_{}",
-            crate::stdlib_v3::system::temp_dir(),
+            std::env::temp_dir().to_string_lossy(),
             std::process::id()
         );
         let _ = std::fs::create_dir_all(&dir);

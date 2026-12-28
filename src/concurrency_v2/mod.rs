@@ -4,6 +4,4 @@
 //! no orphan goroutines, and well-defined lifetimes for all concurrent work.
 
 pub mod actors;
-pub mod cancellation;
 pub mod scopes;
-pub mod stm;

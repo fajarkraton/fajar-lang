@@ -217,6 +217,10 @@ def step_numbers(name):
     return run(name, [[sys.executable, "scripts/numbers.py", "--check"]])
 
 
+def step_unreferenced_files(name):
+    return run(name, [[sys.executable, "scripts/unreferenced_files.py", "--check"]])
+
+
 def step_support_matrix(name):
     return run(name, [[sys.executable, "scripts/support_matrix.py", "--check"]])
 
@@ -233,6 +237,7 @@ STEPS = [
     ("audit-unsafe", "every `unsafe` is on the allowlist and has a SAFETY comment", step_audit_unsafe),
     ("audit-error-codes", "every error code has a program that prints it, or a stated reason", step_audit_error_codes),
     ("version-sync", "one version and one licence in every file that states them", step_version_sync),
+    ("unreferenced-files", "every source file is named by code that fj reaches", step_unreferenced_files),
     ("support-matrix", "docs/SUPPORT_MATRIX.md is what the conformance baselines say", step_support_matrix),
     ("numbers-static", "the counts in README.md and CLAUDE.md that need no build", step_numbers_static),
     ("test-lib", "cargo test --lib", step_test_lib),
@@ -247,7 +252,7 @@ STEPS = [
 TIERS = {
     "quick": [
         "gate-self-test", "fmt", "clippy", "audit-unsafe", "audit-error-codes", "version-sync",
-        "support-matrix", "numbers-static", "test-lib",
+        "unreferenced-files", "support-matrix", "numbers-static", "test-lib",
     ],
     "full": [name for name, _, _ in STEPS if name not in ("test-lib", "numbers-static")],
 }

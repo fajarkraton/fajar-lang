@@ -56,7 +56,7 @@ experimental, and each says so when it runs.
   function around them, named arguments, refinement types. What it does
   run it computes with the code of the interpreter (`interp-vm-6`).
 - **Cranelift and LLVM for hosted programs give wrong results without
-  saying so**, on 38 to 48 and on 19 to 32 of the 249 programs of the
+  saying so**, on 39 to 49 and on 20 to 33 of the 249 programs of the
   conformance corpus. Code that they generate has no array bounds
   checks and no overflow checks (`cranelift-1`, `backend-matrix-2`,
   `backend-matrix-4`, `llvm-5`, `llvm-9`).
@@ -93,7 +93,11 @@ experimental, and each says so when it runs.
 - 460 of the 719 `fajar` code blocks of the README, the tutorial, the
   examples page and the book do not pass `fj check` or do not run;
   `tests/examples/doc_blocks.txt` lists them (`examples-docs-3`).
-- 74 of the 143 catalogued error codes have no program that makes `fj`
-  print them; `tests/error_codes/no_program.txt` says why for each.
-- About 153,000 lines in 160 source files are reached by no command of
-  `fj`; 2,955 unit tests test them (`module-honesty-2`).
+- 68 of the 136 catalogued error codes have no program that makes `fj`
+  report them; `tests/error_codes/no_program.txt` says why for each.
+- 12 source files (11,700 lines) are named by no code that `fj` reaches;
+  `scripts/unreferenced_allow.txt` lists them with the reason. Among them
+  are the Rust module `selfhost` and the verification-condition code of
+  `verify`, which three commands used until Phase 0 made those commands
+  say that they are not implemented. The 160 files that the audit found
+  (153,000 lines, `module-honesty-2`) were removed.

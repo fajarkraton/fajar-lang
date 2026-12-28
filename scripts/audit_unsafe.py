@@ -44,9 +44,7 @@ ALLOWED = (
     "plugin/mod.rs",                # dlopen plugin loader (libloading)
     "interpreter/ffi.rs",           # interpreter-level C FFI dispatch
     "interpreter/eval/methods.rs",  # OpenCL device-query FFI
-    "stdlib_v3/system.rs",          # libc process/env calls
     "stdlib_v3/crypto.rs",          # write_volatile key-material zeroize
-    "compiler/performance.rs",      # SmallString from_utf8_unchecked
     "main.rs",                      # CLI-level process glue
     "cli/",                         # CLI handlers (extracted from main.rs, REFACTOR_2026_07 Phase 2)
 )

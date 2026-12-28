@@ -358,6 +358,128 @@ fn support_matrix_fails_on_a_document_that_the_corpus_does_not_back() {
     assert_eq!(status, Some(1));
 }
 
+// ── scripts/unreferenced_files.py ─────────────────────────────────────────
+
+/// A tree of eleven source files, with `allow` as its list of accepted
+/// files. `used.rs` is named by the command line, `holder/inner.rs`
+/// through a re-export, and `ext.rs` extends a type of a reached file.
+/// `dead.rs` has only its own test, `token_only.rs` is named by a binding
+/// that is never read, and `holder/unused_child.rs` is only re-exported.
+fn unreferenced(label: &str, allow: &str, argument: &str) -> (Option<i32>, String) {
+    let files = [
+        (
+            "src/main.rs",
+            "mod cli;\nfn main() {\n    cli::run::go();\n}\n",
+        ),
+        ("src/cli/mod.rs", "pub(crate) mod run;\n"),
+        (
+            "src/cli/run.rs",
+            "pub(crate) fn go() {\n    fajar_lang::used::f();\n    \
+             let _token = fajar_lang::token_only::T::new();\n}\n",
+        ),
+        (
+            "src/lib.rs",
+            "pub mod dead;\npub mod ext;\npub mod holder;\npub mod token_only;\npub mod used;\n",
+        ),
+        (
+            "src/used.rs",
+            "use crate::holder::Thing;\npub fn f() {\n    Thing.extra();\n    \
+             crate::holder::via_reexport();\n}\n",
+        ),
+        (
+            "src/dead.rs",
+            "pub fn nobody() {}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    \
+             #[test]\n    fn t() {\n        nobody();\n    }\n}\n",
+        ),
+        (
+            "src/token_only.rs",
+            "pub struct T;\nimpl T {\n    pub fn new() -> Self {\n        T\n    }\n}\n",
+        ),
+        (
+            "src/holder/mod.rs",
+            "mod inner;\nmod unused_child;\npub use inner::via_reexport;\n\
+             pub use unused_child::*;\npub struct Thing;\n",
+        ),
+        ("src/holder/inner.rs", "pub fn via_reexport() {}\n"),
+        ("src/holder/unused_child.rs", "pub fn never() {}\n"),
+        (
+            "src/ext.rs",
+            "use crate::holder::Thing;\nimpl Thing {\n    pub fn extra(&self) {}\n}\n",
+        ),
+        ("scripts/unreferenced_allow.txt", allow),
+    ];
+    let dir = tree(label, &files);
+    with_script(&dir, "unreferenced_files.py");
+    let mut arguments = vec!["scripts/unreferenced_files.py"];
+    if !argument.is_empty() {
+        arguments.push(argument);
+    }
+    run("python3", &arguments, &dir.0)
+}
+
+#[test]
+fn unreferenced_files_fails_on_a_file_that_only_its_own_tests_use() {
+    let (status, printed) = unreferenced("unref_list", "", "");
+    assert_eq!(status, Some(0), "{printed}");
+    for dead in [
+        "src/dead.rs",
+        "src/token_only.rs",
+        "src/holder/unused_child.rs",
+    ] {
+        assert!(printed.contains(dead), "{dead} is not listed:\n{printed}");
+    }
+    for live in [
+        "src/used.rs",
+        "src/holder/inner.rs",
+        "src/holder/mod.rs",
+        "src/ext.rs",
+        "src/cli/run.rs",
+    ] {
+        assert!(!printed.contains(live), "{live} is listed:\n{printed}");
+    }
+    assert!(
+        printed.contains("3 files that no production code names"),
+        "{printed}"
+    );
+
+    let (status, printed) = unreferenced("unref_check", "", "--check");
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(
+        printed.contains("src/dead.rs: no production code names it"),
+        "{printed}"
+    );
+
+    // Each of the three accepted, with a reason: the check passes.
+    let accepted = "allow dead.rs kept for the test\nallow token_only.rs kept for the test\n\
+                    allow holder/unused_child.rs kept for the test\n";
+    let (status, printed) = unreferenced("unref_allowed", accepted, "--check");
+    assert_eq!(status, Some(0), "{printed}");
+
+    // A line that is not needed, and a line without a reason, are failures.
+    let stale = format!("{accepted}allow used.rs it is used\n");
+    let (status, printed) = unreferenced("unref_stale", &stale, "--check");
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(
+        printed.contains("`used.rs` is named by production code now"),
+        "{printed}"
+    );
+    let (status, printed) = unreferenced("unref_no_reason", "allow dead.rs\n", "--check");
+    assert_ne!(status, Some(0), "{printed}");
+
+    // An entry point is reached, and needs no `allow` line.
+    let entry = "entry dead.rs called from outside\nallow token_only.rs kept\n\
+                 allow holder/unused_child.rs kept\n";
+    let (status, printed) = unreferenced("unref_entry", entry, "--check");
+    assert_eq!(status, Some(0), "{printed}");
+
+    let (status, printed) = unreferenced("unref_tokens", "", "--tokens");
+    assert_eq!(status, Some(0), "{printed}");
+    assert!(
+        printed.contains("src/cli/run.rs:3: let _token"),
+        "{printed}"
+    );
+}
+
 // ── scripts/gate.py ───────────────────────────────────────────────────────
 
 #[test]

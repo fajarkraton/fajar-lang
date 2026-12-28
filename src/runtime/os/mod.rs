@@ -17,51 +17,19 @@
 //! and are the correct way to interact with MMIO registers in AOT-compiled
 //! bare-metal binaries.
 
-pub mod aarch64;
-pub mod ai_kernel;
-pub mod bus;
-pub mod compositor;
-pub mod display;
-pub mod distributed_kernel;
 pub mod dma;
-pub mod gdt;
-pub mod hal_v2;
-pub mod hardware_ci;
-pub mod idt;
-pub mod intrinsics;
 pub mod irq;
-pub mod kernel_opt;
-pub mod keyboard;
 pub mod memory;
-pub mod net_stack;
-pub mod network;
 pub mod paging;
-pub mod pit;
-pub mod power;
-pub mod riscv;
-pub mod serial;
-pub mod shell;
-pub mod smp;
 pub mod syscall;
 pub mod timer;
-pub mod verified_kernel;
-pub mod vfs;
-pub mod vga;
-pub mod virtio;
 
 pub use dma::{DmaController, DmaError};
-pub use gdt::{GdtError, GlobalDescriptorTable};
-pub use idt::{IdtError, InterruptDescriptorTable, InterruptStackFrame};
 pub use irq::{IrqError, IrqTable};
-pub use keyboard::Keyboard;
 pub use memory::{MemoryError, MemoryManager, PageFlags, PageTable, PhysAddr, VirtAddr};
 pub use paging::{FourLevelPageTable, PageTableFlags, PagingError};
-pub use pit::PitTimer;
-pub use serial::SerialPort;
-pub use shell::MiniShell;
 pub use syscall::{SyscallError, SyscallTable};
 pub use timer::{TimerController, TimerError};
-pub use vga::VgaBuffer;
 
 /// Returns the number of RTOS backends available (FreeRTOS + Zephyr).
 pub fn rtos_backend_count() -> usize {

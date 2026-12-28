@@ -66,11 +66,6 @@ path = "fuzz_targets/fuzz_codegen.rs"
 doc = false
 
 [[bin]]
-name = "fuzz_borrow"
-path = "fuzz_targets/fuzz_borrow.rs"
-doc = false
-
-[[bin]]
 name = "fuzz_async"
 path = "fuzz_targets/fuzz_async.rs"
 doc = false

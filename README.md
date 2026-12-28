@@ -167,8 +167,6 @@ cargo build --release --features llvm
 
 ```bash
 cargo build --features gui          # Real OS windowing (winit + softbuffer)
-cargo build --features cpp-ffi      # C++ FFI via libclang (needs libclang-dev)
-cargo build --features python-ffi   # Python interop via pyo3 (needs python3-dev)
 cargo build --features llvm         # LLVM backend (needs llvm-18-dev)
 cargo build --features vulkan       # Vulkan compute (needs Vulkan SDK)
 ```
@@ -188,7 +186,7 @@ fj repl
 - **Rust-inspired syntax** — familiar to systems programmers, no lifetime annotations required
 - **Dual-context safety** — `@kernel` / `@device` / `@safe` / `@unsafe` enforced at compile time
 - **Native tensor types** — `Tensor` is a first-class citizen with compile-time shape checking
-- **Generics and traits** — monomorphized generics, trait objects (`dyn Trait`), GAT, async traits
+- **Generics and traits** — monomorphized generics, trait objects (`dyn Trait`), async traits. Associated types in a trait do not parse yet, so there are no GATs (audit `module-honesty-10`)
 - **Pattern matching** — exhaustive `match` on enums, structs, tuples with `Option<T>` / `Result<T,E>`
 - **Algebraic effects** *(experimental)* — structured side-effect control with handlers and delimited continuations
 - **Macro system** — `macro_rules!`, `format!`, `matches!`, `println!`, `assert_eq!`, `cfg!`, `#[derive(...)]`, token tree expansion engine
@@ -205,7 +203,7 @@ fj repl
 - **Whole-program and profile-guided optimization** — `--lto` (done in the compiler: the program is one module), `--pgo=generate` then `--pgo=use=<file>` with `llvm-profdata`; `--release` selects LLVM, O2 and `--lto`
 - **Cross-compilation** — ARM64, RISC-V, x86_64, Wasm, bare-metal targets with `--reloc`, `--code-model`, `--target-features`
 - **WASI** — the WASI Preview 2 code lives in the extracted `fajar-wasi-p2` crate; `fj build --target wasm32-wasi-p2` says "not implemented"
-- **Incremental compilation** — file-level dependency graph, content hashing, artifact caching
+- **`--incremental`** — skips the build when the file and the target are unchanged: a check of the whole file, not incremental compilation (audit `module-honesty-8`)
 - **Security hardening** — not implemented: `--security` says so, and native code has no array bounds checks (audit `cranelift-1`)
 
 ### ML Runtime
@@ -216,8 +214,7 @@ fj repl
 - **Optimizers** — SGD (with momentum), Adam, AdamW, RMSprop, learning rate schedulers
 - **Training** — the shipped training examples end at chance accuracy; no `.fj` program reaches the "MNIST 90%+" that this page used to state (audit `ml-runtime-5`)
 - **GPU** — the `gpu_*` builtins run on the CPU in every released binary; CUDA code sits behind the `cuda` feature, which no release enables (audit `gpu-accel-2`)
-- **Model optimization** — structured pruning, knowledge distillation, compression pipeline
-- **Export** — ONNX, TFLite, GGUF, Safetensors
+- **Not there** — pruning, distillation, model compression and export to ONNX, TFLite or GGUF, which this page listed: no builtin reached that code, and it was removed (V37 Phase 3.2)
 
 ### OS and Embedded
 
@@ -235,7 +232,7 @@ fj repl
 - **Formatter** — `fj fmt` normalises indentation and spacing, keeps your line breaks and comments, and checks that the program is unchanged before it writes (no style options yet)
 - **Test framework** — `@test`, `@should_panic`, `@ignore`, `fj test`
 - **Doc generation** — `///` doc comments, `fj doc` HTML output
-- **Package manager** — `fj.toml`, registry, `fj add/update/tree/audit`, git/path deps, workspaces, feature flags, package signing, SBOM
+- **Package manager** — `fj.toml`, registry, `fj add/update/tree/audit`, git/path deps, workspaces, feature flags. `fj audit`, `fj update` and `fj sbom` say that they are not implemented, and there is no package signing (audit `tooling-6`)
 - **VS Code extension** — syntax highlighting, snippets, LSP client
 
 ---
@@ -392,19 +389,19 @@ The counts below come from the repository itself (`python3 scripts/numbers.py`);
 
 | What | Count | How it is counted |
 |---|---|---|
-| Library tests | 6,708 | `cargo test --lib -- --list` |
-| Integration tests | 3,126 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
-| Doc tests | 16 | `cargo test --doc -- --list` |
-| Tests in all | 9,850 | default features, on Linux |
+| Library tests | 3,899 | `cargo test --lib -- --list` |
+| Integration tests | 2,942 in 87 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Doc tests | 11 | `cargo test --doc -- --list` |
+| Tests in all | 6,852 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
-| Modules at the root of the library | 40 | `pub mod` in `src/lib.rs` |
-| Rust source | about 410,000 lines in 376 files | `src/**/*.rs`, to the nearest thousand |
-| Cargo features | 18 | `[features]` in `Cargo.toml`, without `default` |
+| Modules at the root of the library | 39 | `pub mod` in `src/lib.rs` |
+| Rust source | about 256,000 lines in 216 files | `src/**/*.rs`, to the nearest thousand |
+| Cargo features | 12 | `[features]` in `Cargo.toml`, without `default` |
 | Examples | 309 | `examples/**/*.fj` |
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
-| Error codes | 143, of which a program prints 69 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
+| Error codes | 136, of which a program prints 68 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
 | CI workflows | 6 | `.github/workflows/*.yml` |
-| Documents at the top level of `docs/` | 99 | `docs/*.md` |
+| Documents at the top level of `docs/` | 98 | `docs/*.md` |
 
 <!-- numbers:end -->
 | Desktop | Compositor + animations + virtual desktops + 5 apps |
@@ -527,7 +524,6 @@ fajar-lang/
     codegen/
       cranelift/        Cranelift JIT/AOT (150+ runtime fns, security canary)
       llvm/             LLVM backend (inkwell, O0-O3)
-      wasm/             WebAssembly backend
     runtime/
       os/               Memory, IRQ, syscall, paging, drivers
       ml/               Tensor, autograd, layers, optimizers, GPU
@@ -535,7 +531,7 @@ fajar-lang/
     debugger/           DAP server (breakpoints, stepping, time-travel)
     lsp/                LSP server (inlay hints, signature help, semantic tokens)
     formatter/          Code formatter
-    package/            Package manager, registry, signing, SBOM
+    package/            Package manager, registry
     profiler/           Function profiling (interpreter + Cranelift native)
     concurrency_v2/     Async actors (tokio::spawn + mpsc)
     stdlib_v3/          Crypto, networking, database, formats, regex
@@ -625,7 +621,7 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 | FajarOS Nova (x86_64) | **v4.0.0** — 100% Fajar Lang (ZERO non-fj LOC since v33.2.0), 108K+ LOC, 183 .fj files, 35 kernel tests, **SMEP+SMAP+NX security triple closed**, ASLR, VFS write (RamFS+FAT32+ext2), Ring 3 user mode, NVMe, FajarQuant kernel-native, 14 LLM shell commands, Gemma 3 1B foundation audit-complete |
 | FajarOS Surya (ARM64) | Cross-compiled to aarch64 ELF (82 KB), Q6A BSP (73 tests) |
 | Hardware | Developed and tested on an Intel i9-14900HX with an NVIDIA RTX 4090. No run on embedded hardware is recorded in this repository |
-| FFI v2 | C++ templates/STL/smart-ptr, Python async/NumPy, Rust traits, `fj bindgen` |
+| FFI | `extern` functions through the interpreter's FFI, and `fj bindgen` (its output is not usable yet, audit `module-honesty-11`). The C++, Python and Rust-trait bridges that this row listed were reached by no command and were removed (V37 Phase 3.2) |
 | Verification | `@kernel`/`@device` context-isolation enforcement at compile time. **Not certified** to DO-178C / ISO-26262 — those standards require multi-year third-party audit and Fajar Lang has not undergone certification. |
 | Effects | Algebraic effects + handlers — **experimental**, partial. Surface-level features work in examples; not yet stable for production. |
 | GPU codegen | SPIR-V and PTX emitters exist in the tree. There is no kernel fusion and no automatic dispatch, and the "3x speedup" this page cited has no measurement behind it (audit `gpu-accel-6`). Embedded NPU paths are not wired |

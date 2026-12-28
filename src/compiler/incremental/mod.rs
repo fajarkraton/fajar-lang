@@ -11,20 +11,6 @@
 //!                                                  → topological_sort
 //! ```
 
-pub mod bench;
-pub mod cache;
-pub mod disk;
-pub mod edge_cases;
-pub mod fine_grained;
-pub mod integration;
-pub mod ir_cache;
-pub mod lsp_incr;
-pub mod parallel;
-pub mod pipeline;
-pub mod rebuild_bench;
-pub mod validation;
-pub mod workspace;
-
 use std::collections::{HashMap, HashSet, VecDeque};
 
 // ═══════════════════════════════════════════════════════════════════════

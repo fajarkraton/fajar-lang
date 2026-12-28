@@ -23,7 +23,7 @@ Prefix:
   CE  = Codegen Error (native compilation)
   EE  = Effect Error (algebraic effects)
   LN  = Linear Type Error (resource tracking)
-  GE  = GAT Error (generic associated types)
+  GE  = GPU kernel Error (what a @gpu function may not do)
 
 Number: 3-digit sequential (001, 002, ...)
 ```
@@ -287,9 +287,6 @@ error[TE001]: tensor shape mismatch
 | ME008 | MutableAliasing | *(forward-compat — analyzer routes via ME004 MutBorrowConflict)* |
 | ME009 | LifetimeConflict | Lifetime '{name}' conflicts with another lifetime in scope |
 | ME010 | LinearNotConsumed | Linear value tidak consumed — must be used exactly once |
-| ME011 | TwoPhaseConflict | Two-phase borrow conflict (polonius solver) |
-| ME012 | ReborrowConflict | Reborrow conflict (polonius solver) |
-| ME013 | PlaceConflict | Place / path conflict (polonius solver) |
 
 ---
 
@@ -377,22 +374,28 @@ error[TE001]: tensor shape mismatch
 
 ---
 
-## 12. GAT Errors (GE)
+## 12. GPU Kernel Errors (GE)
+
+Declared in `src/gpu_codegen/spirv.rs` (`GpuError`). No code constructs
+them yet: the SPIR-V path does not check the body of a `@gpu` function
+(HONEST_AUDIT_V37 `module-honesty-5`).
 
 | Code | Nama | Deskripsi |
 |------|------|-----------|
-| GE000 | GatTopLevel | Top-level catch-all untuk GAT-related errors |
-| GE001 | ParamCountMismatch | Associated type param count tidak match trait deklarasi |
-| GE002 | BoundMismatch | GAT bound trait tidak match deklarasi |
-| GE003 | LifetimeCaptureError | Borrowed data tidak hidup cukup lama untuk GAT projection |
-| GE004 | AsyncTraitNotObjectSafe | Async trait method tidak object-safe tanpa `#[async_trait]` |
-| GE005 | NoAssocTypeOnTrait | Trait tidak punya associated type yang dirujuk |
-| GE006 | DuplicateAssocType | Duplicate associated type dalam trait |
-| GE007 | ParamKindMismatch | Param kind (lifetime/type/const) tidak sesuai |
-| GE008 | ImplMissingAssocType | `impl Trait` tidak menyediakan associated type yang required |
+| GE001 | UnsupportedType | Type '{t}' not supported in @gpu context |
+| GE002 | HeapAllocInGpu | Heap allocation forbidden in @gpu context |
+| GE003 | FileIoInGpu | File I/O forbidden in @gpu context |
+| GE004 | RecursionInGpu | Recursion forbidden in GPU kernels |
+| GE005 | DynamicDispatchInGpu | Dynamic dispatch forbidden in @gpu context |
+
+Until V37 Phase 3.2 this section listed nine errors of generic associated
+types (GE000 to GE008) under the same prefix. They were defined in
+`src/analyzer/gat.rs`, which no command of `fj` reached, and went with it;
+so did ME011 to ME013, which only the Polonius solver produced.
 
 ---
 
-*Error Codes Version: 4.0 | Total: 136 error codes across 13 categories
-(LE 8 + PE 11 + SE 23 + KE 6 + DE 3 + TE 10 + RE 10 + ME 13 + CE 12 + NS 1 + CT 13 + EE 8 + LN 8 forward-compat + GE 9 + extras).*
+*Error Codes Version: 4.1 | Total: 136 error codes in 14 groups
+(LE 8 + PE 12 + SE 27 + KE 6 + DE 3 + TE 11 + RE 12 + ME 10 + CE 12 + NS 1 + CT 13 + EE 8 + LN 8 + GE 5; LN is forward-compat).*
+*Updated: 2026-12-28 (v4.1: the GAT and Polonius codes went with their source files, V37 Phase 3.2; GE now names the GPU kernel errors that the source declares).*
 *Updated: 2026-05-03 (v4.0 — reconciled with src/ emission per HONEST_AUDIT_V32 followup; PE descriptions corrected to actual variants; LN annotated forward-compat).*

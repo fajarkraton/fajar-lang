@@ -50,10 +50,13 @@ Verification: stage1 output == stage2 output (fixed-point)
 | File | Lines | Purpose |
 |------|-------|---------|
 | `src/selfhost/bootstrap.rs` | 562 | Stage 0/1/2 compilation orchestration |
-| `src/selfhost/codegen_fj.rs` | 661 | Generate .fj compiler code |
-| `src/selfhost/analyzer_fj.rs` | 930 | Generate .fj analyzer code |
-| `src/selfhost/reproducible.rs` | 702 | Binary comparison + reproducibility |
-| **Total** | **2,855** | Bootstrap infrastructure |
+
+`fj bootstrap` says that it is not implemented: the Rust module `selfhost` is
+not the self-hosted compiler (HONEST_AUDIT_V37 `module-honesty-7`), and no
+command uses what is left of it. The files that this table also listed
+(`codegen_fj.rs`, `analyzer_fj.rs`, `reproducible.rs`) were used by nothing
+and were removed in V37 Phase 3.2. The self-hosted compiler is the `.fj`
+source in `stdlib/`, and the tests `tests/selfhost_*.rs` are what compile it.
 
 ---
 

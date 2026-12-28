@@ -6,4 +6,3 @@ pub mod crypto;
 pub mod database;
 pub mod formats;
 pub mod net;
-pub mod system;

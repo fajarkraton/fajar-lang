@@ -139,67 +139,6 @@ mod feature_cuda {
 // docs/decisions/2026-05-12-verify-path-c-deletion.md.
 
 // ═══════════════════════════════════════════════════════════
-// C++ FFI (feature = "cpp-ffi")
-// ═══════════════════════════════════════════════════════════
-
-#[cfg(feature = "cpp-ffi")]
-mod feature_cpp_ffi {
-    use fajar_lang::ffi_v2::cpp::*;
-
-    #[test]
-    fn cpp_type_to_fajar_mapping() {
-        assert_eq!(CppType::Void.to_fajar_type(), "void");
-        assert_eq!(CppType::Bool.to_fajar_type(), "bool");
-    }
-
-    #[test]
-    fn cpp_int_sizes() {
-        assert_eq!(CppType::Int(CppIntSize::I32).to_fajar_type(), "i32");
-        assert_eq!(CppType::Int(CppIntSize::I64).to_fajar_type(), "i64");
-        assert_eq!(CppType::Int(CppIntSize::U8).to_fajar_type(), "u8");
-    }
-}
-
-// ═══════════════════════════════════════════════════════════
-// Python FFI (feature = "python-ffi")
-// ═══════════════════════════════════════════════════════════
-
-#[cfg(feature = "python-ffi")]
-mod feature_python_ffi {
-    use fajar_lang::ffi_v2::python::*;
-
-    #[test]
-    fn python_version_supported() {
-        let v = PythonVersion {
-            major: 3,
-            minor: 11,
-            patch: 0,
-        };
-        assert!(v.is_supported());
-    }
-
-    #[test]
-    fn python_version_unsupported() {
-        let v = PythonVersion {
-            major: 2,
-            minor: 7,
-            patch: 18,
-        };
-        assert!(!v.is_supported());
-    }
-
-    #[test]
-    fn python_version_lib_name() {
-        let v = PythonVersion {
-            major: 3,
-            minor: 11,
-            patch: 0,
-        };
-        assert_eq!(v.lib_name(), "python3.11");
-    }
-}
-
-// ═══════════════════════════════════════════════════════════
 // GPU (feature = "gpu")
 // ═══════════════════════════════════════════════════════════
 
