@@ -1292,3 +1292,11 @@ fn coverage_se026_imported_file_error() {
         "{messages:#?}"
     );
 }
+
+#[test]
+fn coverage_se027_references_not_implemented() {
+    expect_semantic_error(
+        "fn main() {\n    let n = 5\n    let r = &n\n    println(*r)\n}",
+        "SE027",
+    );
+}

@@ -115,6 +115,7 @@ error[LE002]: unterminated string literal
 | SE024 | UseAfterMoveArray | Array `[T]` dipakai setelah dipindahkan (selalu aktif untuk `[T]`) |
 | SE025 | UndefinedMacro | Macro dipanggil tetapi tidak ada: bukan macro bawaan dan tidak didefinisikan dengan `macro_rules!` |
 | SE026 | ImportedFileError | Berkas yang dibawa masuk dengan `use <nama>` tidak bisa dibaca atau berisi error; pesan memuat nama berkas, baris:kolom, dan kode error aslinya |
+| SE027 | ReferencesNotImplemented | `&x`, `&mut x` atau `*r` dipakai pada sebuah nilai: referensi belum diimplementasikan di mesin mana pun |
 
 #### SE025 — UndefinedMacro
 
@@ -128,6 +129,29 @@ aturan konteks `@kernel`/`@device`).
 let p = totally_bogus_macro!(1, 2)   // ERROR SE025: undefined macro 'totally_bogus_macro!'
 assert!(undefined_thing > 0)          // ERROR SE001 (di dalam argumen macro)
 ```
+
+#### SE027 — ReferencesNotImplemented
+
+Referensi (`&x`, `&mut x`, `*r`) lolos pemeriksa-pinjaman tetapi tidak
+berjalan di mesin mana pun: interpreter berhenti dengan RE002, VM membuang
+referensinya (tulisan lewat `&mut` hilang), dan Cranelift serta LLVM
+memperlakukan `&x` sebagai nilainya dan `*r` sebagai pembacaan dari alamat
+itu, sehingga program yang sudah lolos `fj check` bisa crash. Sampai
+referensi diimplementasikan, analyzer menolaknya.
+
+```fajar
+let n = 5
+let r = &n          // ERROR SE027
+println(*r)
+
+// Yang berfungsi:
+fn bump(x: i64) -> i64 { x + 1 }      // kirim nilainya, kembalikan hasilnya
+let ys = xs.clone()                    // salin bila nilainya masih dipakai
+impl C { fn inc(&mut self) { self.n = self.n + 1 } }   // ubah lewat metode
+```
+
+`&self` dan `&mut self` pada deklarasi metode bukan ekspresi referensi dan
+tetap berlaku.
 
 #### SE026 — ImportedFileError
 

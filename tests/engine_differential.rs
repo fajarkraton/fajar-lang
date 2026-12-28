@@ -774,3 +774,49 @@ fn two_files_that_import_each_other_do_not_hang() {
         "{outcome:?}"
     );
 }
+
+// ══ References (HONEST_AUDIT_V37 Phase 0.7) ═══════════════════════════════
+//
+// `&x`, `&mut x` and `*r` passed the borrow checker and then ran in no
+// engine: the interpreter stopped with a type error, the VM dropped the
+// reference (a write through `&mut` was lost), and Cranelift and LLVM took
+// `&x` for the value and `*r` for a load from that address, so checked code
+// crashed (contexts-ownership-5, examples-docs-1). Until references exist,
+// the analyzer says so.
+
+/// The audit's example: this used to end in a segmentation fault under
+/// `--native` and `--llvm`.
+#[test]
+fn taking_a_reference_is_rejected_until_references_exist() {
+    assert_all_engines_reject(
+        "reference_local",
+        "fn main() {\n    let n = 5\n    let r = &n\n    println(*r)\n}\n",
+        "SE027",
+    );
+}
+
+#[test]
+fn passing_a_mutable_reference_is_rejected_until_references_exist() {
+    assert_all_engines_reject(
+        "reference_mut_argument",
+        "fn bump(x: &mut i64) {\n    *x = *x + 1\n}\nfn main() {\n    let mut n = 1\n    bump(&mut n)\n    println(n)\n}\n",
+        "SE027",
+    );
+}
+
+#[test]
+fn dereferencing_a_reference_parameter_is_rejected_until_references_exist() {
+    assert_all_engines_reject(
+        "reference_deref_parameter",
+        "fn first(xs: &[i64]) -> i64 {\n    let all = *xs\n    all[0]\n}\nfn main() {\n    println(1)\n}\n",
+        "SE027",
+    );
+}
+
+/// `&self` and `&mut self` are how methods are declared; they are not
+/// reference expressions and keep working.
+#[test]
+fn methods_declared_with_self_references_still_work() {
+    let source = "struct C { n: i64 }\nimpl C {\n    fn get(&self) -> i64 {\n        self.n\n    }\n    fn inc(&mut self) {\n        self.n = self.n + 1\n    }\n}\nfn main() {\n    let mut c = C { n: 1 }\n    c.inc()\n    println(c.get())\n    println(6 & 3)\n    println(6 * 3)\n}\n";
+    assert_engines_print("reference_self_methods", source, "2\n2\n18", REFERENCE);
+}

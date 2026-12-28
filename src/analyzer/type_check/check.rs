@@ -1589,10 +1589,21 @@ impl TypeChecker {
                     Type::Unknown
                 }
             }
-            UnaryOp::Ref => self.check_borrow_ref(operand, &ty, false),
-            UnaryOp::RefMut => self.check_borrow_ref(operand, &ty, true),
+            // The borrow rules are still applied, so that a program gets
+            // every diagnostic at once; but no engine can run a reference.
+            UnaryOp::Ref => {
+                self.reject_reference("&", operand.span());
+                self.check_borrow_ref(operand, &ty, false)
+            }
+            UnaryOp::RefMut => {
+                self.reject_reference("&mut", operand.span());
+                self.check_borrow_ref(operand, &ty, true)
+            }
             UnaryOp::Deref => match &ty {
-                Type::Ref(inner, _) | Type::RefMut(inner, _) => *inner.clone(),
+                Type::Ref(inner, _) | Type::RefMut(inner, _) => {
+                    self.reject_reference("*", operand.span());
+                    *inner.clone()
+                }
                 Type::Unknown => Type::Unknown,
                 _ => {
                     self.errors.push(SemanticError::TypeMismatch {
@@ -1605,6 +1616,12 @@ impl TypeChecker {
                 }
             },
         }
+    }
+
+    /// Reports that references are not implemented (SE027).
+    fn reject_reference(&mut self, construct: &'static str, span: Span) {
+        self.errors
+            .push(SemanticError::ReferencesNotImplemented { construct, span });
     }
 
     /// Checks a borrow expression (`&x` or `&mut x`).

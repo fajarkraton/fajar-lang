@@ -47,6 +47,28 @@ fn expect_strict_error(source: &str, error_code: &str) {
 }
 
 /// Helper: check that source passes strict-mode analysis without errors.
+/// Asserts that the borrow rules accept `source` in strict mode.
+///
+/// References are not implemented in any engine, so every `&x`, `&mut x`
+/// and `*r` is reported as SE027. The borrow rules are still applied: the
+/// program must have no error other than SE027.
+fn expect_strict_borrows_ok(source: &str) {
+    use fajar_lang::analyzer::type_check::SemanticError;
+    let tokens = fajar_lang::lexer::tokenize(source).expect("lex failed");
+    let program = fajar_lang::parser::parse(tokens).expect("parse failed");
+    let other: Vec<SemanticError> = fajar_lang::analyzer::analyze_strict(&program)
+        .err()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !e.is_warning())
+        .filter(|e| !matches!(e, SemanticError::ReferencesNotImplemented { .. }))
+        .collect();
+    assert!(
+        other.is_empty(),
+        "the borrow rules rejected the program: {other:?}"
+    );
+}
+
 fn expect_strict_ok(source: &str) {
     let tokens = fajar_lang::lexer::tokenize(source).expect("lex failed");
     let program = fajar_lang::parser::parse(tokens).expect("parse failed");
@@ -1056,7 +1078,7 @@ fn strict_copy_float_no_move() {
 #[test]
 fn strict_copy_ref_no_move() {
     // References themselves are Copy
-    expect_strict_ok(
+    expect_strict_borrows_ok(
         r#"
         let x: i64 = 42
         let r1 = &x
@@ -1069,7 +1091,7 @@ fn strict_copy_ref_no_move() {
 
 #[test]
 fn strict_multiple_imm_borrows_ok() {
-    expect_strict_ok(
+    expect_strict_borrows_ok(
         r#"
         let x: i64 = 42
         let r1 = &x
@@ -1084,7 +1106,7 @@ fn strict_multiple_imm_borrows_ok() {
 #[test]
 fn strict_nll_reborrow_after_release() {
     // After NLL releases immutable borrows, we can take new immutable borrows
-    expect_strict_ok(
+    expect_strict_borrows_ok(
         r#"
         let x: i64 = 42
         let r1 = &x

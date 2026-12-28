@@ -1116,6 +1116,23 @@ pub enum SemanticError {
         span: Span,
     },
 
+    /// SE027: A reference is taken or followed (`&x`, `&mut x`, `*r`).
+    ///
+    /// No engine implements references: the interpreter stops with a type
+    /// error, the VM drops them, and the code generators take `&x` for the
+    /// value itself and `*r` for a load from that address. They are rejected
+    /// here until they exist.
+    #[error(
+        "SE027: references are not implemented: `{construct}` cannot be used yet \
+         — pass the value itself, `.clone()` it, or change it through a `&mut self` method"
+    )]
+    ReferencesNotImplemented {
+        /// The construct that was written: `&`, `&mut` or `*`.
+        construct: &'static str,
+        /// Where it was written.
+        span: Span,
+    },
+
     /// SE026: A file brought in with `use` cannot be read or holds an error.
     #[error("SE026: in imported file '{file}' at {line}:{col}: {message}")]
     ImportedFileError {
@@ -1283,7 +1300,8 @@ impl SemanticError {
             | SemanticError::QuantizedNotDequantized { span, .. }
             | SemanticError::UseAfterMoveArray { span, .. }
             | SemanticError::UndefinedMacro { span, .. }
-            | SemanticError::ImportedFileError { span, .. } => *span,
+            | SemanticError::ImportedFileError { span, .. }
+            | SemanticError::ReferencesNotImplemented { span, .. } => *span,
         }
     }
 

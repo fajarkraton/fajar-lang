@@ -26,7 +26,7 @@ context-isolated kernel module.
 | 1 | [Hello, Fajar Lang](#chapter-1--hello-fajar-lang) | "Hello, world" + a calculator | `let`, `fn`, `if`, REPL workflow |
 | 2 | [Types and patterns](#chapter-2--types-and-patterns) | Shape area calculator | Structs, enums, `match`, exhaustiveness |
 | 3 | [Errors as values](#chapter-3--errors-as-values) | Safe number parser | `Option`, `Result`, `?` operator |
-| 4 | [Ownership and borrowing](#chapter-4--ownership-and-borrowing) | Linked list | Move semantics, `&T` / `&mut T`, polonius |
+| 4 | [Ownership and borrowing](#chapter-4--ownership-and-borrowing) | Counter and array helpers | Move semantics, `.clone()`, `&mut self` methods |
 | 5 | [Generics and traits](#chapter-5--generics-and-traits) | Generic stack | `<T>`, trait bounds, monomorphization |
 | 6 | [Iterators and pipelines](#chapter-6--iterators-and-pipelines) | CSV→JSON pipeline | `map`, `filter`, `fold`, `\|>` operator |
 | 7 | [Async and effects](#chapter-7--async-and-effects) | TCP echo server | `async`, `.await`, effect rows |
@@ -155,36 +155,51 @@ fn connect(host: str, port_str: str) -> Result<Conn, str> {
 
 ## Chapter 4 — Ownership and borrowing
 
-Fajar Lang has **ownership lite** — Rust-style move semantics without
-explicit lifetime annotations. The polonius borrow checker enforces:
+Fajar Lang has **ownership lite**: move semantics without lifetime
+annotations.
 
-- Moving a value invalidates the source binding.
-- You can have many `&T` shared borrows OR one `&mut T` exclusive
-  borrow at a time.
-- A reference cannot outlive the value it borrows.
+- Numbers, booleans and characters are copied.
+- Strings, arrays and structs are **moved**: after `let b = a`, or after
+  `a` is passed to a function, `a` can no longer be used (ME001; SE024 for
+  an array).
+- `.clone()` makes an independent copy when both are needed.
+- A function that changes a value takes it and returns the result. A
+  method declared with `&mut self` changes the value it is called on.
 
 ```fajar
+struct Counter { n: i64 }
+impl Counter {
+    fn inc(&mut self) {
+        self.n = self.n + 1
+    }
+}
+fn with_one(xs: [i64]) -> [i64] {
+    xs.push(1)
+}
 fn main() {
-    let s1 = String::from("hello")
-    let s2 = s1                    // move
-    // println(s1)                 // ME001 use-after-move
-    println(s2)                    // OK
+    let a = [1, 2, 3]
+    let b = a                      // move: `a` is gone
+    // println(a)                  // SE024 use of moved array
+    println(b)
+
+    let c = b.clone()              // an independent copy
+    println(len(b) + len(c))
+
+    let d = with_one(c)            // give the value, take the result
+    println(d)
+
+    let mut counter = Counter { n: 0 }
+    counter.inc()                  // a `&mut self` method changes `counter`
+    println(counter.n)
 }
 ```
 
-Borrow:
-
-```fajar
-fn main() {
-    let mut v = [1, 2, 3]
-    let r = &v[0]                  // shared borrow
-    // v[0] = 99                   // ME004 cannot mutate while borrowed
-    println(*r)
-}
-```
-
-The error catalog in `docs/ERROR_CODES.md` §8 lists every borrow-rule
-diagnostic (`ME001`–`ME013`).
+> **References are not implemented yet.** `&x`, `&mut x` and `*r` are
+> rejected with SE027, because no engine can run them. `&self` and
+> `&mut self` in a method declaration are the exception. The borrow rules
+> (many `&T` or one `&mut T` at a time, `ME003`–`ME005` in
+> `docs/ERROR_CODES.md` §8) are already checked, for when references
+> arrive.
 
 ---
 

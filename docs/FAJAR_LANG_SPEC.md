@@ -1083,6 +1083,8 @@ Fajar Lang menggunakan "ownership lite" — terinspirasi dari Rust tetapi tanpa 
 
 Fajar Lang memiliki dua jenis borrow: immutable (&) dan mutable (&mut). Tidak boleh ada mutable borrow dan immutable borrow secara bersamaan.
 
+> **Status (2026-12-28): referensi belum diimplementasikan.** Ekspresi `&x`, `&mut x` dan `*r` ditolak dengan SE027, karena belum ada mesin (interpreter, VM, Cranelift, LLVM) yang dapat menjalankannya. Aturan borrow di bawah ini sudah diperiksa oleh analyzer dan berlaku saat referensi tersedia. Yang berfungsi sekarang: kirim nilainya dan kembalikan hasilnya, `.clone()`, dan metode `&mut self`. Lihat `docs/TUTORIAL.md` Chapter 4.
+
 > fn process(data: &\[i32\]) -\> i32 { // immutable borrow
 >
 > data.iter().sum()

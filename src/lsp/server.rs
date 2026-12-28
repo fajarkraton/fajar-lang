@@ -2710,6 +2710,7 @@ fn semantic_error_to_diagnostic(e: &SemanticError, doc: &DocumentState) -> Diagn
         SemanticError::UseAfterMoveArray { .. } => "SE024",
         SemanticError::UndefinedMacro { .. } => "SE025",
         SemanticError::ImportedFileError { .. } => "SE026",
+        SemanticError::ReferencesNotImplemented { .. } => "SE027",
     };
     Diagnostic {
         range,

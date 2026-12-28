@@ -364,6 +364,7 @@ impl FjDiagnostic {
             SemanticError::UseAfterMoveArray { .. } => "SE024",
             SemanticError::UndefinedMacro { .. } => "SE025",
             SemanticError::ImportedFileError { .. } => "SE026",
+            SemanticError::ReferencesNotImplemented { .. } => "SE027",
         };
         let severity = if e.is_warning() {
             miette::Severity::Warning

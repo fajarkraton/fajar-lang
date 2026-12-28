@@ -90,6 +90,14 @@ Several of them change what existing programs mean; those are listed under
   before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
 - **0.3** The operand of `return` and `break` must start on the line of the
   keyword.
+- **0.7** `&x`, `&mut x` and `*r` are rejected with SE027 ("references are
+  not implemented"). They passed the borrow checker and then ran in no
+  engine: the interpreter stopped with RE002, the VM dropped the reference
+  (a write through `&mut` was lost), and Cranelift and LLVM took `&x` for
+  the value and `*r` for a load from that address, so checked code ended in
+  a segmentation fault. `&self` and `&mut self` in method declarations are
+  not affected. The borrow rules are still applied. The tutorial's ownership
+  chapter, which taught `&v[0]` and `String::from`, shows what works.
 - **0.6** An annotation or modifier in front of an item that cannot carry it
   is an error (PE010) instead of being ignored: `@kernel type X = i64`,
   `@kernel use m`, `@test struct S {}`, `@repr_c impl S {}`.
