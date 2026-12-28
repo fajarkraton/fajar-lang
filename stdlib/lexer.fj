@@ -22,7 +22,7 @@
 // 133    = Ident
 
 // v35.4.0 (2026-05-09): char-typed helpers replacing prior is_*_str
-// variants. Per docs/V35_4_0_LEXER_PERF_B0_FINDINGS.md Sub-A1.
+// variants. Per docs/archive/V35_4_0_LEXER_PERF_B0_FINDINGS.md Sub-A1.
 fn is_digit_char(c: char) -> bool {
     c == '0' || c == '1' || c == '2' || c == '3' || c == '4' ||
     c == '5' || c == '6' || c == '7' || c == '8' || c == '9'

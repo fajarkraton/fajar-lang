@@ -3997,7 +3997,7 @@ impl Interpreter {
             return self.builtin_db_rollback(args);
         }
         // CQ1.4 (2026-05-09): Crypto signing builtins.
-        // Per docs/CQ1_4_RSA_B0_FINDINGS.md §3 Option B.
+        // Per docs/archive/CQ1_4_RSA_B0_FINDINGS.md §3 Option B.
         if name == "rsa_generate_2048" {
             return self.builtin_rsa_generate_2048(args);
         }
@@ -4803,7 +4803,7 @@ impl Interpreter {
 
     // ════════════════════════════════════════════════════════════════════
     // CQ1.4 (2026-05-09): Crypto signing builtins (RSA + ed25519 + sha256)
-    // Per docs/CQ1_4_RSA_B0_FINDINGS.md §3 Option B. All byte-array I/O
+    // Per docs/archive/CQ1_4_RSA_B0_FINDINGS.md §3 Option B. All byte-array I/O
     // is hex-encoded as `str` for .fj-source ergonomics.
     // ════════════════════════════════════════════════════════════════════
 

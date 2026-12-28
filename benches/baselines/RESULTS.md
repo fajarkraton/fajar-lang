@@ -94,7 +94,7 @@ python3 benches/baselines/fibonacci.py
 
 ## P7.F4 expansion: 5 standard benchmarks (2026-05-03)
 
-Per `docs/FAJAR_LANG_PERFECTION_PLAN.md` §4 P7 F4 PASS criterion ("real
+Per `docs/archive/FAJAR_LANG_PERFECTION_PLAN.md` §4 P7 F4 PASS criterion ("real
 benchmarks vs Rust/Go/C across 5+ standard benchmarks"), the baseline
 suite is now:
 
@@ -131,7 +131,7 @@ even on minimal CI runners.
   (Fajar Lang v9.0.1 era) and intentionally NOT regenerated for v32.1
   in this commit. Regenerating requires a tuned thermal-stable
   benchmark host; that work is documented as future-action in
-  `docs/FAJAR_LANG_PERFECTION_PHASE_7_FINDINGS.md`.
+  `docs/archive/FAJAR_LANG_PERFECTION_PHASE_7_FINDINGS.md`.
 - The new `matrix_multiply` and `mandelbrot` source files match
   algorithmically across all 4 languages but have NOT been run
   end-to-end as a head-to-head measurement yet — same reason. They

@@ -2760,9 +2760,9 @@ fn dt1_10_kind_system() {
 // arrays), DT3 (tensor_shapes), and DT4 (dependent patterns) tests
 // removed alongside deletion of dependent::arrays + dependent::patterns +
 // dependent::tensor_shapes per Compass §5.1 dependent-types freeze.
-// See docs/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md +
+// See docs/archive/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md +
 // docs/decisions/2026-05-12-arrays-patterns-deletion.md +
-// docs/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md.
+// docs/archive/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md.
 // dt4_9 (const generic E2E) coverage retained via tests/v20_builtin_tests.rs
 // and src/const_generics.rs unit tests.
 
@@ -4045,7 +4045,7 @@ fn pr4_10_audit_report_count() {
 //
 // 2026-05-12 Path C SMT-freeze (Compass §5.1): n1_1..n1_6 + n1_9 + n1_10
 // removed alongside deletion of verify::{smt,certification,pipeline}.
-// See docs/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md +
+// See docs/archive/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md +
 // docs/decisions/2026-05-12-verify-path-c-deletion.md.
 // n1_7 + n1_8 retained — they exercise verify::symbolic (production-live).
 

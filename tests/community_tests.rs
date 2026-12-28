@@ -77,8 +77,8 @@ fn community_doc_exists() {
 
 #[test]
 fn certification_roadmap_exists() {
-    assert!(Path::new("docs/CERTIFICATION_ROADMAP.md").exists());
-    let content = std::fs::read_to_string("docs/CERTIFICATION_ROADMAP.md").unwrap();
+    assert!(Path::new("docs/archive/CERTIFICATION_ROADMAP.md").exists());
+    let content = std::fs::read_to_string("docs/archive/CERTIFICATION_ROADMAP.md").unwrap();
     assert!(content.contains("ISO 26262"));
     assert!(content.contains("DO-178C"));
     assert!(content.contains("context isolation"));
@@ -90,12 +90,12 @@ fn certification_roadmap_exists() {
 
 #[test]
 fn world_class_plan_exists() {
-    assert!(Path::new("docs/WORLD_CLASS_PLAN.md").exists());
+    assert!(Path::new("docs/archive/WORLD_CLASS_PLAN.md").exists());
 }
 
 #[test]
 fn all_phases_documented() {
-    let plan = std::fs::read_to_string("docs/WORLD_CLASS_PLAN.md").unwrap();
+    let plan = std::fs::read_to_string("docs/archive/WORLD_CLASS_PLAN.md").unwrap();
     assert!(plan.contains("Phase 1"));
     assert!(plan.contains("Phase 2"));
     assert!(plan.contains("Phase 3"));

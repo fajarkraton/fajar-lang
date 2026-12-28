@@ -3,7 +3,7 @@
 > **Date:** 2026-05-12
 > **Owner:** Fajar (user delegation via "lanjutkan sesuai dengan rekomendasi")
 > **Status:** ✅ Decided — D1.A skip-only this session, D1.B/D1.C deferred
-> **B0 source:** `docs/V35_7_PARSER_ANNOTATION_GRAMMAR_B0_FINDINGS.md`
+> **B0 source:** `docs/archive/V35_7_PARSER_ANNOTATION_GRAMMAR_B0_FINDINGS.md`
 > **Plan Hygiene §6.8 R6:** This file is the committed decision; downstream
 > work is gated on this shape.
 
@@ -118,7 +118,7 @@ to:
 
 ## References
 
-- B0 findings: `docs/V35_7_PARSER_ANNOTATION_GRAMMAR_B0_FINDINGS.md` (commit `3fdee876`)
+- B0 findings: `docs/archive/V35_7_PARSER_ANNOTATION_GRAMMAR_B0_FINDINGS.md` (commit `3fdee876`)
 - Resume protocol: `memory/project_resume_lanjut_protocol.md` §2.B
-- Predecessor §4.4 closure: `docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §A.4 (the detour that surfaced this blocker)
+- Predecessor §4.4 closure: `docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` §A.4 (the detour that surfaced this blocker)
 - Companion B-δ decision (closed Option A): `docs/decisions/2026-05-12-cranelift-builtin-list-shape.md`

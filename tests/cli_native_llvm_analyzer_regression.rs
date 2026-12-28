@@ -1,7 +1,7 @@
 //! v35.6.x B-δ regression: lock in that every code-executing or code-emitting
 //! CLI path runs the analyzer pre-pass before dispatching to a backend.
 //!
-//! Background — see `docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md` and
+//! Background — see `docs/archive/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md` and
 //! `docs/HONEST_AUDIT_V37.md` (Phase 0.1).
 //!
 //! Before B-δ, `cmd_run_native` and `cmd_run_llvm` did

@@ -26,8 +26,8 @@
 //!
 //! **Cumulative SMT-freeze reclaim: ~12,003 LOC across 10 modules + ~280 tests.**
 //!
-//! See B0 audits: `docs/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` (systemic),
-//! `docs/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md` (Path C).
+//! See B0 audits: `docs/archive/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` (systemic),
+//! `docs/archive/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md` (Path C).
 //! Decisions: `docs/decisions/2026-05-12-{device-proofs,verify-path-b,verify-path-c}-deletion.md`.
 //!
 //! Re-entry condition: Compass §5.1 SMT-verification verdict overturned by

@@ -2,7 +2,7 @@
 
 > **Date:** 2026-05-03
 > **Scope:** scorecard for all 25 work-items in
-> `docs/FAJAR_LANG_PERFECTION_PLAN.md` §2; closes P9 closeout.
+> `docs/archive/FAJAR_LANG_PERFECTION_PLAN.md` §2; closes P9 closeout.
 > **Predecessor:** `docs/HONEST_AUDIT_V32.md` (V32 deep re-audit + 4-fix
 > follow-up, 2026-05-02).
 

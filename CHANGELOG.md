@@ -305,7 +305,7 @@ or removed.
   versions, flags and counts.
 
 Not changed: the editor extensions under `editors/` carry their own MIT
-`LICENSE`; `docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md:91` ("`--vm`
+`LICENSE`; `docs/archive/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md:91` ("`--vm`
 runs the analyzer") has been true since 0.1.
 
 ### After Phase 0: what the audit left open
@@ -647,6 +647,28 @@ runs the analyzer") has been true since 0.1.
   statements about the language were each reproduced with a small
   program on the day the page was written.
 
+- **3.3 Archive.** 191 dated plan, findings, task and status documents
+  moved from `docs/` to `docs/archive/`, which has a README that says
+  what they are: the state as it was believed at their date. `docs/` now
+  has 99 documents at its top (290 before): the specification, the
+  reference documents, the guides, the audits, the support matrix and the
+  known limitations. Every mention of a moved document was rewritten to
+  its new path (in 150 files: documents, the comments of 19 Rust files
+  and 6 `.fj` files, one script), so the pointers of the audit, of
+  `CLAUDE.md` and of the changelog still lead somewhere. Two documents
+  were renamed on the way, because the archive already held another
+  document under their name (`V20_PLAN.md`, `V30_PLAN.md`).
+  - Fixed on the way: `CLAUDE.md`, the README and the contributing
+    guides pointed to seven documents that had been in the archive for
+    a long time (`docs/V1_RULES.md`, `docs/ROADMAP_V1.1.md` and others);
+    the README's "Roadmap" row, a dead link, now names the support
+    matrix, the known limitations, the audit and the archive.
+    `CLAUDE.md` called the module status of V26 "still authoritative";
+    it now names the V37 finding that replaced it.
+  - The relative links of all 519 documents were checked before and
+    after: the same seven lead nowhere (eight before; the roadmap row
+    was the eighth).
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias
@@ -745,10 +767,10 @@ are gone.
 - `tests/distributed_integration.rs` (Phase F.6, commit `5e871965`) —
   6 smoke tests for the Raft/cluster/discovery surface that the
   deleted N3 sprint tests historically exercised.
-- `docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` — closure findings
+- `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` — closure findings
   doc with per-phase log, LOC reclaim breakdown, surprises, and
   Phase G prerequisites.
-- `docs/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md` (commit `8cdbad97`).
+- `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md` (commit `8cdbad97`).
 - `docs/decisions/2026-05-12-path-e-f-prep.md` (commit `b5b6a67b`).
 - `docs/PATH_{E,F}_*_B0_FINDINGS.md` pre-flight audits (commit
   `5caed58d`).
@@ -863,10 +885,10 @@ Tags:      v32.1.0 → v33.{0..2}.0 → v34.{0..5.13} → v35.0.0 → v35.1.0
 
 ### Source of truth
 
-- `docs/KERNEL_MODE_B0_FINDINGS.md` — initial scope audit
-- `docs/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` — sub-B0 with full failure-bucket cascade analysis
+- `docs/archive/KERNEL_MODE_B0_FINDINGS.md` — initial scope audit
+- `docs/archive/KERNEL_MODE_PHASE_A_B0_FINDINGS.md` — sub-B0 with full failure-bucket cascade analysis
 - `docs/decisions/2026-05-10-default-safe-bridge.md` — D-α decision proof
-- `docs/PHASE17_PERF_B0_FINDINGS.md` — companion v35.5.0 perf B0 (no-regression closure)
+- `docs/archive/PHASE17_PERF_B0_FINDINGS.md` — companion v35.5.0 perf B0 (no-regression closure)
 
 ### Effort variance
 
@@ -913,7 +935,7 @@ phase17 self-compile is **unchanged from v35.4.1 within noise**: ~50s parallel
 (default `cargo test`) / ~101–103s serial (`--test-threads=1`). D-FULL
 ownership semantics add ~0s overhead. *(Corrected 2026-05-10 EOS-27 — initial
 ship-note compared parallel-baseline against serial-post-ship and erroneously
-reported a 2× slowdown. See `docs/PHASE17_PERF_B0_FINDINGS.md` for the apples-
+reported a 2× slowdown. See `docs/archive/PHASE17_PERF_B0_FINDINGS.md` for the apples-
 to-apples reproduction at v35.4.1 vs v35.5.0.)*
 
 ### Interpreter `.clone()` recognition
@@ -942,7 +964,7 @@ Quantized` via Rc/Arc-share. Mutating ops (Array `push`/etc.) already use
 Methods do not consume receivers. `arr.method(x)` continues to read `arr`
 without marking it moved. Combined with COW, this is internally consistent
 with the existing functional-style C runtime where `push`/`pop`/etc. always
-return fresh arrays. Documented in `docs/D_FULL_OPTION_B_PHASE_PLAN.md` §3.
+return fresh arrays. Documented in `docs/archive/D_FULL_OPTION_B_PHASE_PLAN.md` §3.
 
 ### Stats
 
@@ -960,9 +982,9 @@ Tags:      v32.1.0 → v33.{0..2}.0 → v34.{0..5.13} → v35.0.0 → v35.1.0
 
 ### Source of truth
 
-`docs/FJARR_LEAK_PHASE_2_D_FULL_FINDINGS.md` (closure proof) +
-`docs/D_FULL_OPTION_B_PHASE_PLAN.md` (Phase 1 B0 audit + 5-phase plan) +
-`docs/D_FULL_CASCADE_B0_FINDINGS.md` (initial scope-doc).
+`docs/archive/FJARR_LEAK_PHASE_2_D_FULL_FINDINGS.md` (closure proof) +
+`docs/archive/D_FULL_OPTION_B_PHASE_PLAN.md` (Phase 1 B0 audit + 5-phase plan) +
+`docs/archive/D_FULL_CASCADE_B0_FINDINGS.md` (initial scope-doc).
 
 ## [v35.4.1] — 2026-05-09 ⚡ stdlib/parser_ast.fj cascade — closes v35.4.0 Phase 2 deferral — minor
 
@@ -973,7 +995,7 @@ numeric compares (Phase B). Closes `pending_language_fixes.md §4` fully.
 ### B0 surface-finding #9: byte_at builtin already existed
 
 The v35.4.0 deferral memo claimed a NEW `byte_at` builtin was needed.
-B0 audit (`docs/V35_4_1_BYTE_AT_B0_FINDINGS.md`) revealed:
+B0 audit (`docs/archive/V35_4_1_BYTE_AT_B0_FINDINGS.md`) revealed:
 
 - `str_byte_at(s, i: i64) -> i64` already implemented in interpreter
   (`src/interpreter/eval/builtins.rs:2869`), analyzer
@@ -1041,7 +1063,7 @@ builtin part (it existed) but right on the spirit (chain wiring missing).
 
 `stdlib/lexer.fj` migrated to use `char_at` + char literals instead
 of `substring(p, p+1)` + 1-char string compares. Per
-`docs/V35_4_0_LEXER_PERF_B0_FINDINGS.md` Sub-A1 Phase 1.
+`docs/archive/V35_4_0_LEXER_PERF_B0_FINDINGS.md` Sub-A1 Phase 1.
 
 ### What's fixed
 
@@ -1083,7 +1105,7 @@ To safely migrate parser_ast.fj + any byte-indexed parsing code,
 need a NEW `byte_at(s: str, i: i64) -> i64` builtin (returns byte
 0-255 at byte-index i). char_at is NOT a drop-in for byte-indexed
 parsers. Documented as future v35.4.1 / v35.5.0 work in
-`docs/V35_4_0_LEXER_PERF_B0_FINDINGS.md` §7.
+`docs/archive/V35_4_0_LEXER_PERF_B0_FINDINGS.md` §7.
 
 ### Risks (per CLAUDE.md §6.8) — all NONE realized for shipped scope
 
@@ -1105,7 +1127,7 @@ parsers. Documented as future v35.4.1 / v35.5.0 work in
 
 ### Source of truth
 
-- `docs/V35_4_0_LEXER_PERF_B0_FINDINGS.md` — B0 audit + 4 scope options + §7 Phase 2 rollback rationale + future byte_at recommendation
+- `docs/archive/V35_4_0_LEXER_PERF_B0_FINDINGS.md` — B0 audit + 4 scope options + §7 Phase 2 rollback rationale + future byte_at recommendation
 - Phase 1 commit: `8a02bba6` (lexer.fj migration)
 
 ## [v35.3.2] — 2026-05-09 🐛 Analyzer fix: `String::char_at` returns `Type::Char` (was incorrectly grouped as `Type::Str`) — patch
@@ -1133,7 +1155,7 @@ fn main() {
 
 The original "language fix #4 lexer perf" pending item assumed a
 deeper migration (~2-4h, daily-impact 24× speedup for self-host
-lexer). The B0 audit (`docs/V35_3_2_LEXER_PERF_B0_FINDINGS.md`)
+lexer). The B0 audit (`docs/archive/V35_3_2_LEXER_PERF_B0_FINDINGS.md`)
 revealed:
 - char_at IS implemented; the analyzer mistype was the only blocker
 - Stdlib cascade migration would touch **119 sites** (43 lexer.fj
@@ -1159,7 +1181,7 @@ their own design pass.
 
 ### Source of truth
 
-- `docs/V35_3_2_LEXER_PERF_B0_FINDINGS.md` — B0 audit + 4 scope options + Option C rationale + 119-site cascade scope for future Options A/B
+- `docs/archive/V35_3_2_LEXER_PERF_B0_FINDINGS.md` — B0 audit + 4 scope options + Option C rationale + 119-site cascade scope for future Options A/B
 
 ## [v35.3.1] — 2026-05-09 🚨 X25519 correctness fix + `x25519_dh` shared-secret — patch (BREAKING for v35.3.0 keys)
 
@@ -1248,7 +1270,7 @@ algorithm's correct math.
 
 ### Source of truth
 
-- `docs/V35_3_1_X25519_DH_B0_FINDINGS.md` — B0 audit + bug surface + 3 scope options + Option A rationale
+- `docs/archive/V35_3_1_X25519_DH_B0_FINDINGS.md` — B0 audit + bug surface + 3 scope options + Option A rationale
 
 ## [v35.3.0] — 2026-05-09 🎯 FULL CRYPTO EXPOSURE — all 31 meaningful crypto.rs fns reachable from `.fj` source — minor bump
 
@@ -1258,10 +1280,10 @@ Closes the systemic gap surfaced by CQ1.4 B0: crypto.rs had 33 pub
 fns but only signing primitives were exposed. v35.3.0 lands the
 remaining 24 across 4 phased batches (B1+B2+B3+B4 + closure ship).
 
-Per Option C of `docs/CQ1_4_RSA_B0_FINDINGS.md` §3 (deferred from
-v35.2.3); execution per `docs/V35_3_0_FULL_CRYPTO_B0_FINDINGS.md`
+Per Option C of `docs/archive/CQ1_4_RSA_B0_FINDINGS.md` §3 (deferred from
+v35.2.3); execution per `docs/archive/V35_3_0_FULL_CRYPTO_B0_FINDINGS.md`
 4-batch plan; closure rationale in
-`docs/V35_3_0_FULL_CRYPTO_FINDINGS.md`.
+`docs/archive/V35_3_0_FULL_CRYPTO_FINDINGS.md`.
 
 ### What `.fj` source can now do
 
@@ -1384,9 +1406,9 @@ fn main() {
 
 ### Source of truth
 
-- `docs/V35_3_0_FULL_CRYPTO_FINDINGS.md` — Phase closure (this release)
-- `docs/V35_3_0_FULL_CRYPTO_B0_FINDINGS.md` — B0 audit + 4-batch plan
-- `docs/CQ1_4_RSA_B0_FINDINGS.md` — original B0 surfacing the systemic gap (v35.2.3 baseline)
+- `docs/archive/V35_3_0_FULL_CRYPTO_FINDINGS.md` — Phase closure (this release)
+- `docs/archive/V35_3_0_FULL_CRYPTO_B0_FINDINGS.md` — B0 audit + 4-batch plan
+- `docs/archive/CQ1_4_RSA_B0_FINDINGS.md` — original B0 surfacing the systemic gap (v35.2.3 baseline)
 - `tests/stdlib_v3_crypto_signing_integration.rs` — 19 full-pipeline tests
 - `src/stdlib_v3/crypto.rs` — 31 implementing fns + 19 lib unit tests
 
@@ -1394,7 +1416,7 @@ fn main() {
 
 `.fj` source can now call SHA-256 hashing, Ed25519 digital signing, and
 RSA-2048 PKCS#1v1.5 signing directly. Closes the systemic gap surfaced
-by `docs/CQ1_4_RSA_B0_FINDINGS.md`: `src/stdlib_v3/crypto.rs` had 30
+by `docs/archive/CQ1_4_RSA_B0_FINDINGS.md`: `src/stdlib_v3/crypto.rs` had 30
 pub fns but **all** were unreachable from `.fj` source — analyzer name
 table had zero crypto entries; interpreter dispatch had zero matches.
 
@@ -1474,7 +1496,7 @@ unpackable via `.0` / `.1` field access.
 
 ### Source of truth
 
-- `docs/CQ1_4_RSA_B0_FINDINGS.md` — B0 audit + 3 scope options (A/B/C)
+- `docs/archive/CQ1_4_RSA_B0_FINDINGS.md` — B0 audit + 3 scope options (A/B/C)
 - `tests/stdlib_v3_crypto_signing_integration.rs` — 3 full-pipeline tests
 - `src/stdlib_v3/crypto.rs` (L730-870 area) — RSA implementation
 
@@ -1484,7 +1506,7 @@ Internal cleanup. `len()` already returned `i64` at all 9 interpreter
 sites (`src/interpreter/eval/builtins.rs:62-65` + `methods.rs`
 L209/465/469/779/904/1879); the `to_int(len(...))` wrappers in stdlib
 were no-ops left over from an older era when `len()` returned `usize`.
-Discovery via B0 audit: `docs/LEN_RETURNS_I64_B0_FINDINGS.md`.
+Discovery via B0 audit: `docs/archive/LEN_RETURNS_I64_B0_FINDINGS.md`.
 
 ### What changed
 
@@ -1535,7 +1557,7 @@ evidence + source-of-truth pointer.
 
 ### Source of truth
 
-- `docs/LEN_RETURNS_I64_B0_FINDINGS.md` — B0 audit + cleanup plan + risk register
+- `docs/archive/LEN_RETURNS_I64_B0_FINDINGS.md` — B0 audit + cleanup plan + risk register
 
 ## [v35.2.1] — 2026-05-08 🐛 TQ12.2 SQLite — analyzer name-table fix for `db_close` / `db_begin` / `db_commit` / `db_rollback` — patch
 
@@ -1565,7 +1587,7 @@ internals (`Value::BuiltinFn`) without going through `analyzer::analyze`.
 No `.fj` example or integration test exercised the full
 `parse → analyze → eval` path for the missing 4 builtins. Discovery
 came from a B0 audit during a planned TQ12.2 closure session
-(`docs/TQ12_2_SQLITE_B0_FINDINGS.md`, 2026-05-08).
+(`docs/archive/TQ12_2_SQLITE_B0_FINDINGS.md`, 2026-05-08).
 
 ### Fix
 
@@ -1609,7 +1631,7 @@ final-state inventory + smoke evidence + source-of-truth pointer.
 
 ### Source of truth
 
-- `docs/TQ12_2_SQLITE_B0_FINDINGS.md` — B0 audit + closure rationale
+- `docs/archive/TQ12_2_SQLITE_B0_FINDINGS.md` — B0 audit + closure rationale
 - `src/stdlib_v3/database.rs` — DbManager + 7 fns + 19 lib tests
 - `tests/stdlib_v3_database_integration.rs` — 3 full-pipeline tests
 - `src/analyzer/type_check/register.rs` L275-285 — all 7 builtins now registered
@@ -1623,7 +1645,7 @@ cover String/Struct/other non-Copy types in strict mode. Default mode
 preserves the pre-Phase-2 contract (arrays are Copy).
 
 **This is the D-LITE pivot from the original Strategy D cascade plan.**
-Empirical evidence (`docs/FJARR_LEAK_PHASE_2_18D1_2_OVERFIRE_FINDINGS.md`
+Empirical evidence (`docs/archive/FJARR_LEAK_PHASE_2_18D1_2_OVERFIRE_FINDINGS.md`
 §5) showed the original always-on cascade would require ~30-60
 `.clone()` insertions in stdlib (~4-8h focused work). D-LITE achieves
 the SE024 diagnostic via a small dispatch shim, leveraging existing
@@ -1697,14 +1719,14 @@ SE024: use of moved `[T]` array 'v' (moved at byte 42)
 
 ### Added
 
-- **`docs/FJARR_LEAK_PHASE_2_FINDINGS.md`** (NEW) — Phase 2 closure
+- **`docs/archive/FJARR_LEAK_PHASE_2_FINDINGS.md`** (NEW) — Phase 2 closure
   findings doc. §0 B0 recap, §1 Decision F/D-LITE, §2 sub-tasks closed
   (10 commits), §3 test additions (18 new), §4 effort recap (~7h
   actual vs 18h ceiling, **-61%**), §5 prevention layer, §6 honest scope,
   §7 cumulative state, §8 decision gate.
-- **`docs/FJARR_LEAK_PHASE_2_B0_FINDINGS.md`** (committed `dd0d3fa5`) — B0 audit (16 probes)
-- **`docs/FJARR_LEAK_PHASE_2_18D1_DISCOVERY.md`** (committed `2769d726`) — analyzer-infra-already-built discovery
-- **`docs/FJARR_LEAK_PHASE_2_18D1_2_OVERFIRE_FINDINGS.md`** (committed `72863183` + amended in `47bbda9e`) — over-fire diagnostic + cascade-scope discovery
+- **`docs/archive/FJARR_LEAK_PHASE_2_B0_FINDINGS.md`** (committed `dd0d3fa5`) — B0 audit (16 probes)
+- **`docs/archive/FJARR_LEAK_PHASE_2_18D1_DISCOVERY.md`** (committed `2769d726`) — analyzer-infra-already-built discovery
+- **`docs/archive/FJARR_LEAK_PHASE_2_18D1_2_OVERFIRE_FINDINGS.md`** (committed `72863183` + amended in `47bbda9e`) — over-fire diagnostic + cascade-scope discovery
 - **`tests/analyzer_se024_use_after_move_array.rs`** (NEW, 11 tests) — SE024 dispatch shim regression suite
 - **`tests/analyzer_branch_merge_terminator.rs`** (NEW, 7 tests) — E3 + E4 unit tests
 - **`SemanticError::UseAfterMoveArray { name, span, move_span }`** variant in `src/analyzer/type_check/mod.rs` with SE024 catalog code, `secondary_span()` "array moved here" label, and `hint()` suggesting `.clone()` per FJARR_LEAK Phase 2 origin
@@ -1734,7 +1756,7 @@ SE024: use of moved `[T]` array 'v' (moved at byte 42)
 - **`stdlib/codegen_driver.fj`** `map_method` adds `clone` mapping
   (3 lines). Stage 2 byte-equality preserved.
 - **`CLAUDE.md` §7**: stale catalog claim fixed (was `SE001-SE016 + ME001-ME010`; now `SE001-SE024 + ME001-ME013` + adds NE/IPC/EE categories that existed but weren't listed; added `SE024 UseAfterMoveArray (always-on for [T])` to key errors)
-- **`docs/FJARR_LEAK_PLAN.md`** + decision file + Phase 1 findings + Phase 2 B0 findings: SE017 → SE024 mechanical replace (sed across 4 docs in commit `c9830168`)
+- **`docs/archive/FJARR_LEAK_PLAN.md`** + decision file + Phase 1 findings + Phase 2 B0 findings: SE017 → SE024 mechanical replace (sed across 4 docs in commit `c9830168`)
 
 ### Stats
 
@@ -1746,16 +1768,16 @@ SE024: use of moved `[T]` array 'v' (moved at byte 42)
 
 ### Source of truth
 
-- `docs/FJARR_LEAK_PHASE_2_FINDINGS.md` — Phase 2 closure (this release)
-- `docs/FJARR_LEAK_PHASE_2_18D1_2_OVERFIRE_FINDINGS.md` §5 — empirical cascade-scope evidence (informs future D-FULL revisit)
-- `docs/FJARR_LEAK_PHASE_2_18D1_DISCOVERY.md` — analyzer-infrastructure-already-built discovery
-- `docs/FJARR_LEAK_PHASE_2_B0_FINDINGS.md` — B0 audit (16 probes; yellow-light gate)
+- `docs/archive/FJARR_LEAK_PHASE_2_FINDINGS.md` — Phase 2 closure (this release)
+- `docs/archive/FJARR_LEAK_PHASE_2_18D1_2_OVERFIRE_FINDINGS.md` §5 — empirical cascade-scope evidence (informs future D-FULL revisit)
+- `docs/archive/FJARR_LEAK_PHASE_2_18D1_DISCOVERY.md` — analyzer-infrastructure-already-built discovery
+- `docs/archive/FJARR_LEAK_PHASE_2_B0_FINDINGS.md` — B0 audit (16 probes; yellow-light gate)
 - `docs/decisions/2026-05-07-fjarr-leak-strategy.md` — Choice F (A-now arena + D-Phase-2 linear types; D-LITE pivot adopted in 2026-05-08 session)
-- `docs/FJARR_LEAK_PLAN.md` — full plan w/ 5 strategy candidates + risk register
+- `docs/archive/FJARR_LEAK_PLAN.md` — full plan w/ 5 strategy candidates + risk register
 
 ## [v35.1.0] — 2026-05-08 🎯 FJARR_LEAK Phase 1 — `_FjArr` realloc-leak class CLOSED — minor bump
 
-The residual `_FjArr` heap-leak class documented in `docs/FJARR_LEAK_B0_FINDINGS.md`
+The residual `_FjArr` heap-leak class documented in `docs/archive/FJARR_LEAK_B0_FINDINGS.md`
 is closed. Every `[i64]` / `[str]` value in fj-emitted code previously leaked
 **88 bytes per array** (24-byte struct + 64-byte initial buffer) through
 `malloc(sizeof(_FjArr))` and `realloc(...)` calls in `stdlib/codegen.fj`'s
@@ -1816,7 +1838,7 @@ without any hardcoded md5 constants.
   to exist AND pass `scripts/check_decision_file.sh`. Blocks ad-hoc reversal
   of the arena strategy without a follow-up decision-file amendment. Fired
   correctly during the 18.A.1+A.2 commit, validating end-to-end.
-- **`docs/FJARR_LEAK_PHASE_1_FINDINGS.md`** (NEW) — Phase 1 closure findings
+- **`docs/archive/FJARR_LEAK_PHASE_1_FINDINGS.md`** (NEW) — Phase 1 closure findings
   doc. §0 B0 recap, §1 decision recap, §2 sub-task closure (B0 → 18.0.2 →
   18.0.4 → 18.A.1+A.2 → 18.Z.*), §3 test additions, §4 effort recap (~3.5h
   actual vs 7.5h ceiling, **-53%**), §5 prevention layer, §6 honest scope,
@@ -1848,10 +1870,10 @@ without any hardcoded md5 constants.
 
 ### Source of truth
 
-- `docs/FJARR_LEAK_PHASE_1_FINDINGS.md` — Phase 1 closure (this release)
-- `docs/FJARR_LEAK_B0_FINDINGS.md` — B0 pre-flight evidence (commit `f5448b03`)
+- `docs/archive/FJARR_LEAK_PHASE_1_FINDINGS.md` — Phase 1 closure (this release)
+- `docs/archive/FJARR_LEAK_B0_FINDINGS.md` — B0 pre-flight evidence (commit `f5448b03`)
 - `docs/decisions/2026-05-07-fjarr-leak-strategy.md` — Choice F (A-now + D-Phase-19)
-- `docs/FJARR_LEAK_PLAN.md` — full plan w/ 5 strategy candidates + risk register
+- `docs/archive/FJARR_LEAK_PLAN.md` — full plan w/ 5 strategy candidates + risk register
 
 ## [v35.0.0] — 2026-05-06 🎯 STAGE 2 SELF-HOST TRIPLE-TEST — major bump
 
@@ -3524,7 +3546,7 @@ to native binaries via gcc. 5/5 end-to-end tests PASS in 0.05s.
 
 ### Self-host phase progression
 
-7 phases CLOSED (audit findings under `docs/SELFHOST_FJ_PHASE_{0..6}_FINDINGS.md`):
+7 phases CLOSED (audit findings under `docs/archive/SELFHOST_FJ_PHASE_{0..6}_FINDINGS.md`):
 
 - Phase 0 — audit (revealed src/selfhost/*.rs is Rust simulation theatre)
 - Phase 1 — subset lexer (19/19 tokens bit-equivalent vs Rust)
@@ -3877,7 +3899,7 @@ Total CI rehab effort: ~60min Claude time. Coverage tarpaulin run
 
 ### Added (FAJAROS 100% Fajar Lang plan)
 
-**`c90733b6`** — `docs/FAJAROS_100PCT_FJ_PLAN.md` v1.0. 9-phase plan
+**`c90733b6`** — `docs/archive/FAJAROS_100PCT_FJ_PLAN.md` v1.0. 9-phase plan
 (Phase 0-8) to make FajarOS Nova kernel + drivers + apps + boot all
 `.fj` source (no `.S`/`.c`/`.cpp` in kernel build path) AND close 3
 fajar-lang compiler gaps. Triggered by user signal "Apakah Fajar Lang
@@ -3911,7 +3933,7 @@ kernel), LLVM upstream miscompile fix (A1 founder action pending).
 ### Documentation
 
 - **`6cbafc95`** — CLAUDE.md §18 add row "FajarOS 100% Fajar Lang plan"
-  → `docs/FAJAROS_100PCT_FJ_PLAN.md`. Footer trimmed (~150 bytes of
+  → `docs/archive/FAJAROS_100PCT_FJ_PLAN.md`. Footer trimmed (~150 bytes of
   pre-V33 history, already in CHANGELOG); compressed effort summary;
   added "Next plan:" pointer; bumped Last Updated 2026-05-03 →
   2026-05-04. Net byte impact: -2 bytes (39,956 → 39,954, 46 bytes
@@ -3934,7 +3956,7 @@ kernel), LLVM upstream miscompile fix (A1 founder action pending).
 
 **P9** — final closeout. `docs/HONEST_AUDIT_V33.md` written as the
 exit scorecard for all 25 work-items in
-`docs/FAJAR_LANG_PERFECTION_PLAN.md` §2. CLAUDE.md banner synced
+`docs/archive/FAJAR_LANG_PERFECTION_PLAN.md` §2. CLAUDE.md banner synced
 V32 → V33. Cumulative perfection-plan effort: **~14h actual** vs
 ~218-336h plan estimate (~95% under).
 
@@ -3960,7 +3982,7 @@ gated on `--features llvm`. Opportunistic side-fix:
 on a body using `make_float_lit(1.25)` — leftover from P3 clippy
 fix. 162/162 LLVM tests now pass.
 
-Findings: `docs/FAJAR_LANG_PERFECTION_PHASE_8_FINDINGS.md`.
+Findings: `docs/archive/FAJAR_LANG_PERFECTION_PHASE_8_FINDINGS.md`.
 
 ### Added (P7 — Distribution unblock)
 
@@ -3988,7 +4010,7 @@ under). Three sub-items, all reaching engineering-side PASS:
   in fj+rs+c+go. `benches/baselines/run_baselines.sh` runner script
   builds + runs each best-of-3, gracefully skipping missing toolchains.
 
-Findings: `docs/FAJAR_LANG_PERFECTION_PHASE_7_FINDINGS.md`.
+Findings: `docs/archive/FAJAR_LANG_PERFECTION_PHASE_7_FINDINGS.md`.
 
 **Cumulative perfection-plan progress**: P0+P1+P2+P3+P4+P5+P6+P7
 closed (8 of 10 phases). Remaining: P8 LLVM O2 miscompile, P9 synthesis.
@@ -4034,7 +4056,7 @@ closed (8 of 10 phases). Remaining: P8 LLVM O2 miscompile, P9 synthesis.
       honest than padding 596 vacuous doc-comments)
     * New script `scripts/check_doc_coverage.sh` is the prevention layer
 
-Findings: `docs/FAJAR_LANG_PERFECTION_PHASE_6_FINDINGS.md`.
+Findings: `docs/archive/FAJAR_LANG_PERFECTION_PHASE_6_FINDINGS.md`.
 
 **Cumulative perfection-plan progress**: P0+P1+P2+P3+P4+P5+P6 closed
 (7 of 10 phases). Remaining: P7 distribution unblock, P8 LLVM O2
@@ -4066,7 +4088,7 @@ under). Three sub-items:
   (`tests/fuzz_target_canary.rs`, 6 tests) catches API drift without
   needing nightly + cargo-fuzz.
 
-Findings: `docs/FAJAR_LANG_PERFECTION_PHASE_4_FINDINGS.md`.
+Findings: `docs/archive/FAJAR_LANG_PERFECTION_PHASE_4_FINDINGS.md`.
 
 **P5 — LSP + IDE quality** (~1.5h actual vs 24-32h plan estimate, -94%
 under). Three sub-items:
@@ -4090,7 +4112,7 @@ under). Three sub-items:
   RuntimeError variants don't carry spans, so RE renders are sparse;
   `from_runtime_error_with_span` exists for future tightening.
 
-Findings: `docs/FAJAR_LANG_PERFECTION_PHASE_5_FINDINGS.md`.
+Findings: `docs/archive/FAJAR_LANG_PERFECTION_PHASE_5_FINDINGS.md`.
 
 ### Stats
 
@@ -4134,10 +4156,10 @@ E2E tests in `tests/v27_5_compiler_prep.rs`. 5 gaps surfaced (1 retracted,
 4 actionable, 1 deferred), all residual or doc-drift, none critical-path.
 
 Documents added:
-- `docs/HONEST_AUDIT_V32_PLAN.md` (audit plan v1.0)
+- `docs/archive/HONEST_AUDIT_V32_PLAN.md` (audit plan v1.0)
 - `docs/HONEST_AUDIT_V32.md` (audit findings v1.0)
-- `docs/HONEST_AUDIT_V32_PHASE_{1,2,3,4,5}_FINDINGS.md` (per-phase intermediate)
-- `docs/HONEST_AUDIT_V32_FOLLOWUP_PLAN.md` (4-fix plan v1.0)
+- `docs/archive/HONEST_AUDIT_V32_PHASE_{1,2,3,4,5}_FINDINGS.md` (per-phase intermediate)
+- `docs/archive/HONEST_AUDIT_V32_FOLLOWUP_PLAN.md` (4-fix plan v1.0)
 
 **V32 audit follow-up: 4 of 5 surfaced gaps closed** (commits
 `bc0f7020..3f4aaeea`). Total ~90 min vs plan 145 min = -38%, under cap.
@@ -4230,7 +4252,7 @@ MatMul-Free architecture choice. M9 "Fajar Lang clean" milestone open.
 ### Added
 
 - **12 v3 tensor ops as interpreter builtins** for FajarQuant v3 profiler: `var_axis`, `std_axis`, `kurtosis`, `svd_ratio`, `select`, `per_channel_quant`, `residual_quant`, `asymmetric_quant`, `abs_max`, `topk`, `skewness`, `channel_cv`
-- **`docs/V26_FAJARQUANT_V3_PLAN.md`** — committed FajarQuant v3 plan
+- **`docs/archive/V26_FAJARQUANT_V3_PLAN.md`** — committed FajarQuant v3 plan
 
 ### Changed
 
@@ -4281,7 +4303,7 @@ MatMul-Free architecture choice. M9 "Fajar Lang clean" milestone open.
 - `tests/v27_5_compiler_prep.rs` 16 E2E integration tests + `v27_5_regression` CI job — V27.5.
 - `tests/feature_flag_tests.rs` 12 untested feature flag tests — V27.0.
 - `scripts/check_version_sync.sh` (V27 A4 prevention layer for §6.8 Rule 3) — V27.0.
-- Phase B + C completion per `docs/V26_PRODUCTION_PLAN.md` — V26.3.
+- Phase B + C completion per `docs/archive/V26_PRODUCTION_PLAN.md` — V26.3.
 
 ### Changed
 
@@ -4405,9 +4427,9 @@ Native vs Python: 5.0x faster (28ms vs 142ms)
 - **Parser fix:** `parse_trait_method` accepts optional `const`/`comptime` before `fn`. `trait Foo { const fn bar() -> i64 { 42 } }` now parses (was PE002).
 - **3 new demos:** `examples/const_alloc_demo.fj`, `const_generics_demo.fj`, `const_traits_demo.fj`
 - **18 new V26 builtin tests** in `tests/v20_builtin_tests.rs` (`v26_a3_*`)
-- **`docs/V26_PRODUCTION_PLAN.md`** — 6-week roadmap with 4 phases (A: Fajar Lang, B: FajarOS, C: FajarQuant, D: stretch)
+- **`docs/archive/V26_PRODUCTION_PLAN.md`** — 6-week roadmap with 4 phases (A: Fajar Lang, B: FajarOS, C: FajarQuant, D: stretch)
 - **`docs/HONEST_AUDIT_V26.md`** — verified state with audit-correction tables
-- **`docs/HONEST_STATUS_V26.md`** — per-module status replacing V20.5
+- **`docs/archive/HONEST_STATUS_V26.md`** — per-module status replacing V20.5
 
 ### Changed
 - **`measure_incremental_overhead()`** — added 1 ms noise floor + asymmetric jitter handling (`.abs_diff()`)
@@ -4439,14 +4461,14 @@ Native vs Python: 5.0x faster (28ms vs 142ms)
 ## [25.1.0] — 2026-04-07 "Production Plan + Initial Fixes"
 
 ### Added
-- **`docs/V25_PRODUCTION_PLAN.md`** v5.0 — 5-week roadmap targeting commercial release. Updated through 4 rounds of hands-on re-audit, fixing 10 false alarms.
+- **`docs/archive/V25_PRODUCTION_PLAN.md`** v5.0 — 5-week roadmap targeting commercial release. Updated through 4 rounds of hands-on re-audit, fixing 10 false alarms.
 - **HashMap auto-create** — `map_insert(null, "k", v)` now creates an empty map (commit `30ef65b`)
 - **K8s deploy target** — `fj deploy --target k8s` generates Kubernetes manifests (was not wired)
 - **WGSL CodebookDot compute shader** — fixes `--features gpu` build (was E0004)
 - **FajarQuant Phase C complete** — real KV cache extraction from Gemma 4 E2B (50 prompts), 3-way comparison vs KIVI + TurboQuant
 - **FajarQuant ablation study (C4)** — PCA rotation isolated 4-6% MSE improvement, fused attention 524,288× memory reduction, hierarchical 48.7% bit savings @ 10K context
 - **FajarQuant paper finalized** — 5-page LaTeX with 6 tables of real Gemma 4 E2B data, 7 references, Theorem 3 with formal proof
-- **`docs/FAJARQUANT_KERNEL_PLAN.md`** — 8-phase roadmap to kernel-native LLM inference
+- **`docs/archive/FAJARQUANT_KERNEL_PLAN.md`** — 8-phase roadmap to kernel-native LLM inference
 
 ### Changed
 - **LLVM release JIT** — `lto = true` → `false` in `Cargo.toml`. LTO was stripping MCJIT symbols

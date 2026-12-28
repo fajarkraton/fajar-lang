@@ -1,6 +1,6 @@
 //! FJARR_LEAK Phase 1 — `_FjArr` leak regression GREEN gate.
 //!
-//! Per `docs/FJARR_LEAK_PLAN.md` row 18.A.2 + decision file
+//! Per `docs/archive/FJARR_LEAK_PLAN.md` row 18.A.2 + decision file
 //! `docs/decisions/2026-05-07-fjarr-leak-strategy.md` (Choice F: A-now arena +
 //! D-Phase-19 linear types). Locks in the **GREEN state** post-18.A.1
 //! arena migration: `definitely lost + indirectly lost == 0` for the
@@ -10,7 +10,7 @@
 //!
 //! ## Lifecycle history (for future maintainers)
 //! - **Pre-18.A.1 (commit `f13ac484`)**: asserted leak >= 88 bytes (RED
-//!   baseline per `docs/FJARR_LEAK_B0_FINDINGS.md` §B0.4).
+//!   baseline per `docs/archive/FJARR_LEAK_B0_FINDINGS.md` §B0.4).
 //! - **Post-18.A.1 (this commit)**: flipped to `assert_eq!(lost, 0)`. If
 //!   this regresses, the arena migration in `stdlib/codegen.fj`
 //!   `_fj_arr_new` / `_fj_arr_grow` has been reverted or broken.
@@ -206,7 +206,7 @@ fn main() {
         lost, 0,
         "expected leak == 0 (GREEN, post-18.A.1 arena migration); got {lost} bytes.\n\
          If this is failing, the _fj_arr_new / _fj_arr_grow arena migration in\n\
-         stdlib/codegen.fj has regressed. See docs/FJARR_LEAK_PLAN.md row 18.A.1\n\
+         stdlib/codegen.fj has regressed. See docs/archive/FJARR_LEAK_PLAN.md row 18.A.1\n\
          and the existing pre-commit gate in scripts/git-hooks/pre-commit.\n\
          Full valgrind stderr:\n{stderr}"
     );

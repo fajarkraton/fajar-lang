@@ -399,7 +399,7 @@ pub fn emit_preamble(state: CodegenState) -> CodegenState {
     // R15 bump-pointer arena. Grow is copy-grow (alloc fresh, memcpy live
     // entries, abandon old slot to arena). Whole arena freed at exit via
     // existing atexit(_fj_arena_free_all). Closes the documented 88-bytes/array
-    // leak class per docs/FJARR_LEAK_B0_FINDINGS.md.
+    // leak class per docs/archive/FJARR_LEAK_B0_FINDINGS.md.
     s = emit_line(s, "static _FjArr* _fj_arr_new(void) {")
     s = emit_line(s, "    _FjArr* a = (_FjArr*)_fj_arena_alloc(sizeof(_FjArr));")
     s = emit_line(s, "    a->data = NULL; a->len = 0; a->cap = 0; a->rc = 1; return a;")

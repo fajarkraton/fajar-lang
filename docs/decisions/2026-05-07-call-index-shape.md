@@ -2,8 +2,8 @@
 decision: f()[i] / obj.m()[i] indexing — D1 + D2 + D3 strategy
 date: 2026-05-07
 status: ACCEPTED 2026-05-07 (batch-approved with companion D-files)
-prereq: docs/CALL_INDEX_PLAN.md, docs/CALL_INDEX_B0_FINDINGS.md
-plan: docs/CALL_INDEX_PLAN.md §1
+prereq: docs/archive/CALL_INDEX_PLAN.md, docs/archive/CALL_INDEX_B0_FINDINGS.md
+plan: docs/archive/CALL_INDEX_PLAN.md §1
 ---
 
 # CALL_INDEX Decision — D1 + D2 + D3 strategy
@@ -47,7 +47,7 @@ forward-investment: when a `[str]`-returning method lands (likely
 adds 5 LOC; D3.A's tuple-of-array is awkward, D3.C's CodegenState
 field is over-engineered for 4 hardcoded methods.
 
-The B0 headline finding (`docs/CALL_INDEX_B0_FINDINGS.md` §B0.2)
+The B0 headline finding (`docs/archive/CALL_INDEX_B0_FINDINGS.md` §B0.2)
 revised the failure mode from "parser error" to **silent miscompile**
 — the chain accepts `let v = make_arr()[1]` and emits broken C that
 gcc warns on but compiles. Severity recalibrated UP. This decision
@@ -66,7 +66,7 @@ runtime helpers.
 
 ## Migration path
 
-1. **Pre-flight committed:** `docs/CALL_INDEX_B0_FINDINGS.md` (already
+1. **Pre-flight committed:** `docs/archive/CALL_INDEX_B0_FINDINGS.md` (already
    committed in commit `f5448b03`).
 
 2. **P1 Parser surgery (`stdlib/parser_ast.fj`):**

@@ -63,7 +63,7 @@ v36.0.0 MAJOR bump justified by:
 - cmd_run_cluster CLI subcommand removed at F.4 per §5.1 Option α
 - 2 user-facing CLI surface changes → SemVer MAJOR
 
-Source of truth: docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md +
+Source of truth: docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md +
 CHANGELOG.md [Unreleased] block.
 EOF
 )"
@@ -90,7 +90,7 @@ lib tests; 39 → 38 CLI subcommands; 42 → 40 root pub mods.
 
 Full release notes: docs/V36_0_0_RELEASE_NOTES.md.
 Details: CHANGELOG.md [Unreleased] block; full closure findings in
-docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md.
+docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md.
 EOF
 )"
 git push origin v36.0.0

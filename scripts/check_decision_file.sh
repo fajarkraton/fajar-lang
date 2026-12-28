@@ -4,7 +4,7 @@
 # Verifies a decision file under docs/decisions/ has all 7 sections required
 # by CLAUDE.md §6.8 R6 ("Decisions must be committed files that pre-commit
 # hooks can mechanically check") and enumerated in
-# docs/FJARR_LEAK_PLAN.md §1.3.
+# docs/archive/FJARR_LEAK_PLAN.md §1.3.
 #
 # Usage:
 #   bash scripts/check_decision_file.sh <path-to-decision-file>
@@ -78,7 +78,7 @@ if [ ${#MISSING[@]} -ne 0 ]; then
     done
     echo "" >&2
     echo "Per CLAUDE.md §6.8 R6, every decision file must include all 7" >&2
-    echo "sections. Canonical list: docs/FJARR_LEAK_PLAN.md §1.3." >&2
+    echo "sections. Canonical list: docs/archive/FJARR_LEAK_PLAN.md §1.3." >&2
     exit 1
 fi
 

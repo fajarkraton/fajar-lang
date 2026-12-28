@@ -2297,7 +2297,7 @@ fn b4_matmul_result_shape_propagated() {
 }
 
 // ── P1 (Compass §6.3): shape-aware tensor builtins ──
-// See docs/TENSOR_SHAPE_CT_PLAN.md §1 + TENSOR_SHAPE_CT_B0_FINDINGS.md.
+// See docs/archive/TENSOR_SHAPE_CT_PLAN.md §1 + TENSOR_SHAPE_CT_B0_FINDINGS.md.
 // Constructors with literal args produce concrete dims; matmul/reshape/
 // elementwise call forms check + propagate shapes at compile time.
 
@@ -2433,7 +2433,7 @@ fn p1_param_boundary_concrete_mismatch_errors() {
 }
 
 // ── P2 (Compass §6.3): boundary + return-position enforcement ──
-// See docs/TENSOR_SHAPE_CT_PLAN.md §2.
+// See docs/archive/TENSOR_SHAPE_CT_PLAN.md §2.
 
 #[test]
 fn p2_tensor_compat_matrix() {

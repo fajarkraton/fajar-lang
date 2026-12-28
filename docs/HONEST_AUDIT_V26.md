@@ -5,7 +5,7 @@
 > **Predecessors:** V17 (2026-04-03), V21 (2026-04-04), V25 v5.0 (2026-04-07)
 > **Method:** Hands-on verification — `cargo test`, `find`, `grep`, code reading
 > **Scope:** Fajar Lang (compiler), FajarOS (kernel), FajarQuant (algorithms + paper)
-> **Output:** `docs/V26_PRODUCTION_PLAN.md` (the remediation plan)
+> **Output:** `docs/archive/V26_PRODUCTION_PLAN.md` (the remediation plan)
 
 ---
 
@@ -341,7 +341,7 @@ $ cd /home/primecore/Documents/fajaros-x86 && make build-llvm
 - V25 task B3-B6 all done (ELF, scheduler, networking)
 - 14 LLM shell commands wired
 
-**Gap to 95%:** 5 P0/P1 items (fork(), process exit, CI, VFS write, security hardening). See `docs/V26_PRODUCTION_PLAN.md` Phase B.
+**Gap to 95%:** 5 P0/P1 items (fork(), process exit, CI, VFS write, security hardening). See `docs/archive/V26_PRODUCTION_PLAN.md` Phase B.
 
 ---
 
@@ -450,7 +450,7 @@ $ wc -l /home/primecore/Documents/fajaros-x86/kernel/compute/{fajarquant,kmatrix
 ```
 
 **Phase 1 (FajarQuant innovations) + Phase 2 (KV cache + tier scheduler):** DONE.
-**Phase 3-8** of `docs/FAJARQUANT_KERNEL_PLAN.md`: NOT STARTED (model loader, tokenizer, transformer, etc.).
+**Phase 3-8** of `docs/archive/FAJARQUANT_KERNEL_PLAN.md`: NOT STARTED (model loader, tokenizer, transformer, etc.).
 
 **Note:** SmolLM-135M IS running in FajarOS kernel via the V4-V6 formats, but those use the existing `kernel/compute/model_loader.fj` + `transformer.fj` rather than the formal "Phase 3+ kernel LLM pipeline" described in the plan. The plan and the actual implementation diverge slightly — both are valid.
 
@@ -547,7 +547,7 @@ $ wc -l /home/primecore/Documents/fajaros-x86/kernel/compute/{fajarquant,kmatrix
 
 **No fundamental breakage.** All V17 critical bugs resolved. Three products at honest 75-95% production. Gap to 100% is **polish + multi-model validation + kernel hardening** — well-defined tasks with clear acceptance criteria.
 
-**V26 "Final" plan exists in `docs/V26_PRODUCTION_PLAN.md`** with 4 phases (A: Fajar Lang, B: FajarOS, C: FajarQuant, D: stretch), 6-week timeline, ~185 hours of work.
+**V26 "Final" plan exists in `docs/archive/V26_PRODUCTION_PLAN.md`** with 4 phases (A: Fajar Lang, B: FajarOS, C: FajarQuant, D: stretch), 6-week timeline, ~185 hours of work.
 
 **The hard parts are behind us.** We have:
 - A working compiler with @kernel safety enforced
@@ -562,4 +562,4 @@ $ wc -l /home/primecore/Documents/fajaros-x86/kernel/compute/{fajarquant,kmatrix
 *Method: Multi-agent parallel + manual cross-check + hands-on verification*
 *Audit corrections: 2 (unwrap count, FajarOS LLM shell commands)*
 *V17 critical bugs resolved: 8/9*
-*Output: docs/V26_PRODUCTION_PLAN.md*
+*Output: docs/archive/V26_PRODUCTION_PLAN.md*

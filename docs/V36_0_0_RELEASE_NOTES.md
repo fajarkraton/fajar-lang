@@ -93,10 +93,10 @@ Option α eliminating the F.4/F.6 design surface.
 
 ### Source of truth
 
-- [`docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md`](docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md) — closure findings with per-phase log, LOC reclaim, surprises, re-entry conditions
-- [`docs/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md`](docs/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md) — original plan (460 lines)
-- [`docs/PATH_E_WASI_P2_EXTRACTION_B0_FINDINGS.md`](docs/PATH_E_WASI_P2_EXTRACTION_B0_FINDINGS.md) — E.0 pre-flight audit
-- [`docs/PATH_F_DISTRIBUTED_EXTRACTION_B0_FINDINGS.md`](docs/PATH_F_DISTRIBUTED_EXTRACTION_B0_FINDINGS.md) — F.0 pre-flight audit
+- [`docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md`](docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md) — closure findings with per-phase log, LOC reclaim, surprises, re-entry conditions
+- [`docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md`](docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_PLAN.md) — original plan (460 lines)
+- [`docs/archive/PATH_E_WASI_P2_EXTRACTION_B0_FINDINGS.md`](docs/archive/PATH_E_WASI_P2_EXTRACTION_B0_FINDINGS.md) — E.0 pre-flight audit
+- [`docs/archive/PATH_F_DISTRIBUTED_EXTRACTION_B0_FINDINGS.md`](docs/archive/PATH_F_DISTRIBUTED_EXTRACTION_B0_FINDINGS.md) — F.0 pre-flight audit
 - [`docs/decisions/2026-05-12-path-e-f-prep.md`](docs/decisions/2026-05-12-path-e-f-prep.md) — D-0.1/0.2/0.3 (repo names + CLI fate + dep mode)
 - [`docs/1/STRATEGIC_COMPASS.md`](docs/1/STRATEGIC_COMPASS.md) §5.1 — the verdict that authorized the extraction
 
@@ -124,7 +124,7 @@ closure) → v35.4.x (byte_at/char_at cascade) → v35.0.0..v35.3.x
 ### Re-entry conditions
 
 The extractions are designed to be reversible if Compass §5.1 is ever
-reversed. See `docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` §8 for
+reversed. See `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` §8 for
 the mechanical reversal steps for each path. Upgrading the rev pins
 when the extracted crates ship updates is just `Cargo.toml` edit + run
 the integ smoke tests (`tests/{wasi_p2,distributed}_integration.rs`)

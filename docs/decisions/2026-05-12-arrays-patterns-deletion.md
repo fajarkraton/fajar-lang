@@ -4,7 +4,7 @@
 **Decider:** Fajar Putranto (delegated authority: "Fajar Lang harus 100% produksi dan terbaik sesuai dengan tujuannya")
 **Status:** APPROVED — SHIP IMMEDIATELY
 **Predecessor decisions:** `2026-05-12-tensor-shapes-deletion.md` (same session, Action B)
-**Audit:** `docs/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md` (B0 verdict: both modules DEAD in production)
+**Audit:** `docs/archive/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md` (B0 verdict: both modules DEAD in production)
 
 ## Context
 
@@ -117,7 +117,7 @@ git log --diff-filter=D --follow -- src/dependent/patterns.rs
 
 ## Sign-off
 
-- B0 audit: `docs/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md` (committed `4e7038e2`).
+- B0 audit: `docs/archive/ARRAYS_PATTERNS_LOAD_BEARING_B0_FINDINGS.md` (committed `4e7038e2`).
 - Predecessor (tensor_shapes B0 + deletion): `b71aa0a3` + `94c61998`.
 - Compass source: `docs/1/STRATEGIC_COMPASS.md` §5.1.
 - Same-session companion freezes: GPU codegen Action C (`439f8cfc`, deleted metal+hlsl, froze spirv).

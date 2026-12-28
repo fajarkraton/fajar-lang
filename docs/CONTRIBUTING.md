@@ -147,7 +147,9 @@ cargo doc --open                      # generate + view docs
 
 ## 7. Roadmap
 
-See `docs/ROADMAP_V1.1.md` for planned features in the next release.
+What is being repaired, and in which order, is in `docs/HONEST_AUDIT_V37.md`
+("Recommended repair order"). `docs/KNOWN_LIMITATIONS.md` is the short list
+of what does not work yet. The plans of earlier phases are in `docs/archive/`.
 
 ---
 

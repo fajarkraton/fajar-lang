@@ -3,7 +3,7 @@
 **Date:** 2026-05-12 (EOS-37 execution, immediate follow-up to Path B `6ab84dc9`)
 **Decider:** Fajar Putranto — "Lanjutkan"
 **Status:** APPROVED — SHIP IMMEDIATELY
-**B0 audit:** `docs/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md` (commit `8fada921`)
+**B0 audit:** `docs/archive/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md` (commit `8fada921`)
 **Path:** C-targeted (single atomic commit per B0 §7 recommendation)
 
 ## Context
@@ -94,7 +94,7 @@ git log --diff-filter=D --follow -- src/verify/smt.rs
 - Production trio preserved: spec + symbolic + tensor_verify (2,623 LOC)
 
 ## Sign-off
-- B0 audits: `docs/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md`, predecessor systemic finding `bf65136b` §5
+- B0 audits: `docs/archive/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md`, predecessor systemic finding `bf65136b` §5
 - Path A: `a2649182` + `2026-05-12-device-proofs-deletion.md`
 - Path B: `6ab84dc9` + `2026-05-12-verify-path-b-deletion.md`
 - Compass: `docs/1/STRATEGIC_COMPASS.md` §5.1 + Decision Framework

@@ -3,7 +3,7 @@
 **Date:** 2026-05-12 (post-EOS-34, Path A first-step closure)
 **Decider:** Fajar Putranto — "Mulai dari A"
 **Status:** APPROVED — SHIP IMMEDIATELY (narrow scope)
-**Audit:** `docs/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` (commit `bf65136b`)
+**Audit:** `docs/archive/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` (commit `bf65136b`)
 **Path:** A — narrow deletion of `src/verify/device_proofs.rs` only.
 Paths B/C (broader verify/ cleanup) deferred pending Fajar's later
 strategic call.
@@ -115,8 +115,8 @@ git log --diff-filter=D --follow -- src/verify/device_proofs.rs
 
 ## Sign-off
 
-- B0 audit: `docs/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` (committed `bf65136b`).
-- Predecessor audit candidate flag: `docs/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md` §3.3.
+- B0 audit: `docs/archive/DEVICE_PROOFS_LOAD_BEARING_B0_FINDINGS.md` (committed `bf65136b`).
+- Predecessor audit candidate flag: `docs/archive/TENSOR_SHAPES_LOAD_BEARING_B0_FINDINGS.md` §3.3.
 - Companion freeze decisions same session: `2026-05-12-tensor-shapes-deletion.md`, `2026-05-12-arrays-patterns-deletion.md`.
 - Compass source: `docs/1/STRATEGIC_COMPASS.md` §5.1 + Decision Framework.
 

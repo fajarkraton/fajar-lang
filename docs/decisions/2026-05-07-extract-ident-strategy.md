@@ -2,8 +2,8 @@
 decision: T4 dup-fn detection — extract_ident strategy
 date: 2026-05-07
 status: ACCEPTED 2026-05-07 (batch-approved with companion D-files)
-prereq: docs/T4_DUP_FN_PLAN.md, docs/T4_DUP_FN_B0_FINDINGS.md
-plan: docs/T4_DUP_FN_PLAN.md §1
+prereq: docs/archive/T4_DUP_FN_PLAN.md, docs/archive/T4_DUP_FN_B0_FINDINGS.md
+plan: docs/archive/T4_DUP_FN_PLAN.md §1
 ---
 
 # T4 Decision — extract_ident strategy
@@ -26,7 +26,7 @@ would still need. By contrast, Option A's `tokenize_with_spans(source) ->
 SpanResult` puts span tracking in `stdlib/lexer.fj` where it composes
 with the existing self-host chain.
 
-The B0 audit (`docs/T4_DUP_FN_B0_FINDINGS.md` §B0.9) confirmed the
+The B0 audit (`docs/archive/T4_DUP_FN_B0_FINDINGS.md` §B0.9) confirmed the
 fj-source analyzer already commits to **parallel arrays** as its data
 model (35 hits for `var_names`/`var_types`/`fn_names`/`fn_param_counts`
 patterns). A `SpanResult` struct holding parallel `[i64]` arrays
@@ -54,7 +54,7 @@ add zero new heap allocations in `@kernel` paths.
 
 ## Migration path
 
-1. **Pre-flight committed:** `docs/T4_DUP_FN_B0_FINDINGS.md` (already
+1. **Pre-flight committed:** `docs/archive/T4_DUP_FN_B0_FINDINGS.md` (already
    committed in commit `f5448b03`).
 
 2. **A1**: Add `pub fn tokenize_with_spans(source: str) -> SpanResult`
@@ -80,7 +80,7 @@ add zero new heap allocations in `@kernel` paths.
    intact.
 
 8. **Closure**: append closure section to
-   `docs/SELFHOST_FJ_PHASE_3_FINDINGS.md` flipping T4 from ❌ FAIL to
+   `docs/archive/SELFHOST_FJ_PHASE_3_FINDINGS.md` flipping T4 from ❌ FAIL to
    ✅ PASS.
 
 All 95 existing self-host tests must remain green throughout.

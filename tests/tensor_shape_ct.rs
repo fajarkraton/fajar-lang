@@ -1,7 +1,7 @@
 //! Tensor shape compile-time probe corpus — P4.2 of TENSOR_SHAPE_CT_PLAN.
 //!
 //! Permanent regression harness for the Compass §6.3 track (P1-P3): every
-//! probe from `docs/TENSOR_SHAPE_CT_B0_FINDINGS.md` plus the P2/P3 session
+//! probe from `docs/archive/TENSOR_SHAPE_CT_B0_FINDINGS.md` plus the P2/P3 session
 //! probes, exercised end-to-end through lexer → parser → analyzer exactly
 //! as `fj check` does. Runs in the ci.yml main job via `cargo test --tests`
 //! (P4.4 prevention layer — §6.8 R3).
@@ -31,7 +31,7 @@ fn expect_error_containing(src: &str, needle: &str) {
 }
 
 // ════════════════════════════════════════════════════════════════════════
-// B0 probes (docs/TENSOR_SHAPE_CT_B0_FINDINGS.md §2)
+// B0 probes (docs/archive/TENSOR_SHAPE_CT_B0_FINDINGS.md §2)
 // ════════════════════════════════════════════════════════════════════════
 
 #[test]
