@@ -1,0 +1,9 @@
+// EXPECT: before
+// EXPECT-ERROR: RE010
+fn main() {
+    let mut a = [1, 2, 3]
+    let i = 1000000
+    println("before")
+    a[i] = 7
+    println("after")
+}

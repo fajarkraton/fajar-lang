@@ -1,0 +1,7 @@
+// EXPECT: 1
+use std::collections::{ HashMap, Vec }
+fn main() {
+    let mut h = HashMap::new()
+    h.insert("x", 10)
+    println(h.len())
+}

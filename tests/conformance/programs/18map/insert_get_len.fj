@@ -1,0 +1,16 @@
+// EXPECT: 2
+// EXPECT: Some(10)
+// EXPECT: true
+// EXPECT: false
+// EXPECT: -1
+fn main() {
+    let mut m = map_new()
+    m = map_insert(m, "a", 1)
+    m = map_insert(m, "b", 2)
+    m = map_insert(m, "a", 10)
+    println(map_len(m))
+    println(map_get(m, "a"))
+    println(map_contains_key(m, "b"))
+    println(map_contains_key(m, "zz"))
+    println(map_get_or(m, "zz", -1))
+}

@@ -1,0 +1,12 @@
+// EXPECT: 255
+// EXPECT: 10
+// EXPECT: 15
+// EXPECT: 1000000
+// EXPECT: 9223372036854775807
+fn main() {
+    println(0xFF)
+    println(0b1010)
+    println(0o17)
+    println(1_000_000)
+    println(0x7FFFFFFFFFFFFFFF)
+}

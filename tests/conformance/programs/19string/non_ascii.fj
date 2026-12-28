@@ -1,0 +1,13 @@
+// EXPECT: héllo 世界
+// EXPECT: 13
+// EXPECT: héllo 世界 ✓
+// EXPECT: HÉLLO 世界
+// EXPECT: true
+fn main() {
+    let s = "héllo 世界"
+    println(s)
+    println(len(s))
+    println(s + " ✓")
+    println(s.to_uppercase())
+    println("ñ" == "ñ")
+}

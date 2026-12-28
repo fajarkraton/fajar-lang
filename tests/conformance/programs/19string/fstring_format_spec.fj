@@ -1,0 +1,5 @@
+// EXPECT: 3.14
+fn main() {
+    let y = 3.14159
+    println(f"{y:.2}")
+}

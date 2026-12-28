@@ -1,0 +1,3 @@
+// RUN: run
+extern fn getpid() -> i64
+fn main() { println(getpid()) }

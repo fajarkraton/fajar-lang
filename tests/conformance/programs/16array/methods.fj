@@ -1,0 +1,15 @@
+// EXPECT: true
+// EXPECT: false
+// EXPECT: Some(5)
+// EXPECT: Some(9)
+// EXPECT: [9, 3, 5]
+// EXPECT: 5-3-9
+fn main() {
+    let q = [5, 3, 9]
+    println(q.contains(3))
+    println(q.contains(4))
+    println(q.first())
+    println(q.last())
+    println(q.reverse())
+    println(q.join("-"))
+}

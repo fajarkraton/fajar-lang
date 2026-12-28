@@ -1,0 +1,10 @@
+Doubled: [2, 4, 6, 8, 10]
+Evens: [2, 4, 6, 8]
+First 3: [10, 20, 30]
+Indexed: [(0, alice), (1, bob), (2, charlie)]
+Sum: 15
+Count: 3
+Product: 120
+Squares of multiples of 3: [9, 36, 81]
+Chars: [h, e, l, l, o]
+Sum 0..10: 45

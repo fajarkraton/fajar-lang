@@ -1,0 +1,13 @@
+// EXPECT: A
+// EXPECT: B
+// EXPECT: C
+// EXPECT: F
+fn grade(n: i64) -> str {
+    if n >= 90 { "A" } else if n >= 80 { "B" } else if n >= 70 { "C" } else { "F" }
+}
+fn main() {
+    println(grade(95))
+    println(grade(85))
+    println(grade(75))
+    println(grade(10))
+}

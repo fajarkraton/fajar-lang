@@ -1,0 +1,26 @@
+// EXPECT: 4
+// EXPECT: 3
+// EXPECT: square
+// EXPECT: circle
+trait Shape {
+    fn area(self) -> f64
+    fn name(self) -> str
+}
+struct Sq { s: f64 }
+struct Ci { r: f64 }
+impl Shape for Sq {
+    fn area(self) -> f64 { self.s * self.s }
+    fn name(self) -> str { "square" }
+}
+impl Shape for Ci {
+    fn area(self) -> f64 { 3.0 * self.r * self.r }
+    fn name(self) -> str { "circle" }
+}
+fn main() {
+    let a = Sq { s: 2.0 }
+    let b = Ci { r: 1.0 }
+    println(a.area())
+    println(b.area())
+    println(a.name())
+    println(b.name())
+}

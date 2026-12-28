@@ -1,0 +1,48 @@
+=== Fajar Lang LoRaWAN Gateway Demo ===
+
+Gateway Configuration:
+  Frequency: 868100000 Hz (EU868)
+  Spreading Factor: SF7
+  Bandwidth: 125000 Hz
+  Max Payload: 222 bytes
+
+Step 1: MQTT Broker Connection
+  [MQTT] Connecting to mqtt.fajar-iot.local:1883
+  [MQTT] CONNECT sent, CONNACK received (rc=0, success)
+  [MQTT] SUBSCRIBE topic='lorawan/downlink/#' qos=1
+
+Step 2: Processing Uplink Packets
+
+--- Packet 1 ---
+  CRC16: 2249
+  Uplink from device 2:1
+  Type: Unconfirmed uplink
+  RSSI: -87 dBm, SNR: 7 dB
+  Decoded: temperature=225 (0.1C)
+  [MQTT] PUBLISH topic='lorawan/devices/2:1/sensors/temperature' qos=1
+         payload: {"value":625,"rssi":-87}
+
+--- Packet 2 ---
+  CRC16: 3509
+  Uplink from device 20:10
+  Type: Confirmed uplink (ACK required)
+  RSSI: -92 dBm, SNR: 4 dB
+  Decoded: humidity=65%
+  [MQTT] PUBLISH topic='lorawan/devices/20:10/sensors/humidity' qos=1
+         payload: {"value":130,"rssi":-92}
+  [DOWNLINK] Queued for 20:10 port=0
+  [DOWNLINK] Confirmed delivery requested
+
+--- Packet 3 ---
+  Uplink from device 2:1
+  Type: Unconfirmed uplink
+  RSSI: -78 dBm, SNR: 12 dB
+  Decoded: battery=3200mV
+  [MQTT] PUBLISH topic='lorawan/devices/2:1/sensors/battery' qos=1
+         payload: {"value":120,"rssi":-78}
+
+=== Gateway Summary ===
+Packets received: 3
+MQTT messages published: 3
+Downlinks queued: 1
+CRC failures: 0

@@ -1,0 +1,14 @@
+// EXPECT: true
+// EXPECT: false
+// EXPECT: true
+// EXPECT: false
+// EXPECT: true
+// EXPECT: false
+fn main() {
+    println(2.5 > 1.5)
+    println(2.5 < 1.5)
+    println(1.5 == 1.5)
+    println(1.5 != 1.5)
+    println(1.5 >= 1.5)
+    println(-1.0 <= -2.0)
+}

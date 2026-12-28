@@ -1,0 +1,17 @@
+=== FajarQuant Innovation 1: Adaptive Rotation ===
+
+Comparing PCA-based rotation vs random rotation
+on structured data (strong signal in 25% of dims)
+
+--- dim=16, n=200 ---
+b=1: adaptive=0.17054633835281233 random=0.16084191046609814 improvement=-6.033519409581789%
+b=2: adaptive=0.047939398078770346 random=0.09469097719375665 improvement=49.372791896870204%
+b=3: adaptive=0.01389459204113404 random=0.0580763275300589 improvement=76.07529154810531%
+
+--- dim=32, n=200 ---
+b=2: adaptive=0.03860825349777812 random=0.11340755426059598 improvement=65.95618894217459%
+
+Key insight: Adaptive rotation exploits data structure
+(low-rank KV cache) to reduce quantization error.
+
+=== FajarQuant adaptive rotation working ===

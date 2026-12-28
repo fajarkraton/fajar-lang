@@ -1,0 +1,5 @@
+// EXPECT: n=5
+fn main() {
+    let n = 5
+    println(f"n={n}")
+}

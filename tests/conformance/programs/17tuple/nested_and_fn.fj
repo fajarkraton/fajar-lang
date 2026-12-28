@@ -1,0 +1,11 @@
+// EXPECT: 2
+// EXPECT: 1
+// EXPECT: 5
+fn swap(p: (i64, i64)) -> (i64, i64) { (p.1, p.0) }
+fn main() {
+    let s = swap((1, 2))
+    println(s.0)
+    println(s.1)
+    let n = ((1, 2), 3)
+    println(n.0.1 + n.1)
+}

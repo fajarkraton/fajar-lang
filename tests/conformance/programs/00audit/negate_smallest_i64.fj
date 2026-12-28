@@ -1,0 +1,8 @@
+// EXPECT: before
+// EXPECT-ERROR: RE009
+// The smallest i64 has no negative: an overflow, like `0 - x`.
+fn main() {
+    let x = -9223372036854775807 - 1
+    println("before")
+    println(-x)
+}

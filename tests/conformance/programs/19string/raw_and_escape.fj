@@ -1,0 +1,9 @@
+// EXPECT: raw \n string
+// EXPECT: line1
+// EXPECT: line2
+// EXPECT: back\slash
+fn main() {
+    println(r"raw \n string")
+    println("line1\nline2")
+    println("back\\slash")
+}

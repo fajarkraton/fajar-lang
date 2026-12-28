@@ -1,0 +1,13 @@
+// EXPECT: 1024
+// EXPECT: 512
+// EXPECT: fj
+// EXPECT: 1536
+const MAX: i64 = 1024
+const HALF: i64 = MAX / 2
+const NAME: str = "fj"
+fn main() {
+    println(MAX)
+    println(HALF)
+    println(NAME)
+    println(MAX + HALF)
+}

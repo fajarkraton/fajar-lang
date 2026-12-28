@@ -1,0 +1,6 @@
+// EXPECT-ERROR: KE001
+@kernel fn bad() -> i64 {
+    let s = to_string(5)
+    1
+}
+fn main() { println(bad()) }

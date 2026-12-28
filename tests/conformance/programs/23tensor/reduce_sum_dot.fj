@@ -1,0 +1,7 @@
+// EXPECT: tensor(6)
+// EXPECT: 11
+@device fn run() {
+    println(tensor_sum(from_data([1.0, 2.0, 3.0], [3])))
+    println(dot(from_data([1.0, 2.0], [2]), from_data([3.0, 4.0], [2])))
+}
+fn main() { run() }

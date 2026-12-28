@@ -1,0 +1,10 @@
+// EXPECT: before
+// EXPECT-ERROR: RE009
+// spec 12.5: integer overflow is checked -> expect a run-time error, not a wrapped value
+fn main() {
+    let a: i64 = 9223372036854775807
+    let one = 1
+    println("before")
+    println(a + one)
+    println("after")
+}

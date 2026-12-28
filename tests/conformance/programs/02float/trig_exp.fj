@@ -1,0 +1,12 @@
+// EXPECT: 0
+// EXPECT: 1
+// EXPECT: 1
+// EXPECT: 0
+// EXPECT: 1.4142135623730951
+fn main() {
+    println(sin(0.0))
+    println(cos(0.0))
+    println(exp(0.0))
+    println(log(1.0))
+    println(sqrt(2.0))
+}

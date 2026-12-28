@@ -1,0 +1,9 @@
+// EXPECT: 7
+// EXPECT: 5
+fn main() {
+    let a = [1.5, 2.5, 3.0]
+    let mut s = 0.0
+    for v in a { s = s + v }
+    println(s)
+    println(a[1] * 2.0)
+}

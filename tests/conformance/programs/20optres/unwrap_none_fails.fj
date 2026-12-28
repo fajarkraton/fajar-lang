@@ -1,0 +1,6 @@
+// EXPECT-FAIL
+fn main() {
+    let b: Option<i64> = None
+    println("before")
+    println(b.unwrap())
+}

@@ -1,0 +1,6 @@
+// EXPECT: 4
+struct P { x: f64, y: f64 }
+fn main() {
+    let p = P { x: 1.5, y: 2.5 }
+    println(p.x + p.y)
+}

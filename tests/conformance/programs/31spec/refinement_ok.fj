@@ -1,0 +1,5 @@
+// EXPECT: 25
+fn main() {
+    let age: { n: i64 | n > 0 } = 25
+    println(age)
+}

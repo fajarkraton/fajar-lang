@@ -1,0 +1,2 @@
+// RUN: check
+fn f() { match 1 { => 0 } }

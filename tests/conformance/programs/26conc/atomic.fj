@@ -1,0 +1,6 @@
+// EXPECT: 7
+fn main() {
+    let a = Atomic::new(5)
+    a.store(7)
+    println(a.load())
+}

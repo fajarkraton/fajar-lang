@@ -1,0 +1,12 @@
+// EXPECT: 12
+// EXPECT: 10
+mod geo {
+    pub mod shapes {
+        pub fn area(w: i64, h: i64) -> i64 { w * h }
+    }
+    pub fn twice(x: i64) -> i64 { x * 2 }
+}
+fn main() {
+    println(geo::shapes::area(3, 4))
+    println(geo::twice(5))
+}

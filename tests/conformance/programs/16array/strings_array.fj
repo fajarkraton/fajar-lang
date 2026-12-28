@@ -1,0 +1,9 @@
+// EXPECT: bob
+// EXPECT: 13
+fn main() {
+    let names = ["alice", "bob", "carol"]
+    println(names[1])
+    let mut total = 0
+    for n in names { total += len(n) }
+    println(total)
+}

@@ -1,0 +1,16 @@
+// EXPECT: 12
+// EXPECT: 11
+// EXPECT: 1
+enum Shape { Circle(f64), Rect(f64, f64), Unit }
+fn area(s: Shape) -> f64 {
+    match s {
+        Shape::Circle(r) => 3.0 * r * r,
+        Shape::Rect(w, h) => w * h,
+        Shape::Unit => 1.0,
+    }
+}
+fn main() {
+    println(area(Shape::Circle(2.0)))
+    println(area(Shape::Rect(2.0, 5.5)))
+    println(area(Shape::Unit))
+}

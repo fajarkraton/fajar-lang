@@ -1,0 +1,13 @@
+// EXPECT: 8
+// EXPECT: -1
+fn first_even(a: i64, b: i64) -> Option<i64> {
+    if a % 2 == 0 { Some(a) } else { if b % 2 == 0 { Some(b) } else { None } }
+}
+fn twice(a: i64, b: i64) -> Option<i64> {
+    let v = first_even(a, b)?
+    Some(v * 2)
+}
+fn main() {
+    println(twice(3, 4).unwrap_or(-1))
+    println(twice(3, 5).unwrap_or(-1))
+}

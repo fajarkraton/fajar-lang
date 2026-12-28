@@ -1,0 +1,9 @@
+// EXPECT: 1
+// EXPECT: 0
+// EXPECT: 11
+fn main() {
+    println(true as i64)
+    println(false as i64)
+    let t = 3 > 2
+    println((t as i64) + 10)
+}

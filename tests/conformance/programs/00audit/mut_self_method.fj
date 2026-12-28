@@ -1,0 +1,10 @@
+// EXPECT: 2
+// HONEST_AUDIT_V37, reproduction 4: a method that changes its receiver.
+struct C { n: i64 }
+impl C { fn inc(&mut self) { self.n = self.n + 1 } }
+fn main() {
+    let mut c = C { n: 0 }
+    c.inc()
+    c.inc()
+    println(c.n)
+}

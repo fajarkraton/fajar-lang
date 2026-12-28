@@ -1,0 +1,4 @@
+// EXPECT-ERROR: SE001
+fn main() {
+    println(nope + 1)
+}

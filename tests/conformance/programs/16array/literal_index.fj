@@ -1,0 +1,12 @@
+// EXPECT: 10
+// EXPECT: 40
+// EXPECT: 30
+// EXPECT: 60
+fn main() {
+    let a = [10, 20, 30, 40]
+    println(a[0])
+    println(a[3])
+    let i = 2
+    println(a[i])
+    println(a[i - 1] + a[i + 1])
+}

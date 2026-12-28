@@ -1,0 +1,7 @@
+// EXPECT: n=7
+struct P { x: f64, y: f64 }
+fn main() {
+    let p = P { x: 1.5, y: 2.5 }
+    let n = 7
+    println(f"n={n}")
+}

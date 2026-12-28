@@ -1,0 +1,42 @@
+=== Fajar Lang RTIC Blinky Demo ===
+
+App Configuration:
+  Device:    STM32F407
+  Tasks:     blink (prio 1, TIM2), button (prio 2, EXTI0)
+  Resources: led_state (ceiling = 2)
+  Deadlock:  PROVEN FREE (SRP)
+
+[INIT] Configuring peripherals...
+  - GPIO pin 13 configured as output (LED)
+  - TIM2 configured for 500ms period (blink)
+  - EXTI0 configured for falling edge (button)
+[INIT] Peripherals ready
+
+--- Tick 0 ---
+  [IRQ] TIM2 -> blink task
+  [BLINK] LED ON
+  [GPIO] Toggling pin
+  [IDLE] Sleeping (WFI)...
+
+--- Tick 1 ---
+  [IRQ] TIM2 -> blink task
+  [BLINK] LED OFF
+  [GPIO] Toggling pin
+  [IDLE] Sleeping (WFI)...
+
+--- Tick 2 ---
+  [IRQ] TIM2 -> blink task
+  [BLINK] LED ON
+  [GPIO] Toggling pin
+  [IRQ] EXTI0 -> button task (preempts blink!)
+  [BUTTON] Button pressed! Forcing LED ON
+  [IDLE] Sleeping (WFI)...
+
+--- Tick 3 ---
+  [IRQ] TIM2 -> blink task
+  [BLINK] LED OFF
+  [GPIO] Toggling pin
+  [IDLE] Sleeping (WFI)...
+
+=== RTIC Blinky Complete ===
+Final LED state: OFF

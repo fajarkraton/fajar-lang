@@ -1,0 +1,11 @@
+// EXPECT: Hello, Fajar!
+// EXPECT: HELLO, FAJAR!
+// EXPECT: hello, fajar!
+// EXPECT: 13
+fn main() {
+    let s = "  Hello, Fajar!  "
+    println(s.trim())
+    println(s.trim().to_uppercase())
+    println(s.trim().to_lowercase())
+    println(s.trim().len())
+}

@@ -1,0 +1,19 @@
+// EXPECT: hi
+// EXPECT: there
+// EXPECT: 2
+effect Logger { fn log(msg: str) -> void }
+fn work() with Logger {
+    Logger::log("hi")
+    Logger::log("there")
+}
+fn main() {
+    let mut n = 0
+    handle { work() } with {
+        Logger::log(msg) => {
+            println(msg)
+            n = n + 1
+            resume(null)
+        }
+    }
+    println(n)
+}

@@ -1,0 +1,9 @@
+// EXPECT: tensor([0.0000, 2.0000])
+// EXPECT: tensor([0.5000])
+// EXPECT: tensor([0.0000])
+@device fn run() {
+    println(relu(from_data([-1.0, 2.0], [2])))
+    println(sigmoid(from_data([0.0], [1])))
+    println(tanh(from_data([0.0], [1])))
+}
+fn main() { run() }

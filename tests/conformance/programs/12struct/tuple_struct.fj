@@ -1,0 +1,6 @@
+// EXPECT: 4096
+struct VirtAddr(u64)
+fn main() {
+    let v = VirtAddr(4096)
+    println(v.0)
+}

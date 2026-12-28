@@ -1,0 +1,11 @@
+// EXPECT: 10
+fn total(a: [i64]) -> i64 {
+    let mut s = 0
+    let mut i = 0
+    while i < len(a) {
+        s = s + a[i]
+        i = i + 1
+    }
+    s
+}
+fn main() { println(total([1, 2, 3, 4])) }

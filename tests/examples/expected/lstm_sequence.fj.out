@@ -1,0 +1,7 @@
+=== LSTM Sequence Classifier ===
+
+Sequence 1 (front-heavy) score: 0.0593340590531955
+Sequence 2 (back-heavy) score: 0.35007683240169646
+Prediction: Sequence 2 has higher activation
+
+LSTM sequence demo complete

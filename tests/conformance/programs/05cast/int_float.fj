@@ -1,0 +1,13 @@
+// EXPECT: 3.5
+// EXPECT: 3
+// EXPECT: -3
+// EXPECT: 5
+// EXPECT: 5
+fn main() {
+    println(7 as f64 / 2.0)
+    println(3.99 as i64)
+    println(-3.99 as i64)
+    let n = 10
+    println(n as f64 * 0.5)
+    println(5 as f32)
+}

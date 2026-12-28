@@ -1,0 +1,10 @@
+// EXPECT: 45
+// EXPECT: 3
+// EXPECT: 4
+// EXPECT: 5
+fn main() {
+    let mut s = 0
+    for i in 0..10 { s += i }
+    println(s)
+    for i in 3..6 { println(i) }
+}

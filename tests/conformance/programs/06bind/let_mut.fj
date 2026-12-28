@@ -1,0 +1,14 @@
+// EXPECT: 43
+// EXPECT: 86
+// EXPECT: 1.25
+fn main() {
+    let x = 42
+    let mut y = 0
+    y = x + 1
+    println(y)
+    let z: i64 = y * 2
+    println(z)
+    let mut f: f64 = 0.0
+    f = 1.25
+    println(f)
+}

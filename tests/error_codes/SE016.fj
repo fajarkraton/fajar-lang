@@ -1,0 +1,5 @@
+// RUN: check
+trait T { fn f(self) -> i64 }
+struct S { v: i64 }
+impl T for S { fn f(self) -> str { "x" } }
+fn main() { }

@@ -1,0 +1,5 @@
+=== VENTUNO Q AI Pipeline Demo ===
+[MCU] Sensor data: 0.5, 0.3
+[MPU/NPU] Inference result: 0.85
+[MCU] Actuator: ENGAGE
+Pipeline demo complete

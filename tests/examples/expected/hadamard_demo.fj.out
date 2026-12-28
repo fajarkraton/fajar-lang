@@ -1,0 +1,20 @@
+Original:
+tensor([1.0000, 2.0000, 3.0000, 4.0000])
+
+Hadamard transformed:
+tensor([5.0000, -1.0000, -2.0000, 0.0000])
+
+Recovered (inverse):
+tensor([1.0000, 2.0000, 3.0000, 4.0000])
+
+KV cache slice (2 rows x 4 dims):
+tensor([[1.0000, 0.0000, 0.0000, 0.0000],
+        [0.0000, 0.0000, 0.0000, 10.0000]])
+
+After Hadamard (outliers spread):
+tensor([[0.5000, 0.5000, 0.5000, 0.5000],
+        [5.0000, -5.0000, -5.0000, 5.0000]])
+
+Roundtrip recovered:
+tensor([[1.0000, 0.0000, 0.0000, 0.0000],
+        [0.0000, 0.0000, 0.0000, 10.0000]])

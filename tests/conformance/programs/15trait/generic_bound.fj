@@ -1,0 +1,12 @@
+// EXPECT: 2
+// EXPECT: 200
+trait Describe { fn code(self) -> i64 }
+struct A { v: i64 }
+struct B { v: i64 }
+impl Describe for A { fn code(self) -> i64 { self.v + 1 } }
+impl Describe for B { fn code(self) -> i64 { self.v * 100 } }
+fn show<T: Describe>(x: T) -> i64 { x.code() }
+fn main() {
+    println(show(A { v: 1 }))
+    println(show(B { v: 2 }))
+}

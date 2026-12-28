@@ -1,0 +1,5 @@
+// RUN: check
+fn main() {
+    let p = totally_bogus_macro!(1, 2)
+    println(p)
+}

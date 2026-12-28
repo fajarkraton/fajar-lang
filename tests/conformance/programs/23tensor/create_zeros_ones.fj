@@ -1,0 +1,11 @@
+// EXPECT: tensor([[0.0000, 0.0000, 0.0000],
+// EXPECT:         [0.0000, 0.0000, 0.0000]])
+// EXPECT: tensor([[1.0000, 1.0000],
+// EXPECT:         [1.0000, 1.0000]])
+@device fn run() {
+    let a = zeros(2, 3)
+    println(a)
+    let b = ones(2, 2)
+    println(b)
+}
+fn main() { run() }

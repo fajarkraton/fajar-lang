@@ -1,0 +1,6 @@
+// RUN: check
+fn main() {
+    let n = 5
+    let r = &n
+    println(*r)
+}

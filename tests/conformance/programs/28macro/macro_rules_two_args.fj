@@ -1,0 +1,3 @@
+// EXPECT: 5
+macro_rules! add2 { ($a:expr, $b:expr) => { $a + $b } }
+fn main() { println(add2!(2, 3)) }

@@ -1,0 +1,16 @@
+Empty cache:
+  len: 0
+  size: 0 bytes
+
+After 3 tokens:
+  len: 6
+  size: 24 bytes
+
+Layer 0 keys (3 entries):
+  [0] <quantized 4bit shape=[1, 4] scale=0.142857>
+  [1] <quantized 4bit shape=[1, 4] scale=0.142857>
+  [2] <quantized 4bit shape=[1, 4] scale=0.142857>
+
+Memory per token-layer:
+  FP64: 32 bytes
+  4-bit quantized: much less

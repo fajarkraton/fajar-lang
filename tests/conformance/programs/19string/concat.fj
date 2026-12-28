@@ -1,0 +1,11 @@
+// EXPECT: foobar
+// EXPECT: foobar!foobar
+// EXPECT: 6
+fn main() {
+    let a = "foo"
+    let b = "bar"
+    let c = a + b
+    println(c)
+    println(c + "!" + c)
+    println(len(c))
+}

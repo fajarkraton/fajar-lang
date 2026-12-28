@@ -1,0 +1,15 @@
+// EXPECT: 1
+// EXPECT: 2
+// EXPECT: 0
+fn code(s: str) -> i64 {
+    match s {
+        "start" => 1,
+        "stop" => 2,
+        _ => 0,
+    }
+}
+fn main() {
+    println(code("start"))
+    println(code("stop"))
+    println(code("other"))
+}

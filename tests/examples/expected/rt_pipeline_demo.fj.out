@@ -1,0 +1,40 @@
+=== Fajar Lang — RT Pipeline Demo ===
+
+Pipeline stages: 4
+
+Input: 10
+[pipeline] sensor_read: OK
+[pipeline] normalize: OK
+[pipeline] classify: OK
+[pipeline] actuate: OK
+Output: 0
+
+Input: 25
+[pipeline] sensor_read: OK
+[pipeline] normalize: OK
+[pipeline] classify: OK
+[pipeline] actuate: OK
+Output: 255
+
+Input: 50
+[pipeline] sensor_read: OK
+[pipeline] normalize: OK
+[pipeline] classify: OK
+[pipeline] actuate: OK
+Output: 0
+
+Input: 75
+[pipeline] sensor_read: OK
+[pipeline] normalize: OK
+[pipeline] classify: OK
+[pipeline] actuate: OK
+Output: 0
+
+Input: 100
+[pipeline] sensor_read: OK
+[pipeline] normalize: OK
+[pipeline] classify: OK
+[pipeline] actuate: OK
+Output: 0
+
+Pipeline demo complete.

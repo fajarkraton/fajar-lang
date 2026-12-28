@@ -1,0 +1,12 @@
+// EXPECT: 5
+// EXPECT: none
+fn main() {
+    let o: Option<i64> = Some(5)
+    if let Some(v) = o {
+        println(v)
+    } else {
+        println("none")
+    }
+    let n: Option<i64> = None
+    if let Some(v) = n { println(v) } else { println("none") }
+}

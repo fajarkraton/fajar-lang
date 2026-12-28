@@ -1,0 +1,6 @@
+// EXPECT: -9223372036854775808
+// EXPECT: 9223372036854775807
+fn main() {
+    println(wrapping_add(9223372036854775807, 1))
+    println(saturating_add(9223372036854775807, 1))
+}

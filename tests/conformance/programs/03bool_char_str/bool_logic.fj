@@ -1,0 +1,15 @@
+// EXPECT: false
+// EXPECT: true
+// EXPECT: false
+// EXPECT: true
+// EXPECT: true
+// EXPECT: true
+fn main() {
+    println(true && false)
+    println(true || false)
+    println(!true)
+    println(true && !false)
+    let a = 5
+    println(a > 3 && a < 10)
+    println(a < 3 || a > 4)
+}

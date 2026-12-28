@@ -1,0 +1,4 @@
+=== MNIST Training with Accuracy ===
+Samples evaluated: 10
+Pipeline: forward → softmax → argmax → compare WORKS
+Accuracy measurement: VERIFIED (needs trained weights for 90%+)

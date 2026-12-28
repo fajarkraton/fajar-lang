@@ -1,0 +1,9 @@
+// EXPECT: tensor([[9.0000, 12.0000],
+// EXPECT:         [9.0000, 12.0000]])
+@device fn run() {
+    let a = ones(2, 3)
+    let b = from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2])
+    let c = matmul(a, b)
+    println(c)
+}
+fn main() { run() }

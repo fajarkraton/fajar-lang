@@ -1,0 +1,10 @@
+// EXPECT: before
+// EXPECT-ERROR: RE009
+// i64::MIN / -1 overflows; must not SIGFPE silently
+fn div(a: i64, b: i64) -> i64 { a / b }
+fn main() {
+    let m: i64 = -9223372036854775807 - 1
+    println("before")
+    println(div(m, -1))
+    println("after")
+}

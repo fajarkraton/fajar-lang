@@ -1,0 +1,11 @@
+// EXPECT: 5
+// EXPECT: s
+// EXPECT: 2.5
+// EXPECT: true
+fn id<T>(x: T) -> T { x }
+fn main() {
+    println(id(5))
+    println(id("s"))
+    println(id(2.5))
+    println(id(true))
+}

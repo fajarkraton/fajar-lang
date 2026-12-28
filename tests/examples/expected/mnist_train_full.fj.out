@@ -1,0 +1,53 @@
+=== Fajar Lang: Full Training Pipeline ===
+Architecture: 4 → 16 (ReLU) → 3 (Softmax)
+Optimizer:    SGD (lr=0.1, momentum=0.9)
+Dataset:      30 synthetic samples, 3 classes
+
+[1/5] Weights initialized (Xavier)
+  W1: 4 × 16  (64 params)
+  b1: 1 × 16  (16 params)
+  W2: 16 × 3  (48 params)
+  b2: 1 × 3   (3 params)
+  Total: 131 parameters
+
+[2/5] Optimizer created: SGD(lr=0.1, momentum=0.9)
+
+[3/5] Dataset: 30 samples (10 per class)
+
+[4/5] Training...
+  ┌───────┬──────────────┬──────────┐
+  │ Epoch │     Loss     │ Accuracy │
+  ├───────┼──────────────┼──────────┤
+  │   1   │ tensor(0) │   33%    │
+  │   2   │ tensor(0) │   33%    │
+  │   3   │ tensor(0) │   33%    │
+  │   4   │ tensor(0) │   33%    │
+  │   5   │ tensor(0) │   33%    │
+  │   6   │ tensor(0) │   33%    │
+  │   7   │ tensor(0) │   33%    │
+  │   8   │ tensor(0) │   33%    │
+  │   9   │ tensor(0) │   33%    │
+  │   10   │ tensor(0) │   33%    │
+  └───────┴──────────────┴──────────┘
+
+[5/5] Final Evaluation
+  Final accuracy: 10/30 (33%)
+
+=== Model Summary ===
+  W1 shape: 4 × 16
+  W2 shape: 16 × 3
+  Total parameters: 131
+
+[6/6] Saving model weights...
+  FJML saved: model_mnist.fjml (Ok(1132))
+  FJMQ saved: model_mnist.fjmq (Ok(247))
+
+=== Deploy to Q6A NPU ===
+  1. (done) model_mnist.fjml — full precision weights
+  2. (done) model_mnist.fjmq — INT8 quantized weights
+  3. qairt-converter model_mnist.fjml  (FJML → DLC)
+  4. qnn-context-binary-generator      (DLC → context binary)
+  5. scp model.bin radxa@q6a:/opt/fj/models/
+  6. fj run q6a_npu_classify.fj        (NPU inference)
+
+mnist_train_full complete

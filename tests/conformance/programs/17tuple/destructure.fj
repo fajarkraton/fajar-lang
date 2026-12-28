@@ -1,0 +1,11 @@
+// EXPECT: 60
+// EXPECT: 3
+// EXPECT: three
+fn main() {
+    let (a, b, c) = (10, 20, 30)
+    println(a + b + c)
+    let pair = (3, "three")
+    let (n, s) = pair
+    println(n)
+    println(s)
+}

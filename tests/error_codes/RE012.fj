@@ -1,0 +1,10 @@
+// RUN: run --max-memory 16
+fn main() {
+    let mut rows = []
+    let mut i = 0
+    while i < 4000 {
+        rows = rows.push([i; 4096])
+        i = i + 1
+    }
+    println(len(rows))
+}

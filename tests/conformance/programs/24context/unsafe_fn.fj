@@ -1,0 +1,7 @@
+// EXPECT: 2.5
+@unsafe fn both() -> f64 {
+    let t = ones(1, 1)
+    let p = mem_alloc(16, 8)
+    2.5
+}
+fn main() { println(both()) }

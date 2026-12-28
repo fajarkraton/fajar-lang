@@ -1,0 +1,17 @@
+// EXPECT: 44
+// EXPECT: 255
+// EXPECT: 4464
+// EXPECT: -1294967296
+// EXPECT: -56
+// EXPECT: 4294967295
+// EXPECT: 255
+fn main() {
+    println(300 as u8)
+    println(-1 as u8)
+    println(70000 as i16)
+    println(3000000000 as i32)
+    println((200 as u8) as i8)
+    println((-1 as u32) as i64)
+    let big = 0x1FF
+    println(big as u8)
+}

@@ -1,0 +1,11 @@
+Test 1 passed: let x = 42
+Test 2 passed: fn definition
+Test 3 passed: line comments
+Test 4 passed: block comments
+Test 5 passed: string literal
+Test 6 passed: multi-char operators
+Test 7 passed: keywords
+Test 8 passed: float literal
+Test 9 passed: pipeline operator
+Test 10 passed: fat arrow
+All 10 self-hosted lexer tests passed!

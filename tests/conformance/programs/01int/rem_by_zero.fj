@@ -1,0 +1,8 @@
+// EXPECT: before
+// EXPECT-ERROR: RE001
+fn rem(a: i64, b: i64) -> i64 { a % b }
+fn main() {
+    println("before")
+    println(rem(10, 0))
+    println("after")
+}

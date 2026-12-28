@@ -1,0 +1,10 @@
+// EXPECT: 6
+// EXPECT: v=7
+fn main() {
+    let rate = 1.5
+    let tag = "v="
+    let f = |x: f64| -> f64 { x * rate }
+    println(f(4.0))
+    let g = |n: i64| -> str { tag + to_string(n) }
+    println(g(7))
+}

@@ -1,0 +1,18 @@
+// EXPECT: false
+// EXPECT: true
+// EXPECT: true
+// EXPECT: false
+// EXPECT: true
+// EXPECT: false
+// EXPECT: true
+fn main() {
+    let a = 3
+    let b = 7
+    println(a == b)
+    println(a != b)
+    println(a < b)
+    println(a > b)
+    println(a <= 3)
+    println(b >= 8)
+    println(-1 < 0)
+}

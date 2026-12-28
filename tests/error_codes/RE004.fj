@@ -1,0 +1,3 @@
+// RUN: run
+@unsafe fn k() -> i64 { read_cr3() }
+println(k())

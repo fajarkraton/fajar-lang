@@ -1,0 +1,14 @@
+// EXPECT: 3.75
+// EXPECT: 2.5
+// EXPECT: 0.30000000000000004
+// EXPECT: 0.3333333333333333
+// EXPECT: -5
+// EXPECT: 2
+fn main() {
+    println(1.5 + 2.25)
+    println(10.0 / 4.0)
+    println(0.1 + 0.2)
+    println(1.0 / 3.0)
+    println(2.5 * -2.0)
+    println(7.0 % 2.5)
+}

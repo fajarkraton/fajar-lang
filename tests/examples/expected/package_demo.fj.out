@@ -1,0 +1,14 @@
+=== Fajar Lang Package System Demo ===
+
+fj-math:
+  PI = 3.14159265358979
+  sqrt(2) ~ 1.414213562373095
+  abs(-42.5) = 42.5
+fj-json:
+  {"name": "Fajar Lang", "version": 6}
+fj-crypto:
+  hash("hello") = 714634971
+  hash("world") = 732789679
+
+Standard packages: 8
+  fj-math, fj-nn, fj-hal, fj-drivers, fj-http, fj-json, fj-crypto, fj-hello

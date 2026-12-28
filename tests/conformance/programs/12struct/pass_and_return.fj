@@ -1,0 +1,9 @@
+// EXPECT: 11
+// EXPECT: 12
+struct Point { x: i64, y: i64 }
+fn shift(p: Point, d: i64) -> Point { Point { x: p.x + d, y: p.y + d } }
+fn main() {
+    let p = shift(Point { x: 1, y: 2 }, 10)
+    println(p.x)
+    println(p.y)
+}

@@ -1,0 +1,33 @@
+=== FajarOS Mini Kernel Demo ===
+
+[BOOT] Initializing kernel...
+[BOOT] CPU: x86_64 (simulated)
+[BOOT] RAM: 256 MB
+
+[PROC] Creating processes...
+  PID 1: init [running]
+  PID 2: shell [ready]
+  PID 3: logger [sleeping]
+  PID 4: ml-infer [ready]
+  Total: 4 processes
+
+[SCHED] Round-robin scheduling...
+  Tick 0: running 'init'
+  Tick 1: running 'shell'
+  Tick 2: running 'ml-infer'
+  Tick 3: running 'shell'
+  Tick 4: running 'logger'
+  Tick 5: running 'init'
+
+[BRIDGE] Sensor → ML → Actuator pipeline
+  Sensor readings: [0.5, 0.3, 0.8, 0.1]
+  ML inference output: tensor([[0.0000, 0.0000]])
+  Action: adjust motors
+
+[STAT] System status:
+  Uptime: 1.2s
+  Processes: 4
+  IRQs handled: 120
+  ML inferences: 1
+
+=== Demo complete ===

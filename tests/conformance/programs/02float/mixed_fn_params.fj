@@ -1,0 +1,5 @@
+// EXPECT: 4.5
+fn mix(a: i64, x: f64, b: i64, y: f64) -> f64 { (a as f64) * x + (b as f64) * y }
+fn main() {
+    println(mix(2, 1.5, 3, 0.5))
+}

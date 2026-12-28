@@ -1,0 +1,9 @@
+// EXPECT: 305419896
+@kernel fn poke() -> i64 {
+    let p = mem_alloc(64, 8)
+    mem_write_u32(p, 305419896)
+    let v = mem_read_u32(p)
+    mem_free(p)
+    v
+}
+fn main() { println(poke()) }

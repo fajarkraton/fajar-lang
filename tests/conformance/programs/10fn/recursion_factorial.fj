@@ -1,0 +1,7 @@
+// EXPECT: 3628800
+// EXPECT: 2432902008176640000
+fn fact(n: i64) -> i64 { if n <= 1 { 1 } else { n * fact(n - 1) } }
+fn main() {
+    println(fact(10))
+    println(fact(20))
+}

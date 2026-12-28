@@ -1,0 +1,13 @@
+// EXPECT: text:hi
+// EXPECT: code:404
+enum Msg { Text(str), Code(i64) }
+fn show(m: Msg) -> str {
+    match m {
+        Msg::Text(s) => "text:" + s,
+        Msg::Code(n) => "code:" + to_string(n),
+    }
+}
+fn main() {
+    println(show(Msg::Text("hi")))
+    println(show(Msg::Code(404)))
+}

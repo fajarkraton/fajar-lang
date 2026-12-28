@@ -1,0 +1,12 @@
+// EXPECT: true
+// EXPECT: false
+fn vowel(c: i64) -> bool {
+    match c {
+        1 | 3 | 5 => true,
+        _ => false,
+    }
+}
+fn main() {
+    println(vowel(3))
+    println(vowel(4))
+}
