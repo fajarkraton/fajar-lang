@@ -85,14 +85,27 @@ def static_rows():
     ]
 
 
+# The colour codes of a terminal. CI sets CARGO_TERM_COLOR=always, and a
+# "Running tests/x.rs" line that starts with a colour code was not
+# recognised: every count of tests came out as 0.
+COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
 def cargo(*arguments):
-    """Runs cargo and returns what it printed, in the order it printed it."""
+    """Runs cargo and returns what it printed, in the order it printed it,
+    without colour codes."""
     done = subprocess.run(
-        ["cargo", *arguments], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        ["cargo", *arguments],
+        cwd=ROOT,
+        env=dict(os.environ, CARGO_TERM_COLOR="never"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
+    printed = COLOUR.sub("", done.stdout)
     if done.returncode != 0:
-        sys.exit(f"cargo {' '.join(arguments)} failed:\n{done.stdout[-2000:]}")
-    return done.stdout
+        sys.exit(f"cargo {' '.join(arguments)} failed:\n{printed[-2000:]}")
+    return printed
 
 
 def listed_tests(output):
@@ -112,6 +125,8 @@ def built_rows():
     """The counts that need a build: the tests and the subcommands."""
     targets = listed_tests(cargo("test", "--lib", "--bins", "--tests", "--", "--list"))
     library = targets.get("src/lib.rs", 0)
+    if library == 0:
+        sys.exit("numbers: no library tests were found in the output of `cargo test -- --list`")
     integration = {name: tests for name, tests in targets.items() if name.startswith("tests/")}
     docs = sum(1 for line in cargo("test", "--doc", "--", "--list").splitlines() if line.endswith(": test"))
     total = sum(targets.values()) + docs
