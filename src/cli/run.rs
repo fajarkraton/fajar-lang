@@ -2,7 +2,7 @@
 //!
 //! Extracted from `main.rs` (REFACTOR_2026_07 Phase 2); pure code motion.
 
-use super::util::read_source;
+use super::util::{CheckedProgram, front_end, read_source};
 use crate::{EXIT_COMPILE, EXIT_RUNTIME};
 use fajar_lang::FjDiagnostic;
 use fajar_lang::analyzer::analyze;
@@ -279,41 +279,15 @@ pub(crate) fn cmd_run_jit(path: &std::path::Path) -> ExitCode {
     use fajar_lang::jit::counters::ExecutionTier;
 
     let path = &path.to_path_buf();
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // Lex, parse, analyze: the shared front end.
+    let CheckedProgram {
+        source,
+        filename,
+        program,
+    } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
-
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze
-    if let Err(errors) = analyze(&program) {
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
 
     // Collect function names
     let mut fn_names: Vec<String> = Vec::new();
@@ -451,30 +425,15 @@ pub(crate) fn cmd_bootstrap() -> ExitCode {
 
 /// Executes a Fajar Lang program using the bytecode VM.
 pub(crate) fn cmd_run_vm(path: &PathBuf) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // The VM enforces nothing at run time, so the analyzer must run first
+    // (HONEST_AUDIT_V37 Phase 0.1).
+    let CheckedProgram {
+        source,
+        filename,
+        program,
+    } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
-    };
-    let filename = path.display().to_string();
-
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
     };
 
     let compiler = fajar_lang::vm::compiler::Compiler::new();
@@ -497,44 +456,13 @@ pub(crate) fn cmd_run_vm(path: &PathBuf) -> ExitCode {
 /// Executes a Fajar Lang program using Cranelift JIT native compilation.
 #[cfg(feature = "native")]
 pub(crate) fn cmd_run_native(path: &PathBuf) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // Lex, parse, analyze (type check + context safety): the shared front end.
+    // v35.6.x B-δ: before that fix this path bypassed the analyzer and left
+    // Cranelift's H4 hook as the only context check.
+    let CheckedProgram { program, .. } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
-
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze (type check + context safety). v35.6.x B-δ: previously this path
-    // bypassed the analyzer, leaving Cranelift's H4 hook as the only context
-    // check — and that hook has drifted from the analyzer's canonical lists.
-    // See docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md.
-    if let Err(errors) = analyze(&program) {
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
 
     // Compile to native code via Cranelift JIT
     let mut compiler = match fajar_lang::codegen::cranelift::CraneliftCompiler::new() {
@@ -584,44 +512,12 @@ pub(crate) fn cmd_run_native(_path: &PathBuf) -> ExitCode {
 /// Executes a Fajar Lang program using LLVM JIT compilation.
 #[cfg(feature = "llvm")]
 pub(crate) fn cmd_run_llvm(path: &PathBuf) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // Lex, parse, analyze (type check + context safety): the shared front end.
+    // LLVM codegen has no context check of its own (v35.6.x B-δ).
+    let CheckedProgram { program, .. } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
-
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze (type check + context safety). v35.6.x B-δ: LLVM codegen has no
-    // context-violation check of its own, so without this pre-pass `fj run --llvm`
-    // would silently compile @kernel programs containing tensor ops.
-    // See docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md §3.2.
-    if let Err(errors) = analyze(&program) {
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
 
     // Initialize LLVM native target
     if let Err(e) = fajar_lang::codegen::llvm::LlvmCompiler::init_native_target() {

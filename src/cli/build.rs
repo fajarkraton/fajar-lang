@@ -543,42 +543,16 @@ pub(crate) fn cmd_build_llvm(
     };
     let filename = path.display().to_string();
 
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
+    // Lex, parse, analyze: the shared front end (semantic checking before
+    // LLVM codegen).
+    let super::util::CheckedProgram {
+        source,
+        filename,
+        program,
+    } = match super::util::check_source(source, filename) {
+        Ok(checked) => checked,
+        Err(code) => return code,
     };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze (semantic checking before LLVM codegen)
-    if let Err(errors) = fajar_lang::analyzer::analyze(&program) {
-        let hard_errors: Vec<_> = errors.iter().filter(|e| !e.is_warning()).collect();
-        if !hard_errors.is_empty() {
-            for e in &errors {
-                FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-        // Print warnings but don't fail
-        for e in errors.iter().filter(|e| e.is_warning()) {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-    }
 
     // Initialize LLVM native target
     if let Err(e) = fajar_lang::codegen::llvm::LlvmCompiler::init_native_target() {
@@ -1124,27 +1098,15 @@ pub(crate) fn cmd_build_native(
         }
     };
 
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
+    // Lex, parse and analyze. Until V37 this path went from the parser straight
+    // to code generation, so context isolation, type checking, immutability
+    // and ownership did not exist for binaries built with the default backend
+    // (HONEST_AUDIT_V37 Phase 0.1).
+    let super::util::CheckedProgram { program, .. } =
+        match super::util::check_source(source, filename) {
+            Ok(checked) => checked,
+            Err(code) => return code,
+        };
 
     // Determine output paths
     let stem = path
