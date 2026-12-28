@@ -85,8 +85,10 @@ jobs:
       - name: Build release fj binary (required by phase17 self-host tests)
         run: cargo build --release --bin fj
 
+      # --no-fail-fast: one run shows every test file that fails, not only
+      # the first.
       - name: Run tests
-        run: cargo test --lib --bins --tests --examples
+        run: cargo test --no-fail-fast --lib --bins --tests --examples
 
       - name: Run doc tests
         run: cargo test --doc

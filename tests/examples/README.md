@@ -16,7 +16,7 @@ copy of `examples/`, each in its own directory.
 |---|---|---|
 | `check-error` | does not pass `fj check` | a finding of `docs/audit_v37` |
 | `run-error` | passes `fj check` and stops with an error | a finding |
-| `check-only` | is checked and not run: it waits for a client, or takes more than a few seconds in a debug build | the reason |
+| `check-only` | is checked and not run: it waits for a client, talks to the network, opens a device, reads or writes a file by an absolute path such as `/tmp/x`, or takes more than a few seconds in a debug build | the reason |
 | `run-only` | is run, and what it prints is not compared: it differs from run to run or from machine to machine | the reason |
 
 The test fails when an example that is not listed fails or prints
@@ -32,19 +32,24 @@ right.
 again for the examples that are not listed. Read the difference before
 you commit it.
 
-An example that prints the time, random numbers, a sensor, or anything
-else that another machine would print differently belongs in
-`exceptions.txt` as `run-only`. The first list (2026-12-28) was made from
-several runs on one machine and from the builtins each example calls, so
-an example of that kind may still be missing from it: add the line when
-CI shows one.
+The gate must give the same answer on every machine. An example that
+prints the time, random numbers or anything else that differs from run
+to run is `run-only`. An example that needs something outside its own
+directory (the network, a device, `/tmp`, `/proc`) is `check-only`: with
+a network it would do something else than without, and a test should not
+write outside its scratch directory. The first list (2026-12-28) was
+made from several runs on one machine and from the builtins and paths
+each example names, so an example of that kind may still be missing from
+it: add the line when CI shows one.
 
 ## Code blocks
 
 Every fenced block marked `fajar` or `fj` in `README.md`,
 `docs/TUTORIAL.md`, `docs/EXAMPLES.md` and `book/src/**/*.md` must pass
 `fj check` and run to status 0 within 10 seconds. Its output is not
-compared.
+compared. A block that calls a builtin that reaches the network
+(`http_get`, `tcp_connect`, `dns_resolve` and their like) is checked and
+not run.
 
 `doc_blocks.txt` lists the blocks that do not:
 `<document> <id> <kind> <finding>`, where the kind is `check-error`,

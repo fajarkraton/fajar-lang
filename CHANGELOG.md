@@ -484,16 +484,18 @@ runs the analyzer") has been true since 0.1.
   with the audit finding (`tests/examples/exceptions.txt`,
   `tests/examples/doc_blocks.txt`); a failure that is not listed fails
   the test, and so does a line that is no longer needed.
-  - Of 309 examples, 74 do not pass `fj check` and 3 stop with an error;
-    10 are checked and not run (two servers, seven that take 8 to 17
-    seconds in a debug build, one that runs for minutes); 93 are run
-    without comparing what they print, because it differs from run to
-    run or depends on the machine; 129 must print what was recorded for
-    them in `tests/examples/expected/`.
+  - Of 309 examples, 74 do not pass `fj check` and 2 stop with an error;
+    63 are checked and not run (they talk to the network, open a device
+    or name a file by an absolute path such as `/tmp/x`, so that the
+    gate gives the same answer on every machine; two are servers, seven
+    take 8 to 17 seconds in a debug build, one runs for minutes); 42 are
+    run without comparing what they print, because it differs from run
+    to run; 128 must print what was recorded for them in
+    `tests/examples/expected/`.
   - Of 719 code blocks in 117 documents, 460 do not pass `fj check` or
     do not run (443, 16, and one that does not end). Many are fragments
     that use names they do not define; the gate does not tell those from
-    mistakes.
+    mistakes. A block that calls the network is checked and not run.
   - A recorded output is what the interpreter printed on 2026-12-28, not
     a statement that it is right.
 

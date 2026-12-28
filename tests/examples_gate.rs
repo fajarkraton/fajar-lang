@@ -408,7 +408,27 @@ impl Failure {
     }
 }
 
-/// Checks and runs one block. `None`: it passes both.
+/// Calls of builtins that reach the network. A block with one of them is
+/// checked and not run: the gate gives the same answer on a machine with
+/// a network and on one without.
+const NETWORK_CALLS: [&str; 9] = [
+    "http_get(",
+    "http_post(",
+    "async_http_get(",
+    "async_http_post(",
+    "tcp_connect(",
+    "net_connect(",
+    "ws_connect(",
+    "mqtt_connect(",
+    "dns_resolve(",
+];
+
+fn talks_to_the_network(text: &str) -> bool {
+    NETWORK_CALLS.iter().any(|call| text.contains(call))
+}
+
+/// Checks and runs one block. `None`: it passes both, or it passes
+/// `fj check` and is not run because it talks to the network.
 fn see_block(index: usize, block: &Block) -> Option<Failure> {
     let dir = Scratch::new(&format!("doc_block_{index}"));
     std::fs::write(dir.0.join("block.fj"), &block.text).expect("write a block");
@@ -422,6 +442,9 @@ fn see_block(index: usize, block: &Block) -> Option<Failure> {
     };
     if fj("check").is_none_or(|check| check.code != Some(0)) {
         return Some(Failure::Check);
+    }
+    if talks_to_the_network(&block.text) {
+        return None;
     }
     match fj("run") {
         None => Some(Failure::Timeout),
@@ -536,8 +559,13 @@ fn every_code_block_of_the_documentation_is_checked_and_run() {
         .values()
         .filter(|(_, failure)| failure.is_some())
         .count();
+    let network = blocks
+        .iter()
+        .filter(|block| talks_to_the_network(&block.text))
+        .count();
     println!(
-        "{} code blocks in {} documents: {failing} do not pass fj check or do not run",
+        "{} code blocks in {} documents: {failing} do not pass fj check or do not run; \
+         {network} call the network and are checked only",
         seen.len(),
         seen.keys()
             .map(|(document, _)| document)
@@ -596,6 +624,11 @@ fn the_code_blocks_of_a_document_are_found() {
     assert_eq!(blocks[0].id(), blocks[2].id());
     assert_ne!(blocks[0].id(), blocks[1].id());
     assert_eq!(blocks[0].id().len(), 16);
+
+    assert!(talks_to_the_network(
+        "let page = http_get(\"http://example.org\")\n"
+    ));
+    assert!(!talks_to_the_network("fn http_getter() -> i64 { 1 }\n"));
 }
 
 #[test]

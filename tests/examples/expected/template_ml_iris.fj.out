@@ -1,7 +1,0 @@
-============================================================
-  Fajar Lang — Iris Classification (Real CSV Data)
-============================================================
-
-[1/5] Loading dataset...
-Error: cannot read iris_sample.csv: No such file or directory (os error 2)
-  Run from project root: fj run examples/template_ml_iris.fj
