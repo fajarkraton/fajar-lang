@@ -9,6 +9,7 @@
 
 mod builtins;
 mod methods;
+mod place;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -2351,7 +2352,7 @@ impl Interpreter {
                 self.env.lock().expect("env lock").define(name.clone(), val);
                 Ok(Value::Null)
             }
-            Stmt::Expr { expr, .. } => self.eval_expr(expr),
+            Stmt::Expr { expr, .. } => self.eval_own_statement(expr),
             Stmt::Return { value, .. } => {
                 let val = match value {
                     Some(e) => self.eval_expr(e)?,
@@ -2368,6 +2369,27 @@ impl Interpreter {
             }
             Stmt::Continue { label, .. } => Err(ControlFlow::Continue(label.clone()).into()),
             Stmt::Item(item) => self.eval_item(item),
+        }
+    }
+
+    /// Evaluates an expression that stands on its own: a statement, the last
+    /// expression of a block, the body of a closure, or an arm of a `match`
+    /// that itself stands on its own.
+    ///
+    /// The value is the same as with [`Self::eval_expr`]. The difference is
+    /// for a builtin collection method written for its effect: `xs.push(v)`
+    /// on its own updates `xs`, as `xs = xs.push(v)` does.
+    pub(super) fn eval_own_statement(&mut self, expr: &Expr) -> EvalResult {
+        match expr {
+            Expr::MethodCall {
+                receiver,
+                method,
+                args,
+                ..
+            } => self.eval_method_call_at(receiver, method, args, true),
+            Expr::Match { subject, arms, .. } => self.eval_match_at(subject, arms, true),
+            Expr::Grouped { expr, .. } => self.eval_own_statement(expr),
+            _ => self.eval_expr(expr),
         }
     }
 
@@ -3049,6 +3071,19 @@ impl Interpreter {
     }
 
     fn call_function(&mut self, fv: &FnValue, args: Vec<Value>) -> EvalResult {
+        self.call_function_keeping(fv, args, false)
+            .map(|(value, _)| value)
+    }
+
+    /// Calls `fv` and returns its result. With `keep_self`, also returns the
+    /// value its `self` parameter has when the call ends, so that the caller
+    /// of a `&mut self` method can store it back into the receiver.
+    fn call_function_keeping(
+        &mut self,
+        fv: &FnValue,
+        args: Vec<Value>,
+        keep_self: bool,
+    ) -> Result<(Value, Option<Value>), EvalError> {
         if args.len() != fv.params.len() {
             return Err(RuntimeError::ArityMismatch {
                 expected: fv.params.len(),
@@ -3073,7 +3108,7 @@ impl Interpreter {
             }
             self.async_tasks
                 .insert(task_id, (fv.body.clone(), call_env));
-            return Ok(Value::Future { task_id });
+            return Ok((Value::Future { task_id }, None));
         }
 
         // V18: If gen fn, eagerly collect all yielded values into an array
@@ -3108,7 +3143,7 @@ impl Interpreter {
 
             let yields = self.generator_yields.take().unwrap_or_default();
             self.generator_yields = prev_yields;
-            return Ok(Value::array_from_vec(yields));
+            return Ok((Value::array_from_vec(yields), None));
         }
 
         self.call_depth += 1;
@@ -3153,6 +3188,7 @@ impl Interpreter {
         }
 
         // Save and swap environment
+        let self_env = keep_self.then(|| Arc::clone(&call_env));
         let prev_env = Arc::clone(&self.env);
         self.env = call_env;
 
@@ -3175,7 +3211,9 @@ impl Interpreter {
             }
         }
 
-        let result = match self.eval_expr(&fv.body) {
+        // The body of a closure may be a bare expression: it stands on its
+        // own, like the last expression of a block.
+        let result = match self.eval_own_statement(&fv.body) {
             Ok(v) => Ok(v),
             Err(EvalError::Control(cf)) if matches!(*cf, ControlFlow::Return(_)) => match *cf {
                 ControlFlow::Return(v) => Ok(v),
@@ -3183,6 +3221,7 @@ impl Interpreter {
             },
             Err(e) => Err(e),
         };
+        let final_self = self_env.and_then(|env| env.lock().expect("env lock").get_local("self"));
 
         // Restore environment
         self.env = prev_env;
@@ -3199,7 +3238,7 @@ impl Interpreter {
             self.record_fn_exit(&fn_name, ret_str.as_deref());
         }
 
-        result
+        result.map(|value| (value, final_self))
     }
 }
 

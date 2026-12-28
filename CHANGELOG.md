@@ -26,6 +26,27 @@ Several of them change what existing programs mean; those are listed under
   returned nothing.
 - **0.3 Bytecode VM.** Negating the smallest `i64` panicked in debug builds;
   it wraps, as in the interpreter.
+- **0.4 Interpreter: assignments.** An assignment to a part of a variable
+  deeper than one level (`g[i][j] = v`, `o.inner.v = v`, `ps[i].v = v`,
+  `o.items[0] = v`) changed a copy and dropped it. The value is now stored in
+  the variable. Assigning to an array element no longer copies the array
+  (20,000 assignments in a loop: 5.6 s before, 0.03 s now).
+- **0.4 Interpreter: `&mut self`.** A method declared with `&mut self` worked
+  on a copy of its receiver, so `c.inc()` never changed `c`. The value `self`
+  has when the call ends is stored back, also for a field or an element
+  (`w.counter.inc()`, `cs[1].inc()`) and through a trait object.
+- **0.4 Interpreter: collection methods.** `xs.push(v)`, `xs.insert(i, v)`,
+  `xs.remove(i)`, `xs.sort()`, `xs.reverse()`, `xs.dedup()`, `m.insert(k, v)`
+  and `m.remove(k)` written as statements had no effect. They now update the
+  variable. `xs.pop()` returned the last element without removing it; it
+  removes it.
+- **0.4 Interpreter: scopes.** After `break` or `continue` left a loop body
+  through a statement, the interpreter stayed in the scope of the body: a
+  variable shadowed in the body kept its inner value after the loop, and
+  every `continue` made later variable lookups slower (80,000 iterations did
+  not finish in 30 s).
+- **0.4 Interpreter: closures.** A closure that outlived the block it was
+  created in read its captured variables as `null`.
 
 ### Changed
 
@@ -40,6 +61,12 @@ Several of them change what existing programs mean; those are listed under
   before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
 - **0.3** The operand of `return` and `break` must start on the line of the
   keyword.
+- **0.4** Assigning to a part of a temporary value (`make().v = 1`) is a
+  run-time error (RE007). It used to do nothing.
+- **0.4** `xs = xs.push(v)` and `xs.push(v)` append without copying the array.
+  Used inside a larger expression (`let ys = xs.push(v)`), `push` and the
+  other collection methods still return a new collection and leave the
+  receiver unchanged. See `docs/STDLIB_SPEC.md` §2.2.
 - **0.3** Malformed number literals are errors (LE004) instead of being split
   into two tokens: `0b102`, `0o18`, `123abc`, and type suffixes such as
   `42i32`, which the specification showed but which were never implemented.
@@ -56,6 +83,16 @@ Several of them change what existing programs mean; those are listed under
   before a lexer, parser or analyzer change is merged.
 
 ### Known limits (open in the audit)
+
+- The analyzer does not yet require `let mut` for a variable that is changed
+  through an element or field assignment, a `&mut self` method or a collection
+  method written as a statement; only `x = v` is checked (audit `types-3`).
+- The interpreter fixes of 0.4 do not carry over to the other engines: the
+  bytecode VM and the two code generators do not run most programs with
+  struct methods or collection methods, and Cranelift has no block scopes
+  (audit `interp-vm-6`, `cranelift-5`, `cranelift-8`).
+- A `&mut self` method that appends to a field (`self.items.push(v)`) copies
+  that array once per call.
 
 - An integer literal above `i64::MAX` (decimal or hex) is still accepted and
   kept as its 64-bit pattern, so it prints and compares as a negative number.

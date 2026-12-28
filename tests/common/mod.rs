@@ -220,10 +220,12 @@ pub fn assert_rejects(engine: &str, outcome: Outcome, needle: &str) {
     }
 }
 
-/// Every listed engine must print `expected` for `source`.
+/// Every listed engine that this build contains must print `expected` for
+/// `source`.
 pub fn assert_engines_print(label: &str, source: &str, expected: &str, engines: &[Engine]) {
     let dir = Scratch::new(label);
-    for engine in engines {
+    let available = Engine::available();
+    for engine in engines.iter().filter(|e| available.contains(e)) {
         assert_prints(engine.name(), run(&dir, engine.flag(), source), expected);
     }
 }

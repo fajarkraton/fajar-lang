@@ -130,7 +130,24 @@ fn mode() -> i64 {
 
 ---
 
-## 4.3 Number Literals
+### 4.3 Assignment Targets and Receivers
+
+The left side of an assignment is a variable or a part of one, however deep:
+
+```ebnf
+place = IDENT { '.' IDENT | '[' expr ']' } ;
+```
+
+`grid[i][j] = v`, `o.inner.v += 1` and `ps[i].v = v` change the variable at
+the root (`grid`, `o`, `ps`). An index expression in the target is evaluated
+once. A target that is not a place, such as `make().v = 1`, is an error
+(RE007): the value would have nowhere to go.
+
+A method declared with `&mut self` changes the place it is called on:
+`c.inc()`, `w.counter.inc()` and `cs[1].inc()` update `c`, `w` and `cs`. Called
+on a temporary value (`make().inc()`), only the result of the call is kept.
+
+### 4.4 Number Literals
 
 ```ebnf
 INT_LIT   = DEC_DIGITS | '0x' HEX_DIGITS | '0b' BIN_DIGITS | '0o' OCT_DIGITS ;

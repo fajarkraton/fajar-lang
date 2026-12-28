@@ -9806,26 +9806,31 @@ impl Interpreter {
         let block_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
             &self.env,
         ))));
-        let prev_env = Arc::clone(&self.env);
-        self.env = block_env;
+        let prev_env = std::mem::replace(&mut self.env, block_env);
 
-        // Evaluate statements
+        let result = self.eval_block_body(stmts, tail_expr);
+
+        // Restore the scope on every way out of the block: its end, an
+        // error, and `return`, `break` or `continue`. The last three used to
+        // leave the interpreter in the scope of the block, so code after a
+        // loop read the variables of the loop body.
+        //
+        // The variables of the block are not cleared here: a closure created
+        // in the block may still hold its environment.
+        self.env = prev_env;
+        result
+    }
+
+    /// Evaluates the statements of a block and then its tail expression, in
+    /// the current scope.
+    fn eval_block_body(&mut self, stmts: &[Stmt], tail_expr: &Option<Box<Expr>>) -> EvalResult {
         for stmt in stmts {
             self.eval_stmt(stmt)?;
         }
-
-        // Evaluate tail expression (the block's value)
-        let result = match tail_expr {
-            Some(e) => self.eval_expr(e),
+        match tail_expr {
+            Some(e) => self.eval_own_statement(e),
             None => Ok(Value::Null),
-        };
-
-        // Drop owned locals at scope exit (simulates destructors)
-        self.env.lock().expect("env lock").drop_locals();
-
-        // Restore scope
-        self.env = prev_env;
-        result
+        }
     }
 
     /// Evaluates an if expression.
@@ -10115,95 +10120,56 @@ impl Interpreter {
 
     /// Evaluates an assignment expression.
     pub(super) fn eval_assign(&mut self, target: &Expr, op: AssignOp, value: &Expr) -> EvalResult {
-        let new_val = self.eval_expr(value)?;
-
-        match target {
-            Expr::Ident { name, .. } => {
-                let final_val = if op == AssignOp::Assign {
-                    new_val
-                } else {
-                    let old = self.eval_ident(name)?;
-                    self.apply_compound_assign(&old, op, &new_val)?
-                };
-                if !self.env.lock().expect("env lock").assign(name, final_val) {
-                    return Err(RuntimeError::UndefinedVariable(name.clone()).into());
-                }
-                Ok(Value::Null)
-            }
-            Expr::Index { object, index, .. } => {
-                let idx_val = self.eval_expr(index)?;
-                let obj_val = self.eval_expr(object)?;
-
-                match (&obj_val, &idx_val) {
-                    (Value::Array(arr), Value::Int(i)) => {
-                        let idx = *i as usize;
-                        if idx >= arr.len() {
-                            return Err(RuntimeError::IndexOutOfBounds {
-                                index: *i,
-                                collection: "array".into(),
-                                length: arr.len(),
-                            }
-                            .into());
-                        }
-                        let mut new_arr: Vec<Value> = (**arr).clone();
-                        let final_val = if op == AssignOp::Assign {
-                            new_val
-                        } else {
-                            self.apply_compound_assign(&arr[idx], op, &new_val)?
-                        };
-                        new_arr[idx] = final_val;
-                        // Re-assign the whole array back
-                        if let Expr::Ident { name, .. } = object.as_ref() {
-                            if !self
-                                .env
-                                .lock()
-                                .expect("env lock")
-                                .assign(name, Value::array_from_vec(new_arr))
-                            {
-                                return Err(RuntimeError::UndefinedVariable(name.clone()).into());
-                            }
-                        }
-                        Ok(Value::Null)
-                    }
-                    _ => Err(RuntimeError::InvalidAssignTarget.into()),
-                }
-            }
-            Expr::Field { object, field, .. } => {
-                let obj_val = self.eval_expr(object)?;
-                match obj_val {
-                    Value::Struct {
-                        name: sname,
-                        mut fields,
-                    } => {
-                        let final_val = if op == AssignOp::Assign {
-                            new_val
-                        } else {
-                            let old = fields
-                                .get(field)
-                                .ok_or(RuntimeError::TypeError(format!(
-                                    "struct '{sname}' has no field '{field}'"
-                                )))?
-                                .clone();
-                            self.apply_compound_assign(&old, op, &new_val)?
-                        };
-                        fields.insert(field.clone(), final_val);
-                        // Re-assign struct
-                        if let Expr::Ident { name, .. } = object.as_ref() {
-                            let new_struct = Value::Struct {
-                                name: sname,
-                                fields,
-                            };
-                            if !self.env.lock().expect("env lock").assign(name, new_struct) {
-                                return Err(RuntimeError::UndefinedVariable(name.clone()).into());
-                            }
-                        }
-                        Ok(Value::Null)
-                    }
-                    _ => Err(RuntimeError::InvalidAssignTarget.into()),
-                }
-            }
-            _ => Err(RuntimeError::InvalidAssignTarget.into()),
+        if op == AssignOp::Assign && self.append_in_place(target, value)? {
+            return Ok(Value::Null);
         }
+        let new_val = self.eval_expr(value)?;
+        // The target is a variable or a part of one, however deep
+        // (`g[i][j]`, `o.a.b`, `ps[i].v`): the value is stored inside that
+        // variable.
+        let place = self.target_place(target)?;
+        let stored = if op == AssignOp::Assign {
+            new_val
+        } else {
+            let old = self.read_place(&place)?;
+            self.apply_compound_assign(&old, op, &new_val)?
+        };
+        self.write_place(&place, stored)?;
+        Ok(Value::Null)
+    }
+
+    /// Handles `xs = xs.push(v)` for an array `xs` and returns `true` when it
+    /// did.
+    ///
+    /// The statement appends to `xs`, which is what `xs.push(v)` on its own
+    /// does without copying the array. Evaluated as an assignment, each
+    /// append copied the whole array: a loop of n appends took O(n²) steps.
+    fn append_in_place(&mut self, target: &Expr, value: &Expr) -> Result<bool, EvalError> {
+        let (
+            Expr::Ident { name, .. },
+            Expr::MethodCall {
+                receiver,
+                method,
+                args,
+                ..
+            },
+        ) = (target, value)
+        else {
+            return Ok(false);
+        };
+        let same_variable = matches!(receiver.as_ref(), Expr::Ident { name: r, .. } if r == name);
+        if !same_variable || method != "push" || args.len() != 1 {
+            return Ok(false);
+        }
+        let holds_array = matches!(
+            self.env.lock().expect("env lock").lookup(name),
+            Some(Value::Array(_))
+        );
+        if !holds_array {
+            return Ok(false);
+        }
+        self.eval_method_call_at(receiver, method, args, true)?;
+        Ok(true)
     }
 
     /// Applies a compound assignment operator (+=, -=, etc.).
@@ -10247,27 +10213,25 @@ impl Interpreter {
 
     /// Evaluates a match expression.
     pub(super) fn eval_match(&mut self, subject: &Expr, arms: &[MatchArm]) -> EvalResult {
+        self.eval_match_at(subject, arms, false)
+    }
+
+    /// Evaluates a match expression. With `own_statement` the match stands
+    /// on its own, and so does the arm that is chosen (see
+    /// [`Self::eval_own_statement`]).
+    pub(super) fn eval_match_at(
+        &mut self,
+        subject: &Expr,
+        arms: &[MatchArm],
+        own_statement: bool,
+    ) -> EvalResult {
         let subject_val = self.eval_expr(subject)?;
 
         for arm in arms {
             if let Some(bindings) = self.match_pattern(&arm.pattern, &subject_val) {
                 // Check guard if present
                 if let Some(guard) = &arm.guard {
-                    // Create scope with bindings for guard evaluation
-                    let guard_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
-                        &self.env,
-                    ))));
-                    for (k, v) in &bindings {
-                        guard_env
-                            .lock()
-                            .expect("env lock")
-                            .define(k.clone(), v.clone());
-                    }
-                    let prev = Arc::clone(&self.env);
-                    self.env = guard_env;
-                    let guard_val = self.eval_expr(guard)?;
-                    self.env = prev;
-                    if !guard_val.is_truthy() {
+                    if !self.guard_holds(guard, &bindings)? {
                         continue;
                     }
                 }
@@ -10279,9 +10243,12 @@ impl Interpreter {
                 for (k, v) in bindings {
                     arm_env.lock().expect("env lock").define(k, v);
                 }
-                let prev = Arc::clone(&self.env);
-                self.env = arm_env;
-                let result = self.eval_expr(&arm.body);
+                let prev = std::mem::replace(&mut self.env, arm_env);
+                let result = if own_statement {
+                    self.eval_own_statement(&arm.body)
+                } else {
+                    self.eval_expr(&arm.body)
+                };
                 self.env = prev;
                 return result;
             }
@@ -10289,6 +10256,28 @@ impl Interpreter {
 
         // No arm matched
         Ok(Value::Null)
+    }
+
+    /// Evaluates the guard of a match arm in a scope that holds the bindings
+    /// of the arm's pattern.
+    fn guard_holds(
+        &mut self,
+        guard: &Expr,
+        bindings: &HashMap<String, Value>,
+    ) -> Result<bool, EvalError> {
+        let guard_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
+            &self.env,
+        ))));
+        for (k, v) in bindings {
+            guard_env
+                .lock()
+                .expect("env lock")
+                .define(k.clone(), v.clone());
+        }
+        let prev = std::mem::replace(&mut self.env, guard_env);
+        let guard_val = self.eval_expr(guard);
+        self.env = prev;
+        Ok(guard_val?.is_truthy())
     }
 
     /// Attempts to match a value against a pattern.
@@ -10573,7 +10562,12 @@ impl Interpreter {
     /// Evaluates field access: `obj.field`.
     pub(super) fn eval_field(&mut self, object: &Expr, field: &str) -> EvalResult {
         let obj = self.eval_expr(object)?;
-        match &obj {
+        Self::field_of(&obj, field)
+    }
+
+    /// Returns the field `field` of the value `obj`.
+    pub(super) fn field_of(obj: &Value, field: &str) -> EvalResult {
+        match obj {
             Value::Struct { name, fields } => fields.get(field).cloned().ok_or_else(|| {
                 RuntimeError::TypeError(format!("struct '{name}' has no field '{field}'")).into()
             }),
@@ -10618,8 +10612,12 @@ impl Interpreter {
     pub(super) fn eval_index(&mut self, object: &Expr, index: &Expr) -> EvalResult {
         let obj = self.eval_expr(object)?;
         let idx = self.eval_expr(index)?;
+        Self::index_of(&obj, &idx)
+    }
 
-        match (&obj, &idx) {
+    /// Returns the element of the value `obj` at the index `idx`.
+    pub(super) fn index_of(obj: &Value, idx: &Value) -> EvalResult {
+        match (obj, idx) {
             (Value::Array(arr), Value::Int(i)) => {
                 let idx_usize = *i as usize;
                 arr.get(idx_usize).cloned().ok_or_else(|| {

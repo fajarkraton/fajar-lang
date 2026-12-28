@@ -5,43 +5,218 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::interpreter::value::{IteratorValue, LayerValue, Value};
-use crate::parser::ast::{CallArg, Expr};
+use crate::interpreter::value::{FnValue, IteratorValue, LayerValue, Value};
+use crate::parser::ast::{CallArg, Expr, TypeExpr};
 use crate::runtime::ml::tensor_ops;
 
+use super::place::Place;
 use super::{EvalError, EvalResult, Interpreter, RuntimeError};
 
+/// Returns `true` for the builtin methods that return their receiver with a
+/// change applied: the ones a program calls for their effect.
+fn returns_changed_receiver(obj: &Value, method: &str) -> bool {
+    matches!(
+        (obj, method),
+        (
+            Value::Array(_),
+            "push" | "insert" | "remove" | "sort" | "reverse" | "rev" | "dedup"
+        ) | (Value::Map(_), "insert" | "remove")
+    )
+}
+
+/// Returns `true` for a method declared with `&mut self`: one that changes
+/// the value it is called on.
+fn changes_self(fv: &FnValue) -> bool {
+    fv.params.first().is_some_and(|p| {
+        p.name == "self" && matches!(p.ty, TypeExpr::Reference { mutable: true, .. })
+    })
+}
+
 impl Interpreter {
-    /// Evaluates a method call: `obj.method(args)`.
+    /// Evaluates a method call that is used as a value: `obj.method(args)`.
     pub(crate) fn eval_method_call(
         &mut self,
         receiver: &Expr,
         method: &str,
         args: &[CallArg],
     ) -> EvalResult {
-        let obj = self.eval_expr(receiver)?;
+        self.eval_method_call_at(receiver, method, args, false)
+    }
+
+    /// Evaluates a method call. `own_statement` says that the call stands on
+    /// its own (see [`Self::eval_own_statement`]).
+    ///
+    /// The receiver is evaluated together with its place, the variable or
+    /// part of a variable it names, because some methods change their
+    /// receiver:
+    ///
+    /// - a method declared with `&mut self`: the value `self` has when the
+    ///   call ends is stored back into the receiver;
+    /// - `pop` on an array: the receiver loses its last element;
+    /// - the builtin methods that return the changed collection (`push`,
+    ///   `insert`, `remove`, `sort`, `reverse`, `dedup` on an array; `insert`
+    ///   and `remove` on a map), when the call stands on its own: the result
+    ///   is stored back, so `xs.push(v)` means `xs = xs.push(v)`. Used as a
+    ///   value inside a larger expression they leave the receiver unchanged.
+    ///
+    /// A receiver without a place (the result of a call, a literal) is a
+    /// temporary value: only the result of the call is kept.
+    pub(super) fn eval_method_call_at(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        args: &[CallArg],
+        own_statement: bool,
+    ) -> EvalResult {
+        let (obj, place) = self.eval_place_expr(receiver)?;
         let mut arg_vals = Vec::with_capacity(args.len());
         for arg in args {
             arg_vals.push(self.eval_expr(&arg.value)?);
         }
 
-        // Check impl methods first — look up by struct name
+        // A method of an `impl` block.
         if let Value::Struct { name, .. } = &obj {
             let key = (name.clone(), method.to_string());
             if let Some(fv) = self.impl_methods.get(&key).cloned() {
-                // Instance method: prepend receiver as `self` argument
-                let has_self = fv.params.first().is_some_and(|p| p.name == "self");
-                let call_args = if has_self {
-                    let mut all = vec![obj];
-                    all.extend(arg_vals);
-                    all
-                } else {
-                    arg_vals
-                };
-                return self.call_function(&fv, call_args);
+                return self.call_impl_method(&fv, obj, arg_vals, place.as_ref());
             }
         }
 
+        // A `&mut self` method called through a trait object.
+        if let Value::TraitObject { vtable, .. } = &obj {
+            if let Some(fv) = vtable.get(method).filter(|fv| changes_self(fv)).cloned() {
+                return self.call_mut_self_trait_method(&fv, obj, arg_vals, place.as_ref());
+            }
+        }
+
+        // `pop`, and `push` standing on its own, change the array where it
+        // is stored.
+        let obj = match (obj, method, arg_vals.len(), &place) {
+            (Value::Array(items), "pop", 0, _) => {
+                return self.pop_in_place(items, place.as_ref());
+            }
+            (Value::Array(items), "push", 1, Some(place)) if own_statement => {
+                let value = arg_vals.pop().unwrap_or(Value::Null);
+                return self.push_in_place(items, value, place);
+            }
+            (obj, ..) => obj,
+        };
+
+        let stores_result = own_statement && returns_changed_receiver(&obj, method);
+        let result = self.call_method_on(obj, method, arg_vals)?;
+        if let (true, Some(place)) = (stores_result, place) {
+            self.write_place(&place, result.clone())?;
+        }
+        Ok(result)
+    }
+
+    /// Calls the impl method `fv` on the struct value `obj`, which was read
+    /// from `place`.
+    ///
+    /// A method declared with `&mut self` works on its own copy of the
+    /// receiver, like every call: the value `self` has when the call ends is
+    /// stored back into `place`.
+    fn call_impl_method(
+        &mut self,
+        fv: &FnValue,
+        obj: Value,
+        arg_vals: Vec<Value>,
+        place: Option<&Place<'_>>,
+    ) -> EvalResult {
+        if fv.params.first().is_none_or(|p| p.name != "self") {
+            // No `self` parameter: an associated function called on a value.
+            return self.call_function(fv, arg_vals);
+        }
+        let mut call_args = Vec::with_capacity(arg_vals.len() + 1);
+        call_args.push(obj);
+        call_args.extend(arg_vals);
+        if !changes_self(fv) {
+            return self.call_function(fv, call_args);
+        }
+        let (result, changed) = self.call_function_keeping(fv, call_args, true)?;
+        if let (Some(place), Some(changed)) = (place, changed) {
+            self.write_place(place, changed)?;
+        }
+        Ok(result)
+    }
+
+    /// Calls the `&mut self` method `fv` on the value inside the trait object
+    /// `object`, which was read from `place`, and stores the object back with
+    /// the value `self` has when the call ends.
+    fn call_mut_self_trait_method(
+        &mut self,
+        fv: &FnValue,
+        object: Value,
+        arg_vals: Vec<Value>,
+        place: Option<&Place<'_>>,
+    ) -> EvalResult {
+        let Value::TraitObject {
+            trait_name,
+            concrete,
+            concrete_type,
+            vtable,
+        } = object
+        else {
+            return Err(RuntimeError::TypeError("not a trait object".into()).into());
+        };
+        let mut call_args = Vec::with_capacity(arg_vals.len() + 1);
+        call_args.push(*concrete);
+        call_args.extend(arg_vals);
+        let (result, changed) = self.call_function_keeping(fv, call_args, true)?;
+        if let (Some(place), Some(changed)) = (place, changed) {
+            let object = Value::TraitObject {
+                trait_name,
+                concrete: Box::new(changed),
+                concrete_type,
+                vtable,
+            };
+            self.write_place(place, object)?;
+        }
+        Ok(result)
+    }
+
+    /// `xs.pop()`: removes the last element of the array `items`, which was
+    /// read from `place`, and returns it; null for an empty array.
+    fn pop_in_place(
+        &mut self,
+        mut items: Arc<Vec<Value>>,
+        place: Option<&Place<'_>>,
+    ) -> EvalResult {
+        // The variable gives up its copy first, so that the array is changed
+        // where it is instead of being copied.
+        if let Some(place) = place {
+            self.write_place(place, Value::Null)?;
+        }
+        let last = Arc::make_mut(&mut items).pop().unwrap_or(Value::Null);
+        if let Some(place) = place {
+            self.write_place(place, Value::Array(items))?;
+        }
+        Ok(last)
+    }
+
+    /// `xs.push(v)` standing on its own: appends `value` to the array
+    /// `items`, which was read from `place`, and returns the array.
+    fn push_in_place(
+        &mut self,
+        mut items: Arc<Vec<Value>>,
+        value: Value,
+        place: &Place<'_>,
+    ) -> EvalResult {
+        // The variable gives up its copy first, so that the array is
+        // extended where it is instead of being copied: appending n
+        // elements one by one then takes O(n) steps, not O(n²).
+        self.write_place(place, Value::Null)?;
+        Arc::make_mut(&mut items).push(value);
+        let array = Value::Array(items);
+        self.write_place(place, array.clone())?;
+        Ok(array)
+    }
+
+    /// Calls `method` on the value `obj` with the evaluated arguments.
+    ///
+    /// Methods of `impl` blocks on struct values are dispatched by the caller
+    /// ([`Self::eval_method_call_at`]); everything else is here.
+    fn call_method_on(&mut self, obj: Value, method: &str, arg_vals: Vec<Value>) -> EvalResult {
         // Trait object dynamic dispatch — look up method in vtable
         if let Value::TraitObject {
             vtable, concrete, ..
