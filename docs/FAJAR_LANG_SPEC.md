@@ -140,7 +140,9 @@ Automotive (ADAS), aerospace, medical AI — di mana compile-time guarantees buk
 
 ### 2.3 Literals
 
-> **Default types:** Integer literals default to `i64`. Float literals default to `f64`. Suffixes (`42i32`, `3.14f32`) can override.
+> **Default types:** Integer literals default to `i64`. Float literals default to `f64`. Type suffixes (`42i32`, `3.14f32`) are **not supported** and are rejected (LE004): annotate the binding (`let x: i32 = 42`) or convert (`42 as i32`).
+>
+> A number literal ends where its digits end: `0b102`, `0o18` and `123abc` are errors (LE004). An integer literal must fit in 64 bits; a value above `i64::MAX` is kept as that 64-bit pattern (`0xFFFF_FFFF_FFFF_FFFF` reads as `-1`). A float literal must be finite (`1e999` is LE006).
 
 **Integer Literals**
 
@@ -157,8 +159,6 @@ Automotive (ADAS), aerospace, medical AI — di mana compile-time guarantees buk
 **Float Literals**
 
 > 3.14
->
-> 2.718f32 // explicit f32 suffix
 >
 > 1.0e-4 // scientific notation
 

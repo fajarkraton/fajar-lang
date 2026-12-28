@@ -288,7 +288,9 @@ impl VM {
             Op::Neg => {
                 let v = self.pop()?;
                 match v {
-                    Value::Int(n) => self.push(Value::Int(-n)),
+                    // Wraps, as the interpreter does: `-n` panics in a debug
+                    // build when `n` is the smallest i64.
+                    Value::Int(n) => self.push(Value::Int(n.wrapping_neg())),
                     Value::Float(f) => self.push(Value::Float(-f)),
                     _ => {
                         return Err(RuntimeError::TypeError(format!(

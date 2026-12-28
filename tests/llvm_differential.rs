@@ -7,10 +7,8 @@
 //! which is how the defects below reached users (HONEST_AUDIT_V37 Phase 0.2:
 //! llvm-1, llvm-2, llvm-3, backend-matrix-1).
 //!
-//! Each run is a separate process with a watchdog, because the failure modes
-//! of a miscompile are a loop that never ends and a crash: in-process, the
-//! first would hang the suite and the second would take the whole test binary
-//! down. On Unix the child also gets an address-space limit.
+//! Each run is a separate, memory-capped process with a watchdog; the harness
+//! is in `tests/common/mod.rs`.
 //!
 //! Programs print their result and return 0 from `main`, so that nothing
 //! depends on how a backend reports `main`'s return value.
@@ -19,144 +17,9 @@
 
 #![cfg(feature = "llvm")]
 
-use std::io::Read;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+mod common;
 
-/// Hang detector for one run. The programs below finish in milliseconds; a
-/// run that is still going after this long is looping forever. This is not a
-/// performance assertion (CLAUDE.md §6.7): it is several thousand times the
-/// expected run time.
-const WATCHDOG: Duration = Duration::from_secs(60);
-
-/// Address-space limit for a child, in kB (Unix only). A debug `fj` needs
-/// about 0.7 GB just to start.
-const CHILD_MEM_KB: u64 = 4_000_000;
-
-/// What one run of `fj` did.
-#[derive(Debug)]
-enum Outcome {
-    /// The process ended by itself.
-    Exited {
-        success: bool,
-        stdout: String,
-        stderr: String,
-    },
-    /// The watchdog killed it.
-    TimedOut,
-}
-
-/// A scratch directory that is removed when the test ends.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(label: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "fj_llvm_differential_{}_{label}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("create scratch dir");
-        Scratch(dir)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Builds the command `fj <args...>`, memory-capped on Unix.
-fn fj_command(args: &[&str]) -> Command {
-    let fj = env!("CARGO_BIN_EXE_fj");
-    if cfg!(unix) {
-        let mut cmd = Command::new("sh");
-        cmd.arg("-c")
-            .arg(format!("ulimit -v {CHILD_MEM_KB}; exec \"$0\" \"$@\""))
-            .arg(fj)
-            .args(args);
-        cmd
-    } else {
-        let mut cmd = Command::new(fj);
-        cmd.args(args);
-        cmd
-    }
-}
-
-/// Runs `fj run [mode] <program>` in `dir` under the watchdog.
-fn run(dir: &Scratch, mode: Option<&str>, source: &str) -> Outcome {
-    let file = dir.0.join("program.fj");
-    std::fs::write(&file, source).expect("write program");
-    let file = file.to_str().expect("utf-8 path");
-    let mut args = vec!["run"];
-    args.extend(mode);
-    args.push(file);
-    run_fj(dir, &args)
-}
-
-/// Runs `fj <args...>` in `dir` under the watchdog.
-fn run_fj(dir: &Scratch, args: &[&str]) -> Outcome {
-    let mut child = fj_command(args)
-        .current_dir(&dir.0)
-        .env("HOME", &dir.0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn fj");
-
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait().expect("poll fj") {
-            Some(status) => break status,
-            None if started.elapsed() > WATCHDOG => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Outcome::TimedOut;
-            }
-            None => std::thread::sleep(Duration::from_millis(5)),
-        }
-    };
-
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        let _ = pipe.read_to_string(&mut stdout);
-    }
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_string(&mut stderr);
-    }
-    Outcome::Exited {
-        success: status.success(),
-        stdout,
-        stderr,
-    }
-}
-
-/// `engine` must have exited successfully and printed `expected`.
-fn assert_prints(engine: &str, outcome: Outcome, expected: &str) {
-    match outcome {
-        Outcome::TimedOut => panic!(
-            "{engine}: still running after {WATCHDOG:?} (a loop that never ends?); expected {expected:?}"
-        ),
-        Outcome::Exited {
-            success,
-            stdout,
-            stderr,
-        } => {
-            assert!(
-                success,
-                "{engine}: failed; expected {expected:?}.\nstdout: {stdout}\nstderr: {stderr}"
-            );
-            assert_eq!(
-                stdout.trim(),
-                expected,
-                "{engine}: wrong output.\nstderr: {stderr}"
-            );
-        }
-    }
-}
+use common::{Outcome, Scratch, assert_prints, run, run_fj};
 
 /// The interpreter and the LLVM JIT must both print `expected`.
 fn assert_both(label: &str, source: &str, expected: &str) {

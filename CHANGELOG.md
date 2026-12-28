@@ -2,6 +2,66 @@
 
 All notable changes to Fajar Lang are documented here.
 
+## [Unreleased] — V37 Phase 0: stop silent damage (branch `fix/v37-phase0`)
+
+Repairs from `docs/HONEST_AUDIT_V37.md`, in the order of its Phase 0 table.
+Several of them change what existing programs mean; those are listed under
+**Changed**.
+
+### Fixed
+
+- **0.1 Front end on every path.** `fj run --vm`, `--jit`, `--native`,
+  `--llvm`, `fj build` and `fj build --backend llvm` did not run the analyzer:
+  a program that `fj check` rejects (KE003, SE004, SE007) was compiled and
+  run. All of them now go through one lex, parse, analyze function.
+- **0.2 LLVM backend** (the one FajarOS is built with): compound assignment
+  (`+=` … `>>=`) stored the right-hand side and ignored the operator; `!` on a
+  bool was a bitwise not; a guard on a binding or wildcard match arm was never
+  evaluated; a `let` in a block replaced the outer variable of the same name;
+  a `let` or `match` in a loop grew the stack until it overflowed; integers
+  narrower than 64 bits overwrote their neighbours and lost their sign.
+- **0.3 Parser.** `x => return v` in a `match` was read as `x => v`: the
+  function did not return. `-1` on its own line after a `let` or a call was
+  read as a subtraction from the line before, so a function ending in `-1`
+  returned nothing.
+- **0.3 Bytecode VM.** Negating the smallest `i64` panicked in debug builds;
+  it wraps, as in the interpreter.
+
+### Changed
+
+- **0.2** A bare-metal (`--no-std`) LLVM build that contains a method call or
+  an assignment target the backend cannot lower now **fails**. It used to
+  compile the call to the constant `0` and to drop the assignment.
+- **0.3** `=> break` and `=> continue` are accepted as match arms (they were
+  syntax errors).
+- **0.3** At the start of a line, `-`, `*`, `&` and `|` written directly
+  against their operand (`-1`, `*p = v`, `&x`, `|a| a + 1`) start a new
+  statement. Followed by a space they continue the expression from the line
+  before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
+- **0.3** The operand of `return` and `break` must start on the line of the
+  keyword.
+- **0.3** Malformed number literals are errors (LE004) instead of being split
+  into two tokens: `0b102`, `0o18`, `123abc`, and type suffixes such as
+  `42i32`, which the specification showed but which were never implemented.
+  A float literal too large for `f64` (`1e999`) is LE006 instead of infinity.
+
+### Added
+
+- `tests/cli_frontend_gate.rs`, `tests/llvm_differential.rs`,
+  `tests/engine_differential.rs`: programs run by the real `fj` binary, one
+  memory-capped process per run with a watchdog, on every engine the build
+  contains.
+- `scripts/corpus_diff.py`: compares the parse trees or the diagnostics of two
+  `fj` binaries over every `.fj` file of any number of repositories. Run it
+  before a lexer, parser or analyzer change is merged.
+
+### Known limits (open in the audit)
+
+- An integer literal above `i64::MAX` (decimal or hex) is still accepted and
+  kept as its 64-bit pattern, so it prints and compares as a negative number.
+  The FajarOS kernel relies on this for generated machine-code words; it
+  changes when unsigned 64-bit arithmetic is implemented (audit `types-6`).
+
 ## [v36.0.0] — 2026-05-13 🪓 Compass §5 closure — wasi_p2 + distributed extracted — major
 
 Long-tail subsystems `src/wasi_p2/` and `src/distributed/` extracted

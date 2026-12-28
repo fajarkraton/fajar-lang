@@ -14,6 +14,13 @@ impl Parser {
 
             let kind = self.peek_kind().clone();
 
+            // ── Prefix operator at the start of a line ──
+            // `-1`, `*p = v`, `&x` and `|a| a + 1` on a new line start a new
+            // statement; they do not continue this expression.
+            if self.at_line_leading_prefix_operator(&kind) {
+                break;
+            }
+
             // ── Postfix operators ──
             if let Some((l_bp, ())) = postfix_binding_power(&kind) {
                 if l_bp < min_bp {
@@ -181,6 +188,24 @@ impl Parser {
 
             let operand = self.parse_expr(r_bp)?;
             let span = Span::new(token.span.start, operand.span().end);
+            // `-9223372036854775808` is the only way to write the smallest
+            // i64: the literal alone is one above the largest and is kept as
+            // that 64-bit pattern. It becomes one literal, so that no engine
+            // negates it at run time.
+            if matches!(op, UnaryOp::Neg)
+                && matches!(
+                    operand,
+                    Expr::Literal {
+                        kind: LiteralKind::Int(i64::MIN),
+                        ..
+                    }
+                )
+            {
+                return Ok(Expr::Literal {
+                    kind: LiteralKind::Int(i64::MIN),
+                    span,
+                });
+            }
             return Ok(Expr::Unary {
                 op,
                 operand: Box::new(operand),
@@ -378,19 +403,22 @@ impl Parser {
             // Closure: |params| body
             TokenKind::Pipe | TokenKind::PipePipe => self.parse_closure_expr(),
 
-            // Return/break/continue as expressions
-            TokenKind::Return => {
-                let stmt = self.parse_return_stmt()?;
-                match stmt {
-                    Stmt::Return { value, span } => Ok(value.map_or(
-                        Expr::Literal {
-                            kind: LiteralKind::Null,
-                            span,
-                        },
-                        |v| *v,
-                    )),
-                    _ => unreachable!(),
-                }
+            // `return`, `break` and `continue` in expression position, as
+            // in `x => return v`. The expression is a block that holds the
+            // statement, so every backend sees an ordinary statement; the
+            // block has no value because the statement never completes.
+            TokenKind::Return | TokenKind::Break | TokenKind::Continue => {
+                let stmt = match token.kind {
+                    TokenKind::Return => self.parse_return_stmt()?,
+                    TokenKind::Break => self.parse_break_stmt()?,
+                    _ => self.parse_continue_stmt()?,
+                };
+                let span = Span::new(token.span.start, self.prev_span().end);
+                Ok(Expr::Block {
+                    stmts: vec![stmt],
+                    expr: None,
+                    span,
+                })
             }
 
             // V19: Macro metavariable `$x` — only valid inside macro_rules! body

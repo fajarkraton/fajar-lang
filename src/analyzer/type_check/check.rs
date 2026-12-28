@@ -2397,6 +2397,10 @@ impl TypeChecker {
                 self.release_dead_borrows_nll(e.span().start);
                 self.check_expr(e)
             }
+            // A block that ends in `return`, `break` or `continue` never
+            // yields a value: `match x { 0 => { return 1 } _ => 7 }` has the
+            // type of its other arm.
+            None if diverged => Type::Never,
             None => Type::Void,
         };
         // C4: Drop order validation — in strict mode, check that borrow
@@ -2530,7 +2534,12 @@ impl TypeChecker {
                     hint: None,
                 });
             }
-            then_ty
+            // A branch that never completes does not decide the type.
+            if matches!(then_ty, Type::Never) {
+                else_ty
+            } else {
+                then_ty
+            }
         } else {
             // No else branch — implicit else is no-op (pre_snap state)
             if then_terminates {
@@ -2709,7 +2718,9 @@ impl TypeChecker {
                 self.check_expr(guard);
             }
             let arm_ty = self.check_expr(&arm.body);
-            if result_ty.is_none() {
+            // An arm that never completes (`=> return v`, `=> break`) does
+            // not decide the type of the match.
+            if matches!(result_ty, None | Some(Type::Never)) {
                 result_ty = Some(arm_ty);
             }
             self.symbols.pop_scope();

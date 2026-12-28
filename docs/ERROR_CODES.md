@@ -39,9 +39,9 @@ Number: 3-digit sequential (001, 002, ...)
 | LE001 | UnexpectedChar | Karakter tidak dikenali | `@ #` di posisi salah |
 | LE002 | UnterminatedString | String literal tidak ditutup | `"hello` (tanpa closing `"`) |
 | LE003 | UnterminatedComment | Block comment tidak ditutup | `/*` tanpa `*/` |
-| LE004 | InvalidNumberLiteral | Format angka salah | `0xGG`, `0b12` |
+| LE004 | InvalidNumberLiteral | Format angka salah: digit di luar basis, huruf yang menempel pada angka, atau sufiks tipe (belum didukung) | `0xGG`, `0b12`, `0o18`, `123abc`, `42i32` |
 | LE005 | InvalidEscape | Escape sequence tidak valid | `"\q"` (bukan `\n`, `\t`, dll) |
-| LE006 | NumberOverflow | Integer literal melebihi batas | `99999999999999999999` |
+| LE006 | NumberOverflow | Literal angka melebihi batas: integer lebih dari 64 bit, atau float di luar jangkauan `f64` | `99999999999999999999`, `1e999` |
 | LE007 | EmptyCharLiteral | Char literal kosong | `''` (tanpa karakter) |
 | LE008 | MultiCharLiteral | Char literal > 1 karakter | `'ab'` |
 

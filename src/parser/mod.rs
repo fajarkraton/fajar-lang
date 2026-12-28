@@ -406,6 +406,51 @@ impl Parser {
         }
     }
 
+    /// Returns `true` when the current token, of kind `kind`, is a prefix
+    /// operator that starts a new statement.
+    ///
+    /// `-`, `*`, `&` and `|` are infix operators and prefix operators
+    /// (negation, dereference, reference, closure parameters). When one of
+    /// them is the first token on its line and is written directly against
+    /// the token after it (`-1`, `*p = v`, `&x`, `|a| a + 1`), it is the prefix
+    /// form and the previous statement has ended. Followed by whitespace
+    /// (`- b`, `| FLAG`) it is the infix form and continues the expression
+    /// from the line before.
+    ///
+    /// Without this rule a function that ends in `-1` after a `let` returned
+    /// nothing, because the line was read as `let a = <value> - 1`.
+    fn at_line_leading_prefix_operator(&self, kind: &TokenKind) -> bool {
+        if !matches!(
+            kind,
+            TokenKind::Minus | TokenKind::Star | TokenKind::Amp | TokenKind::Pipe
+        ) {
+            return false;
+        }
+        let token = self.peek();
+        token.line > self.prev_line() && token.span.end == self.peek_at(1).span.start
+    }
+
+    /// Returns `true` when the operand of a `return` or `break` on line
+    /// `keyword_line` follows: the next token is on that line and does not
+    /// close the construct the keyword is in.
+    ///
+    /// The operand must start on the line of the keyword. Otherwise the next
+    /// statement, or the next arm of a `match` (commas between arms are
+    /// optional), would be taken for the operand.
+    fn operand_follows_on_line(&self, keyword_line: u32) -> bool {
+        let next = self.peek();
+        !self.at_eof()
+            && next.line == keyword_line
+            && !matches!(
+                next.kind,
+                TokenKind::Semi
+                    | TokenKind::RBrace
+                    | TokenKind::Comma
+                    | TokenKind::RParen
+                    | TokenKind::RBracket
+            )
+    }
+
     // ── Program ────────────────────────────────────────────────────────
 
     /// Parses the entire program.
@@ -959,6 +1004,328 @@ mod tests {
             Item::Stmt(Stmt::Expr { expr, .. }) => *expr,
             _ => panic!("expected expression statement, got {:?}", item),
         }
+    }
+
+    /// Helper: the statements and the tail expression of the first function.
+    fn fn_body(source: &str) -> (Vec<Stmt>, Option<Box<Expr>>) {
+        match first_item(source) {
+            Item::FnDef(f) => match *f.body {
+                Expr::Block { stmts, expr, .. } => (stmts, expr),
+                other => panic!("expected a block body, got {other:?}"),
+            },
+            other => panic!("expected a function, got {other:?}"),
+        }
+    }
+
+    /// Helper: the arms of the `match` that is the first statement of the
+    /// first function.
+    fn first_match_arms(source: &str) -> Vec<MatchArm> {
+        let (stmts, tail) = fn_body(source);
+        let first = match stmts.into_iter().next() {
+            Some(Stmt::Expr { expr, .. }) => Some(expr),
+            Some(other) => panic!("expected an expression statement, got {other:?}"),
+            None => tail,
+        };
+        match first.map(|e| *e) {
+            Some(Expr::Match { arms, .. }) => arms,
+            other => panic!("expected a match, got {other:?}"),
+        }
+    }
+
+    /// Helper: the single statement of the block `expr`, which must have no
+    /// tail expression.
+    fn only_stmt(expr: &Expr) -> &Stmt {
+        match expr {
+            Expr::Block {
+                stmts, expr: None, ..
+            } if stmts.len() == 1 => &stmts[0],
+            other => panic!("expected a block with one statement, got {other:?}"),
+        }
+    }
+
+    // ── V37 Phase 0.3: return / break / continue as expressions ────────
+    //
+    // HONEST_AUDIT_V37 frontend-2: `X => return v` was parsed as the bare
+    // expression `v`, so the function did not return.
+
+    #[test]
+    fn return_in_a_match_arm_is_kept_as_a_return_statement() {
+        let arms = first_match_arms(
+            "fn f(x: i64) -> i64 {\n    match x {\n        0 => return 100,\n        _ => {}\n    }\n    7\n}",
+        );
+        match only_stmt(&arms[0].body) {
+            Stmt::Return {
+                value: Some(value), ..
+            } => assert!(
+                matches!(
+                    **value,
+                    Expr::Literal {
+                        kind: LiteralKind::Int(100),
+                        ..
+                    }
+                ),
+                "{value:?}"
+            ),
+            other => panic!("expected `return 100`, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn return_without_a_value_in_a_match_arm_is_kept_as_a_return_statement() {
+        let arms = first_match_arms(
+            "fn f(x: i64) {\n    match x {\n        0 => return,\n        _ => {}\n    }\n}",
+        );
+        assert!(
+            matches!(only_stmt(&arms[0].body), Stmt::Return { value: None, .. }),
+            "{:?}",
+            arms[0].body
+        );
+    }
+
+    #[test]
+    fn break_and_continue_are_accepted_as_match_arm_bodies() {
+        let arms = first_match_arms(
+            "fn f(i: i64) {\n    match i {\n        3 => continue,\n        6 => break,\n        _ => {}\n    }\n}",
+        );
+        assert!(
+            matches!(only_stmt(&arms[0].body), Stmt::Continue { .. }),
+            "{:?}",
+            arms[0].body
+        );
+        assert!(
+            matches!(only_stmt(&arms[1].body), Stmt::Break { .. }),
+            "{:?}",
+            arms[1].body
+        );
+    }
+
+    #[test]
+    fn bare_return_break_and_continue_end_a_match_arm_at_the_end_of_the_line() {
+        // Commas between arms are optional, so the next arm must not be
+        // taken for the operand of `return` or `break`.
+        let arms = first_match_arms(
+            "fn f(i: i64) {\n    match i {\n        1 => return\n        2 => break\n        3 => continue\n        _ => {}\n    }\n}",
+        );
+        assert_eq!(arms.len(), 4, "{arms:?}");
+        assert!(
+            matches!(only_stmt(&arms[0].body), Stmt::Return { value: None, .. }),
+            "{:?}",
+            arms[0].body
+        );
+        assert!(
+            matches!(only_stmt(&arms[1].body), Stmt::Break { value: None, .. }),
+            "{:?}",
+            arms[1].body
+        );
+        assert!(
+            matches!(only_stmt(&arms[2].body), Stmt::Continue { .. }),
+            "{:?}",
+            arms[2].body
+        );
+    }
+
+    #[test]
+    fn a_return_value_must_start_on_the_line_of_the_return() {
+        let (stmts, tail) = fn_body("fn f() {\n    return\n    5\n}");
+        assert!(
+            matches!(stmts.as_slice(), [Stmt::Return { value: None, .. }]),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Literal {
+                    kind: LiteralKind::Int(5),
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_return_value_on_the_line_of_the_return_is_its_operand() {
+        let (stmts, _) = fn_body("fn f() -> i64 {\n    return 5\n}");
+        assert!(
+            matches!(stmts.as_slice(), [Stmt::Return { value: Some(_), .. }]),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
+    fn the_smallest_i64_is_one_literal() {
+        // 9223372036854775808 alone is one above the largest i64; negated it
+        // is the smallest. No engine should have to negate it at run time.
+        let expr = parse_expr_ok("-9223372036854775808");
+        assert!(
+            matches!(
+                expr,
+                Expr::Literal {
+                    kind: LiteralKind::Int(i64::MIN),
+                    ..
+                }
+            ),
+            "{expr:?}"
+        );
+    }
+
+    // ── V37 Phase 0.3: a line that starts with a prefix operator ───────
+    //
+    // HONEST_AUDIT_V37 frontend-3: `-`, `*`, `&` and `|` at the start of a
+    // line were taken as binary operators and glued the line onto the
+    // previous statement. Written directly against their operand they are
+    // prefix operators and start a new statement; followed by a space they
+    // continue the expression, as before.
+
+    #[test]
+    fn a_negative_literal_on_its_own_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn g() -> i64 {\n    let a = 5\n    -1\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Literal { kind: LiteralKind::Int(5), .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Unary {
+                    op: UnaryOp::Neg,
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_negative_literal_after_a_call_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn g() -> i64 {\n    count()\n    -1\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Expr { expr, .. }] if matches!(**expr, Expr::Call { .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Unary {
+                    op: UnaryOp::Neg,
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_dereference_at_the_start_of_a_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn h(p: i64, b: i64) {\n    let a = b\n    *p = a\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }] if matches!(**value, Expr::Ident { .. })
+            ),
+            "{stmts:?}"
+        );
+        match tail.as_deref() {
+            Some(Expr::Assign { target, .. }) => assert!(
+                matches!(
+                    **target,
+                    Expr::Unary {
+                        op: UnaryOp::Deref,
+                        ..
+                    }
+                ),
+                "{target:?}"
+            ),
+            other => panic!("expected an assignment through `*p`, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_reference_at_the_start_of_a_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn r(b: i64) {\n    let a = b\n    &a\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }] if matches!(**value, Expr::Ident { .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Unary {
+                    op: UnaryOp::Ref,
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_closure_at_the_start_of_a_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn k() {\n    let n = 5\n    |x| x + n\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Literal { kind: LiteralKind::Int(5), .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(tail.as_deref(), Some(Expr::Closure { .. })),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_spaced_minus_at_the_start_of_a_line_continues_the_expression() {
+        let (stmts, _) =
+            fn_body("fn d(a: i64, b: i64) -> i64 {\n    let r = a\n        - b\n    r\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Binary { op: BinOp::Sub, .. })
+            ),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
+    fn a_spaced_pipe_at_the_start_of_a_line_continues_the_expression() {
+        let (stmts, _) = fn_body(
+            "fn m(a: i64, b: i64, c: i64) -> i64 {\n    let f = a\n        | b\n        | c\n    f\n}",
+        );
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Binary { op: BinOp::BitOr, .. })
+            ),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
+    fn a_minus_on_the_same_line_is_a_subtraction() {
+        let (stmts, _) = fn_body("fn s(a: i64) -> i64 {\n    let r = a -1\n    r\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Binary { op: BinOp::Sub, .. })
+            ),
+            "{stmts:?}"
+        );
     }
 
     // ── Literals ───────────────────────────────────────────────────────

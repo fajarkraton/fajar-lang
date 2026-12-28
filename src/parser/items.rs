@@ -1322,10 +1322,10 @@ impl Parser {
     /// Parses a return statement: `return [expr]`.
     pub(super) fn parse_return_stmt(&mut self) -> Result<Stmt, ParseError> {
         let start = self.peek().span.start;
+        let line = self.peek().line;
         self.expect(&TokenKind::Return)?;
 
-        let value = if !self.at(&TokenKind::Semi) && !self.at(&TokenKind::RBrace) && !self.at_eof()
-        {
+        let value = if self.operand_follows_on_line(line) {
             Some(Box::new(self.parse_expr(0)?))
         } else {
             None
@@ -1371,6 +1371,7 @@ impl Parser {
     /// Parses a break statement: `break ['label] [expr]`.
     pub(super) fn parse_break_stmt(&mut self) -> Result<Stmt, ParseError> {
         let start = self.peek().span.start;
+        let line = self.peek().line;
         self.expect(&TokenKind::Break)?;
 
         // Check for optional label: break 'outer
@@ -1382,8 +1383,7 @@ impl Parser {
             None
         };
 
-        let value = if !self.at(&TokenKind::Semi) && !self.at(&TokenKind::RBrace) && !self.at_eof()
-        {
+        let value = if self.operand_follows_on_line(line) {
             Some(Box::new(self.parse_expr(0)?))
         } else {
             None
