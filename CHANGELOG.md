@@ -357,8 +357,9 @@ runs the analyzer") has been true since 0.1.
     apart by a pattern (`Value::Array(a) => a`). `Value::take_array`,
     `take_array_items`, `take_tuple_items`, `take_map` and `take_string`
     take the inside of a value instead.
-- **Builtins given nonsense** (audit `robustness-security-6`). A builtin
-  answers arguments that make no sense with a value or a run-time error.
+- **Builtins given nonsense** (audit `robustness-security-6` and
+  `ml-runtime-7`). A builtin answers arguments that make no sense with a
+  value or a run-time error.
   - *The seven panics of the audit.* Hex text with a character that is not
     ASCII (`hex_decode_str`, `ed25519_verify` and the other builtins that
     decode hex) was sliced in the middle of that character.
@@ -390,6 +391,10 @@ runs the analyzer") has been true since 0.1.
     without elements in `var_axis`, `std_axis`, `channel_cv` and
     `topk_indices`; three shapes that differ in `where_tensor`; a tensor
     that is not a matrix in `tensor_set`.
+  - *The nine panics of `ml-runtime-7`* are among the above, but for one
+    that a method reaches: `Conv2d.forward` on an input with another
+    number of channels, or smaller than the kernel, indexed out of bounds.
+    Both forward passes now check the input first.
   - *The sweep* is `tests/builtin_sweep.rs`: 539 of the 588 builtins,
     98,000 calls, in a child process with a memory limit and a time
     limit. The 49 it does not call are listed there with the reason

@@ -381,8 +381,16 @@ impl Conv2d {
         }
     }
 
-    /// Forward pass using im2col + matmul.
-    pub fn forward(&self, x: &TensorValue) -> Result<TensorValue, TensorError> {
+    /// What a forward pass needs to know about its input: the batch size,
+    /// the height and the width of the input, and those of the output.
+    ///
+    /// An input that this layer cannot take is an error: a rank other than
+    /// 4, another number of channels, an image that is smaller than the
+    /// kernel, a stride of zero. Each of the last three was a panic.
+    fn geometry(
+        &self,
+        x: &TensorValue,
+    ) -> Result<(usize, usize, usize, usize, usize), TensorError> {
         if x.ndim() != 4 {
             return Err(TensorError::RankMismatch {
                 expected: 4,
@@ -390,9 +398,33 @@ impl Conv2d {
             });
         }
         let shape = x.shape();
-        let (batch, _in_ch, h, w) = (shape[0], shape[1], shape[2], shape[3]);
-        let out_h = (h + 2 * self.padding - self.kernel_size) / self.stride + 1;
-        let out_w = (w + 2 * self.padding - self.kernel_size) / self.stride + 1;
+        let (batch, channels, h, w) = (shape[0], shape[1], shape[2], shape[3]);
+        let refuse = |reason: String| Err(TensorError::InvalidData { reason });
+        if channels != self.in_channels {
+            return refuse(format!(
+                "Conv2d: the input has {channels} channels, the layer takes {}",
+                self.in_channels
+            ));
+        }
+        if self.stride == 0 {
+            return refuse("Conv2d: the stride is 0".to_string());
+        }
+        let border = self.padding.saturating_mul(2);
+        let (padded_h, padded_w) = (h.saturating_add(border), w.saturating_add(border));
+        if padded_h < self.kernel_size || padded_w < self.kernel_size {
+            return refuse(format!(
+                "Conv2d: a kernel of {} does not fit in an input of {h}x{w} with a padding of {}",
+                self.kernel_size, self.padding
+            ));
+        }
+        let out_h = (padded_h - self.kernel_size) / self.stride + 1;
+        let out_w = (padded_w - self.kernel_size) / self.stride + 1;
+        Ok((batch, h, w, out_h, out_w))
+    }
+
+    /// Forward pass using im2col + matmul.
+    pub fn forward(&self, x: &TensorValue) -> Result<TensorValue, TensorError> {
+        let (batch, h, w, out_h, out_w) = self.geometry(x)?;
         let col_size = self.in_channels * self.kernel_size * self.kernel_size;
 
         // im2col: extract patches
@@ -472,16 +504,7 @@ impl Conv2d {
         x: &TensorValue,
         tape: &mut Tape,
     ) -> Result<TensorValue, TensorError> {
-        if x.ndim() != 4 {
-            return Err(TensorError::RankMismatch {
-                expected: 4,
-                got: x.ndim(),
-            });
-        }
-        let shape = x.shape();
-        let (batch, _in_ch, h, w) = (shape[0], shape[1], shape[2], shape[3]);
-        let out_h = (h + 2 * self.padding - self.kernel_size) / self.stride + 1;
-        let out_w = (w + 2 * self.padding - self.kernel_size) / self.stride + 1;
+        let (batch, h, w, out_h, out_w) = self.geometry(x)?;
         let col_size = self.in_channels * self.kernel_size * self.kernel_size;
 
         // im2col: extract patches
@@ -550,7 +573,7 @@ impl Conv2d {
 
         let col_data_saved = col.data().clone();
         let w_data_saved = self.weight.data().clone();
-        let x_shape_saved = shape.to_vec();
+        let x_shape_saved = x.shape().to_vec();
         let kernel_size = self.kernel_size;
         let stride = self.stride;
         let padding = self.padding;
@@ -1279,6 +1302,40 @@ mod tests {
         let layer = Conv2d::new(3, 16, 3, 1, 0);
         // weight: 16 * (3*3*3) = 16*27 = 432, bias: 16
         assert_eq!(layer.param_count(), 432 + 16);
+    }
+
+    /// An input that the layer cannot take is an error. Each of these was
+    /// a Rust panic: an index out of bounds, a subtraction below zero, a
+    /// division by zero (HONEST_AUDIT_V37 ml-runtime-7).
+    #[test]
+    fn conv2d_reports_an_input_it_cannot_take() {
+        let conv = Conv2d::new(3, 2, 3, 1, 0);
+        // One channel where the layer expects three.
+        let one_channel = TensorValue::zeros(&[1, 1, 5, 5]);
+        // Smaller than the kernel.
+        let too_small = TensorValue::zeros(&[1, 3, 2, 2]);
+        for input in [&one_channel, &too_small] {
+            assert!(matches!(
+                conv.forward(input),
+                Err(TensorError::InvalidData { .. })
+            ));
+            let mut tape = Tape::new();
+            assert!(matches!(
+                conv.forward_tracked(input, &mut tape),
+                Err(TensorError::InvalidData { .. })
+            ));
+        }
+        // A stride of zero, which the builtin refuses but the type allows.
+        let no_stride = Conv2d::new(1, 1, 1, 0, 0);
+        assert!(matches!(
+            no_stride.forward(&TensorValue::zeros(&[1, 1, 2, 2])),
+            Err(TensorError::InvalidData { .. })
+        ));
+        // What fits still works.
+        let fits = conv
+            .forward(&TensorValue::zeros(&[1, 3, 5, 5]))
+            .expect("fits");
+        assert_eq!(fits.shape(), &[1, 2, 3, 3]);
     }
 
     #[test]
