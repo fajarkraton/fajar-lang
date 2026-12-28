@@ -345,55 +345,29 @@ All contributors are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md
 
 ---
 
-## Community Channels
-
-We want every contributor to feel connected and supported. Here is where to find us:
+## Where to ask and discuss
 
 | Channel | Purpose | Link |
 |---------|---------|------|
-| **GitHub Discussions** | Long-form questions, RFCs, show-and-tell | [github.com/fajarkraton/fajar-lang/discussions](https://github.com/fajarkraton/fajar-lang/discussions) |
-| **Discord** | Real-time chat, help, and community | [discord.gg/fajarlang](https://discord.gg/fajarlang) |
-| **Weekly Office Hours** | Live Q&A with maintainers (every Thursday 14:00 UTC) | Held on Discord in the `#office-hours` voice channel |
+| **GitHub Issues** | Bugs, with a program that reproduces them | [github.com/fajarkraton/fajar-lang/issues](https://github.com/fajarkraton/fajar-lang/issues) |
+| **GitHub Discussions** | Questions, proposals, show-and-tell | [github.com/fajarkraton/fajar-lang/discussions](https://github.com/fajarkraton/fajar-lang/discussions) |
 
-Discord channels of note:
-- `#general` -- introductions and casual discussion
-- `#help` -- get help with Fajar Lang code or compiler issues
-- `#contributions` -- discuss open tasks, get guidance on PRs
-- `#showcase` -- share what you have built with Fajar Lang
-- `#os-dev` -- FajarOS kernel development
-- `#ml` -- embedded ML, tensor ops, model training
+There is no chat server and there are no scheduled office hours. (This
+page listed a Discord server and weekly office hours; neither existed.)
 
 ---
 
-## Contributor Recognition
+## Credit
 
-Every contribution to Fajar Lang matters and we make sure contributors are recognized.
+- A contributor whose pull request is merged is named in the
+  [CHANGELOG](CHANGELOG.md) entry of that release and in the GitHub
+  release notes.
+- A valid security report is credited in the release notes, with the
+  reporter's permission, as the [Security Policy](SECURITY.md) describes.
 
-### How we recognize contributions
-
-| Recognition | Details |
-|-------------|---------|
-| **CHANGELOG credits** | Every contributor whose PR is merged is listed by name in the [CHANGELOG](docs/CHANGELOG.md) for the corresponding release |
-| **Monthly spotlight** | Each month, one contributor is highlighted in a blog post on [fajarlang.dev/blog](https://fajarlang.dev/blog) describing their work and impact |
-| **All-Contributors bot** | We use the [all-contributors](https://allcontributors.org/) specification to recognize all types of contributions (code, docs, tests, design, mentoring, translations) in the README |
-| **Release notes** | Major feature contributors are credited in GitHub Release notes |
-| **Security researchers** | Valid security reports are credited in release notes (with permission) per our [Security Policy](SECURITY.md) |
-
-### Contribution types we recognize
-
-Not all contributions are code. We value and credit:
-- Bug reports with reproducible test cases
-- Documentation improvements and translations
-- Test coverage additions
-- Reviewing pull requests
-- Helping others in GitHub Discussions or Discord
-- Writing tutorials, blog posts, or conference talks about Fajar Lang
-- Design work (logos, website, diagrams)
-
-To add yourself to the contributors list, comment on your merged PR with:
-```
-@all-contributors please add @username for code, test, doc
-```
+Contributions that are not code count the same: bug reports with a
+program that reproduces the bug, documentation, tests, and reviews of
+pull requests.
 
 ---
 
@@ -403,7 +377,7 @@ For a detailed understanding of the codebase before making changes, see:
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system design and module contracts
 - [`docs/FAJAR_LANG_SPEC.md`](docs/FAJAR_LANG_SPEC.md) — language specification
-- [`docs/ERROR_CODES.md`](docs/ERROR_CODES.md) — error code catalog (78+ codes)
+- [`docs/ERROR_CODES.md`](docs/ERROR_CODES.md) — error code catalog
 - [`CLAUDE.md`](CLAUDE.md) — comprehensive project reference (auto-loaded by Claude Code)
 
 ---

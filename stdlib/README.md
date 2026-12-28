@@ -1,6 +1,6 @@
 # Self-Hosted Compiler — Architecture Guide
 
-> **Status:** 3,076 lines across 11 .fj modules. Lexer + AST + Analyzer pass `fj check` clean.
+> **Status:** 7,748 lines in 18 `.fj` files (counted 2026-12-28; this page said 3,076 lines in 11 modules). Lexer + AST + Analyzer pass `fj check` clean.
 > Parser/codegen/compiler have cross-file SE001 refs that resolve when loaded together.
 > Bootstrap test: `fj run examples/selfhost_bootstrap_test.fj` → PASSED
 
@@ -10,7 +10,7 @@ The Fajar Lang self-hosted compiler is written entirely in Fajar Lang (`.fj` fil
 It tokenizes, parses, and analyzes Fajar Lang source code using only the language's
 own builtins — no external dependencies.
 
-**Total: 3,076 lines across 6 modules**
+**Total: 7,748 lines in 18 files.** The table below describes the six modules of the original design; it has not been brought up to date with the files added since.
 
 ## Modules
 

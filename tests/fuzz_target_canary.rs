@@ -95,11 +95,11 @@ fn canary_fuzz_codegen_does_not_panic_on_garbage() {
     // Garbage input must NOT panic at any pipeline stage.
     let inputs = ["", "@@@@", "fn", "fn f() { let x = }", "0xZZ"];
     for src in &inputs {
-        if let Ok(tokens) = lexer::tokenize(src) {
-            if let Ok(program) = parser::parse(tokens) {
-                let _ = analyzer::analyze(&program);
-                let _ = Compiler::new().compile(&program);
-            }
+        if let Ok(tokens) = lexer::tokenize(src)
+            && let Ok(program) = parser::parse(tokens)
+        {
+            let _ = analyzer::analyze(&program);
+            let _ = Compiler::new().compile(&program);
         }
     }
 }
@@ -108,11 +108,11 @@ fn canary_fuzz_codegen_does_not_panic_on_garbage() {
 fn canary_fuzz_borrow_does_not_panic_on_garbage() {
     let inputs = ["", "fn f() {}", "fn f() { let x = 1\nlet r = &x\nx }"];
     for src in &inputs {
-        if let Ok(tokens) = lexer::tokenize(src) {
-            if let Ok(program) = parser::parse(tokens) {
-                let facts = FactGenerator::new().generate(&program);
-                let _ = PoloniusSolver::with_max_iterations(200).solve(&facts);
-            }
+        if let Ok(tokens) = lexer::tokenize(src)
+            && let Ok(program) = parser::parse(tokens)
+        {
+            let facts = FactGenerator::new().generate(&program);
+            let _ = PoloniusSolver::with_max_iterations(200).solve(&facts);
         }
     }
 }
@@ -122,10 +122,10 @@ fn canary_fuzz_async_does_not_panic_on_garbage() {
     let bodies = ["", "@@@", "let x = 1", "let _ = something().await"];
     for body in &bodies {
         let source = format!("async fn _t() {{ {body} }}");
-        if let Ok(tokens) = lexer::tokenize(&source) {
-            if let Ok(program) = parser::parse(tokens) {
-                let _ = analyzer::analyze(&program);
-            }
+        if let Ok(tokens) = lexer::tokenize(&source)
+            && let Ok(program) = parser::parse(tokens)
+        {
+            let _ = analyzer::analyze(&program);
         }
     }
 }

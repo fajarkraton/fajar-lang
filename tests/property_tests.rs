@@ -497,10 +497,10 @@ proptest! {
     /// Analyzer never panics on random source.
     #[test]
     fn fuzz_analyzer_never_panics(s in "\\PC{0,200}") {
-        if let Ok(tokens) = tokenize(&s) {
-            if let Ok(program) = parse(tokens) {
-                let _ = fajar_lang::analyzer::analyze(&program);
-            }
+        if let Ok(tokens) = tokenize(&s)
+            && let Ok(program) = parse(tokens)
+        {
+            let _ = fajar_lang::analyzer::analyze(&program);
         }
     }
 

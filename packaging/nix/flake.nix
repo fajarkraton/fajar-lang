@@ -28,7 +28,7 @@
           meta = with pkgs.lib; {
             description = "Systems programming language for embedded AI + OS";
             homepage = "https://github.com/fajarkraton/fajar-lang";
-            license = licenses.mit;
+            license = licenses.asl20;
             mainProgram = "fj";
           };
         };

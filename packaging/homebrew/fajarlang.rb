@@ -7,7 +7,7 @@ class Fajarlang < Formula
   homepage "https://fajarlang.org"
   url "https://github.com/fajarkraton/fajar-lang/archive/refs/tags/v4.2.0.tar.gz"
   sha256 "PLACEHOLDER_SHA256"
-  license "MIT"
+  license "Apache-2.0"
   head "https://github.com/fajarkraton/fajar-lang.git", branch: "main"
 
   depends_on "rust" => :build

@@ -2,8 +2,11 @@
 name = "fajar-lang"
 version = "36.0.0"
 edition = "2024"
-rust-version = "1.87"
-description = "Fajar Lang — Systems programming language for embedded ML + OS integration. FajarQuant, JIT compilation, PTX/CUDA dispatch, algebraic effects, ~17K tests."
+# Checked 2026-12-28: `cargo check` passes on 1.90 with default features and
+# with `llvm`; `--features native` needs 1.91 (Cranelift). CI tests only the
+# version pinned in rust-toolchain.toml.
+rust-version = "1.90"
+description = "Fajar Lang — a statically-typed systems programming language for embedded ML and OS development: an interpreter, Cranelift and LLVM backends. Pre-1.0, experimental."
 license = "Apache-2.0"
 repository = "https://github.com/fajarkraton/fajar-lang"
 readme = "README.md"
@@ -130,6 +133,15 @@ wasm = []
 freertos = []
 zephyr = []
 esp32 = []
+
+# Lints that are off for every target of the crate. Both ask for a newer
+# idiom (let-chains; `as_chunks` in sixteen byte decoders) and began to fire
+# when the declared minimum Rust version was corrected from 1.87 to 1.90
+# (HONEST_AUDIT_V37 build-ci-release-4). src/lib.rs and src/main.rs already
+# allowed `collapsible_if`.
+[lints.clippy]
+collapsible_if = "allow"
+chunks_exact_to_as_chunks = "allow"
 
 [dev-dependencies]
 pretty_assertions = "1.4"

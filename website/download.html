@@ -102,12 +102,6 @@
     </div>
 
     <div id="linux" class="tab-content active">
-        <h3>Install via Cargo (recommended)</h3>
-        <pre>cargo install fajar-lang</pre>
-
-        <h3>Install via shell script</h3>
-        <pre>curl -sSf https://fajarlang.org/install.sh | sh</pre>
-
         <h3>Download binary</h3>
         <p>Download the latest release from
            <a href="https://github.com/fajarkraton/fajar-lang/releases">GitHub Releases</a>.</p>
@@ -116,12 +110,6 @@ sudo mv fj /usr/local/bin/</pre>
     </div>
 
     <div id="macos" class="tab-content">
-        <h3>Install via Homebrew</h3>
-        <pre>brew install fajarkraton/tap/fajar-lang</pre>
-
-        <h3>Install via Cargo</h3>
-        <pre>cargo install fajar-lang</pre>
-
         <h3>Download binary</h3>
         <p>Download the latest release from
            <a href="https://github.com/fajarkraton/fajar-lang/releases">GitHub Releases</a>.</p>
@@ -130,12 +118,6 @@ sudo mv fj /usr/local/bin/</pre>
     </div>
 
     <div id="windows" class="tab-content">
-        <h3>Install via Chocolatey</h3>
-        <pre>choco install fajar-lang</pre>
-
-        <h3>Install via Cargo</h3>
-        <pre>cargo install fajar-lang</pre>
-
         <h3>Download binary</h3>
         <p>Download <code>fj-x86_64-pc-windows-msvc.zip</code> from
            <a href="https://github.com/fajarkraton/fajar-lang/releases">GitHub Releases</a>
@@ -156,7 +138,9 @@ cargo build --release
 
 cargo build --release --features llvm</pre>
 
-        <p>Requires Rust 1.87+ (stable). See
+        <p>The Rust toolchain is pinned in <code>rust-toolchain.toml</code> (1.98.1);
+           <code>cargo</code> installs it by itself. There is no package on crates.io,
+           Homebrew or Chocolatey, and no install script. See
            <a href="https://github.com/fajarkraton/fajar-lang/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>
            for full build instructions.</p>
     </div>
@@ -198,7 +182,7 @@ cargo build --release --features llvm</pre>
 </div>
 
 <footer>
-    <p>Fajar Lang is open source under the MIT License. Created by Fajar (TaxPrime / PrimeCore.id)</p>
+    <p>Fajar Lang is open source under the Apache License 2.0. Created by Fajar (TaxPrime / PrimeCore.id)</p>
 </footer>
 
 <script>

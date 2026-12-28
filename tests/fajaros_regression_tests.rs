@@ -194,10 +194,11 @@ fn fajaros_loc_count() {
     }
     let mut total_loc = 0;
     for entry in walkdir(&fajaros_dir()) {
-        if entry.ends_with(".fj") && !entry.contains("/build/") {
-            if let Ok(source) = std::fs::read_to_string(&entry) {
-                total_loc += source.lines().count();
-            }
+        if entry.ends_with(".fj")
+            && !entry.contains("/build/")
+            && let Ok(source) = std::fs::read_to_string(&entry)
+        {
+            total_loc += source.lines().count();
         }
     }
     assert!(total_loc >= 20000, "expected 20K+ LOC, found {total_loc}");

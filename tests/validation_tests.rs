@@ -919,10 +919,10 @@ fn v14_w12_2_examples_parse() {
         for entry in entries.flatten() {
             if entry.path().extension().map(|e| e == "fj").unwrap_or(false) {
                 let source = std::fs::read_to_string(entry.path()).unwrap_or_default();
-                if let Ok(tokens) = fajar_lang::lexer::tokenize(&source) {
-                    if fajar_lang::parser::parse(tokens).is_ok() {
-                        parsed += 1;
-                    }
+                if let Ok(tokens) = fajar_lang::lexer::tokenize(&source)
+                    && fajar_lang::parser::parse(tokens).is_ok()
+                {
+                    parsed += 1;
                 }
             }
         }

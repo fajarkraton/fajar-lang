@@ -4,14 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fajar Lang - Systems Programming for Embedded ML & OS Development</title>
-    <meta name="description" content="Fajar Lang (fj) — a statically-typed systems programming language for embedded ML and OS development. 446K LOC compiler, 11,395 tests, algebraic effects, dependent types, GPU shaders, formal verification. Made in Indonesia.">
+    <meta name="description" content="Fajar Lang (fj) — an experimental, pre-1.0, statically-typed systems programming language for embedded ML and OS development: an interpreter, Cranelift and LLVM backends, and an operating system kernel written in it.">
     <meta property="og:title" content="Fajar Lang — Embedded ML + OS in One Language">
-    <meta property="og:description" content="The only language where an OS kernel and a neural network share the same codebase, type system, and compiler — with formal verification and distributed runtime.">
+    <meta property="og:description" content="An experimental language in which an OS kernel and a neural network share one codebase, type system and compiler. Pre-1.0.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://fajarkraton.github.io/fajar-lang/">
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="Fajar Lang — Systems Programming Language">
-    <meta name="twitter:description" content="446K LOC, 11,395 tests, algebraic effects, dependent types, GPU shaders, WASI P2, FFI v2, SMT verification. FajarOS boots to shell, Ring 3, 105 commands.">
+    <meta name="twitter:description" content="Experimental systems language for embedded ML and OS development. The FajarOS kernel is written in it and boots under QEMU. Pre-1.0.">
     <style>
         :root {
             --primary: #1a1a2e;
@@ -275,7 +275,7 @@
         language provides.
     </p>
     <div class="install-cmd">
-        <span class="prompt">$</span> cargo install fajar-lang
+        <span class="prompt">$</span> git clone https://github.com/fajarkraton/fajar-lang && cd fajar-lang && cargo build --release
     </div>
     <div class="cta">
         <a href="download.html" class="btn btn-primary">Get Started</a>
@@ -318,14 +318,10 @@
                HTTP/HTTPS server framework with router + middleware.</p>
         </div>
         <div class="feature-card">
-            <h3>Formal Verification</h3>
-            <p>SMT-backed safety proofs for @kernel and @device code. Symbolic execution,
-               property annotations, DO-178C/ISO 26262 certification support.</p>
-        </div>
-        <div class="feature-card">
-            <h3>Distributed Runtime</h3>
-            <p>Raft consensus, service discovery, data-parallel ML training, ring-allreduce.
-               Deploy across clusters with fault tolerance and mTLS security.</p>
+            <h3>Context Isolation</h3>
+            <p>@kernel code may not use the heap or tensors, @device code may not touch
+               hardware; the compiler checks it. There is no formal verification, and the
+               language is not certified to DO-178C or ISO 26262.</p>
         </div>
         <div class="feature-card">
             <h3>WASI P2 Components</h3>
@@ -369,28 +365,25 @@
     <h2 style="font-size: 2rem; margin-bottom: 2rem;">By the Numbers</h2>
     <div style="display: flex; justify-content: center; gap: 3rem; flex-wrap: wrap; max-width: 900px; margin: 0 auto;">
         <div>
-            <div style="font-size: 2.5rem; font-weight: 700; color: #e94560;">446K</div>
+            <div style="font-size: 2.5rem; font-weight: 700; color: #e94560;">408K</div>
             <div style="color: #a0a0b0;">Lines of Rust</div>
         </div>
         <div>
-            <div style="font-size: 2.5rem; font-weight: 700; color: #61afef;">11,395</div>
-            <div style="color: #a0a0b0;">Tests Passing</div>
+            <div style="font-size: 2.5rem; font-weight: 700; color: #61afef;">9,785</div>
+            <div style="color: #a0a0b0;">Tests</div>
         </div>
         <div>
-            <div style="font-size: 2.5rem; font-weight: 700; color: #98c379;">285</div>
-            <div style="color: #a0a0b0;">Example Programs</div>
+            <div style="font-size: 2.5rem; font-weight: 700; color: #98c379;">309</div>
+            <div style="color: #a0a0b0;">Example Files</div>
         </div>
         <div>
-            <div style="font-size: 2.5rem; font-weight: 700; color: #e5c07b;">392</div>
+            <div style="font-size: 2.5rem; font-weight: 700; color: #e5c07b;">375</div>
             <div style="color: #a0a0b0;">Source Files</div>
-        </div>
-        <div>
-            <div style="font-size: 2.5rem; font-weight: 700; color: #c678dd;">48/56</div>
-            <div style="color: #a0a0b0;">Production Modules</div>
         </div>
     </div>
     <p style="color: #a0a0b0; margin-top: 2rem; font-size: 0.9rem;">
-        v23.0.0 "Boot" — FajarOS boots to shell, Ring 3 user mode, NVMe, FajarQuant, 22 bug fixes
+        v36.0.0, counted 2026-12-28. Pre-1.0 and experimental: an audit of that date lists what works and what does not
+        (<a href="https://github.com/fajarkraton/fajar-lang/blob/main/docs/HONEST_AUDIT_V37.md">HONEST_AUDIT_V37</a>).
     </p>
 </section>
 
@@ -430,7 +423,7 @@
             <div class="step-num">1</div>
             <div class="step-content">
                 <h3>Install</h3>
-                <p>Install via Cargo: <code>cargo install fajar-lang</code></p>
+                <p>Build from source: <code>cargo build --release</code> in a clone of the repository, or download a binary from GitHub Releases.</p>
             </div>
         </div>
         <div class="step">
@@ -450,25 +443,6 @@
     </div>
 </section>
 
-<section class="newsletter" style="padding: 4rem 2rem; max-width: 600px; margin: 0 auto; text-align: center;">
-    <h2 style="font-size: 1.8rem; margin-bottom: 0.5rem;">Stay Updated</h2>
-    <p style="color: var(--text-muted); margin-bottom: 1.5rem;">
-        Get release announcements, tutorials, and community highlights. No spam, unsubscribe anytime.
-    </p>
-    <form action="#" method="POST" style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap;">
-        <input type="email" name="email" placeholder="you@example.com" required
-            style="padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid var(--border);
-                   background: var(--card-bg); color: var(--text); font-size: 1rem; min-width: 250px;">
-        <button type="submit" class="btn btn-primary" style="cursor: pointer; border: none; font-size: 1rem;">
-            Subscribe
-        </button>
-    </form>
-    <p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 1rem;">
-        Privacy: your email is stored on our server only. We do not use third-party
-        email platforms or share your address with anyone. See our
-        <a href="https://fajarlang.dev/privacy.html">privacy policy</a>.
-    </p>
-</section>
 
 <footer>
     <div class="footer-links">
@@ -478,7 +452,7 @@
         <a href="https://github.com/fajarkraton/fajar-lang/blob/main/CONTRIBUTING.md">Contributing</a>
         <a href="https://github.com/fajarkraton/fajar-lang/blob/main/CODE_OF_CONDUCT.md">Code of Conduct</a>
     </div>
-    <p>Fajar Lang is open source under the MIT License. v21.0.0 "Production"</p>
+    <p>Fajar Lang is open source under the Apache License 2.0. v36.0.0, pre-1.0 and experimental.</p>
     <p>Created by <a href="https://github.com/fajarkraton">Muhamad Fajar Putranto</a> (TaxPrime / PrimeCore.id) - Made in Indonesia</p>
 </footer>
 

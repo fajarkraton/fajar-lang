@@ -244,6 +244,69 @@ Several of them change what existing programs mean; those are listed under
   crate, and left out `examples/`, `patches/` and `benches/`). Not built
   for this change: no Docker daemon was available.
 
+### Public claims corrected (0.11)
+
+The table "Public claims to correct now" of `docs/HONEST_AUDIT_V37.md`.
+Each statement was changed to what was measured or probed on 2026-12-28,
+or removed.
+
+- **Test totals.** 6,689 library + 3,081 integration (88 files) + 15 doc =
+  9,785 with default features (README, CLAUDE.md, website). The "16,121"
+  and "~17K" counted the library tests twice. The package description,
+  which `fj --help` prints, no longer carries a test count.
+- **Modules.** "40 [x] / 0 [sim] / 0 [f] / 0 [s]" is replaced by the
+  audit's count by reachability: 14 production, 19 partial, 6 test-only,
+  1 dead (CLAUDE.md; the README badge is gone, as is the hand-typed
+  "16K+ CI green" badge).
+- **Context table** (CLAUDE.md §5.3): rebuilt from probes. Five of its
+  eight rows did not reproduce; three named things that do not exist
+  (`String::new()`, `alloc!()`, `irq_register!()`).
+- **Safety** (CLAUDE.md §6.1, §12): "if it compiles, it is safe to deploy",
+  null safety, overflow checking and "no implicit conversions" are marked
+  as the design, with the findings that show what is missing.
+- **Minimum Rust version.** `rust-version` was 1.87, which cannot build
+  the crate. It is 1.90, checked with `cargo check` (default features and
+  `llvm`); `--features native` needs 1.91. Clippy then asked for let-chains
+  and `as_chunks` in old code: both lints are off for the crate
+  (`[lints.clippy]` in Cargo.toml), as `collapsible_if` already was.
+- **Performance** (README, CLAUDE.md §13, docs/BENCHMARKS.md): fibonacci(30)
+  takes 4.7 s in the interpreter, not "~500ms"; 12 ms on both JITs;
+  fibonacci(35) 54 s and 49 ms; a 1M loop 0.43 s. The default binary is
+  18.8 MB, not under 10.
+- **GPU** (README, CLAUDE.md): the `gpu_*` builtins run on the CPU in every
+  released binary; the "3x speedup" had no measurement behind it.
+- **README features**: LTO and PGO do not work (`--lto` fails at the link,
+  `--pgo=generate` aborts); there is no WebAssembly output; `--security`
+  is not implemented; most neural-network layers cannot be called from
+  `.fj`; no program reaches "MNIST 90%+"; the RTOS and IoT modules were
+  removed in April; nRF52 and Raspberry Pi had no code behind them; "GPIO
+  blink" was a simulated toggle; `fj run --native` needs
+  `--features native`.
+- **Hardware** (README, CLAUDE.md): FajarOS Surya is cross-compiled and
+  boots under QEMU; the tracked log shows Linux on the Q6A board, not
+  FajarOS.
+- **Website**: Apache-2.0 instead of MIT, v36.0.0 instead of v21.0.0,
+  current numbers; the "Formal Verification" and "Distributed Runtime"
+  cards, the newsletter form, `cargo install fajar-lang`, the Homebrew and
+  Chocolatey commands and the `curl | sh` line (a script on a domain that
+  is only planned) are removed. `website/status.html`, a page of
+  hand-typed "Operational" badges, is deleted.
+- **Programmes**: `certification/` (a certification programme with exams
+  and proctors) is deleted; CONTRIBUTING.md no longer lists a Discord
+  server, weekly office hours or a monthly spotlight. None of them
+  existed.
+- **Packaging**: the Homebrew and Nix definitions said MIT; they say
+  Apache-2.0. `packaging/README.md` states that nothing there is
+  published. `scripts/check_version_sync.sh` now fails when a package
+  definition or the website names another licence than Cargo.toml, or
+  when the website does not name the current version.
+- The book's installation page and `stdlib/README.md` carry current
+  versions, flags and counts.
+
+Not changed: the editor extensions under `editors/` carry their own MIT
+`LICENSE`; `docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md:91` ("`--vm`
+runs the analyzer") has been true since 0.1.
+
 ### Added
 
 - `tests/cli_frontend_gate.rs`, `tests/llvm_differential.rs`,
