@@ -11565,9 +11565,10 @@ mod tests {
     fn l1_target_config_native_detects_cpu() {
         LlvmCompiler::init_native_target().unwrap();
         let config = TargetConfig::native();
-        // Native CPU should not be empty or "generic"
+        // The name is whatever LLVM calls this CPU. For one it does not
+        // know, that is "generic": the test used to refuse that name and
+        // failed on a CI runner whose CPU LLVM 18 has no name for.
         assert!(!config.cpu.is_empty());
-        assert_ne!(config.cpu, "generic");
         // Native features should contain at least some extensions
         // (on x86_64, typically +sse, +sse2, etc.)
         assert!(!config.features.is_empty());
