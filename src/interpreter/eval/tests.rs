@@ -3211,92 +3211,6 @@ fn gs3_10_memory_space_variants() {
 // Sprint GS4: Auto-Dispatch & Fusion
 
 #[test]
-fn gs4_1_fusion_graph_creation() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![],
-            output_elements: 1024,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 1024,
-        },
-    ];
-    let graph = FusionGraph::new(ops);
-    assert_eq!(graph.ops.len(), 2);
-}
-
-#[test]
-fn gs4_2_fusion_analysis() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![],
-            output_elements: 1024,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseBinary,
-            inputs: vec![0],
-            output_elements: 1024,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    assert!(graph.num_fusions() >= 1);
-}
-
-#[test]
-fn gs4_3_can_fuse_elementwise() {
-    use crate::gpu_codegen::fusion::{GpuOp, OpKind, can_fuse};
-    let producer = GpuOp {
-        id: 0,
-        kind: OpKind::ElementWiseUnary,
-        inputs: vec![],
-        output_elements: 512,
-    };
-    let consumer = GpuOp {
-        id: 1,
-        kind: OpKind::ElementWiseBinary,
-        inputs: vec![0],
-        output_elements: 512,
-    };
-    assert!(can_fuse(&producer, &consumer));
-}
-
-#[test]
-fn gs4_4_cannot_fuse_matmul_reduction() {
-    use crate::gpu_codegen::fusion::{GpuOp, OpKind, can_fuse};
-    let producer = GpuOp {
-        id: 0,
-        kind: OpKind::Matmul,
-        inputs: vec![],
-        output_elements: 1024,
-    };
-    let consumer = GpuOp {
-        id: 1,
-        kind: OpKind::Reduction,
-        inputs: vec![0],
-        output_elements: 1,
-    };
-    assert!(!can_fuse(&producer, &consumer));
-}
-
-#[test]
-fn gs4_5_op_kind_display() {
-    use crate::gpu_codegen::fusion::OpKind;
-    assert_eq!(format!("{}", OpKind::Matmul), "Matmul");
-    assert_eq!(format!("{}", OpKind::Softmax), "Softmax");
-}
-
-#[test]
 fn gs4_9_gpu_backend_display() {
     use crate::gpu_codegen::spirv::GpuBackend;
     assert_eq!(format!("{}", GpuBackend::Ptx), "ptx");
@@ -3510,47 +3424,6 @@ fn pr2_10_version_constraint_tilde() {
 
 // Sprint PR3: Signing & Bundles
 
-#[test]
-fn pr3_7_sbom_document_creation() {
-    use crate::package::sbom::{SbomDocument, SbomFormat};
-    let doc = SbomDocument::new(SbomFormat::CycloneDx);
-    assert!(doc.packages.is_empty());
-}
-
-#[test]
-fn pr3_8_sbom_add_package() {
-    use crate::package::sbom::{SbomDocument, SbomFormat, SbomPackage};
-    let mut doc = SbomDocument::new(SbomFormat::Spdx);
-    doc.add_package(SbomPackage::new(
-        "serde",
-        "1.0.0",
-        "sha256:abc",
-        Some("MIT".into()),
-    ));
-    assert_eq!(doc.packages.len(), 1);
-}
-
-#[test]
-fn pr3_9_generate_sbom() {
-    use crate::package::sbom::{DepInfo, SbomFormat, generate_sbom};
-    let deps = vec![DepInfo {
-        name: "serde".into(),
-        version: "1.0.0".into(),
-        sha256: "abc".into(),
-        license: Some("MIT".into()),
-        dev_only: false,
-    }];
-    let json = generate_sbom("test-project", &deps, SbomFormat::CycloneDx).unwrap();
-    assert!(json.contains("test-project"));
-}
-
-#[test]
-fn pr3_10_sbom_format_variants() {
-    use crate::package::sbom::SbomFormat;
-    let formats = [SbomFormat::CycloneDx, SbomFormat::Spdx];
-    assert_eq!(formats.len(), 2);
-}
-
 // Sprint PR4: Security & Audit
 
 #[test]
@@ -3658,25 +3531,6 @@ fn pr4_10_audit_report_count() {
 // See docs/archive/VERIFY_PATH_C_LOAD_BEARING_B0_FINDINGS.md +
 // docs/decisions/2026-05-12-verify-path-c-deletion.md.
 // n1_7 + n1_8 retained — they exercise verify::symbolic (production-live).
-
-#[test]
-fn n1_7_symbolic_engine_creation() {
-    use crate::verify::symbolic::SymbolicEngine;
-    let mut engine = SymbolicEngine::new();
-    engine.init_symbolic_var("addr");
-    engine.complete_paths();
-    let _ = engine; // verifies creation and basic ops
-}
-
-#[test]
-fn n1_8_symbolic_engine_property_check() {
-    use crate::verify::symbolic::SymbolicEngine;
-    let mut engine = SymbolicEngine::new();
-    engine.init_symbolic_var("size");
-    let counterexamples = engine.check_property("size >= 0", "kernel.fj", 42);
-    // Symbolic vars are unconstrained, so may find counterexample
-    let _ = counterexamples;
-}
 
 // Sprint N2: Kernel Optimization
 
@@ -3809,29 +3663,6 @@ fn n4_4_dispatch_decision_cpu() {
     };
     let decision = decide_dispatch(&workload, &DeviceSet::cpu_only());
     assert_eq!(format!("{:?}", decision.primary), "Cpu");
-}
-
-#[test]
-fn n4_5_fusion_graph_matmul() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::Matmul,
-            inputs: vec![],
-            output_elements: 1024,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 1024,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    // Matmul + elementwise should fuse
-    assert!(graph.total_fused_ops() >= 1);
 }
 
 #[test]
@@ -3976,24 +3807,6 @@ fn n6_7_ptx_type_all() {
 }
 
 #[test]
-fn n6_8_fusion_no_fuse_independent() {
-    use crate::gpu_codegen::fusion::{GpuOp, OpKind, can_fuse};
-    let a = GpuOp {
-        id: 0,
-        kind: OpKind::ElementWiseUnary,
-        inputs: vec![],
-        output_elements: 100,
-    };
-    let b = GpuOp {
-        id: 1,
-        kind: OpKind::ElementWiseUnary,
-        inputs: vec![],
-        output_elements: 100,
-    };
-    assert!(!can_fuse(&a, &b)); // b doesn't depend on a
-}
-
-#[test]
 fn n6_9_memory_manager_default() {
     use crate::runtime::os::memory::MemoryManager;
     let mm = MemoryManager::with_default_size();
@@ -4058,34 +3871,6 @@ fn n8_8_memory_alloc_free_reuse() {
 
 // 2026-05-12 Path C SMT-freeze: n8_9 (smt) removed.
 
-#[test]
-fn n8_10_fusion_total_ops() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![],
-            output_elements: 100,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 100,
-        },
-        GpuOp {
-            id: 2,
-            kind: OpKind::ElementWiseBinary,
-            inputs: vec![1],
-            output_elements: 100,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    assert!(graph.total_fused_ops() >= 2);
-}
-
 // Sprint N9: Package Manager
 
 #[test]
@@ -4119,20 +3904,6 @@ fn n9_4_version_constraint_exact() {
     let c = VersionConstraint::parse("1.5.0").unwrap();
     assert!(c.matches(&SemVer::new(1, 5, 0)));
     assert!(!c.matches(&SemVer::new(1, 5, 1)));
-}
-
-#[test]
-fn n9_7_sbom_spdx() {
-    use crate::package::sbom::{DepInfo, SbomFormat, generate_sbom};
-    let deps = vec![DepInfo {
-        name: "core".into(),
-        version: "1.0.0".into(),
-        sha256: "abc".into(),
-        license: Some("MIT".into()),
-        dev_only: false,
-    }];
-    let spdx = generate_sbom("fajaros", &deps, SbomFormat::Spdx).unwrap();
-    assert!(spdx.contains("fajaros"));
 }
 
 #[test]
@@ -4350,40 +4121,6 @@ fn w3_3_interpreter_dense_layer() {
 }
 
 // 2026-05-12 Path C SMT-freeze: w3_7 (smt) removed.
-
-#[test]
-fn w3_8_fusion_chain() {
-    use crate::gpu_codegen::fusion::{FusionGraph, GpuOp, OpKind};
-    let ops = vec![
-        GpuOp {
-            id: 0,
-            kind: OpKind::Matmul,
-            inputs: vec![],
-            output_elements: 3584,
-        },
-        GpuOp {
-            id: 1,
-            kind: OpKind::ElementWiseUnary,
-            inputs: vec![0],
-            output_elements: 3584,
-        }, // relu
-        GpuOp {
-            id: 2,
-            kind: OpKind::Matmul,
-            inputs: vec![1],
-            output_elements: 280,
-        },
-        GpuOp {
-            id: 3,
-            kind: OpKind::Softmax,
-            inputs: vec![2],
-            output_elements: 280,
-        },
-    ];
-    let mut graph = FusionGraph::new(ops);
-    graph.analyze();
-    assert!(graph.num_fusions() >= 1);
-}
 
 #[test]
 fn w3_10_interpreter_relu() {
@@ -4916,36 +4653,6 @@ fn w10_4_registry_full_workflow() {
     let c = VersionConstraint::parse("^1.0.0").unwrap();
     let v = reg.resolve("web-app", &c).unwrap();
     assert_eq!(v, SemVer::new(1, 1, 0));
-}
-
-#[test]
-fn w10_5_sbom_full_project() {
-    use crate::package::sbom::{DepInfo, SbomFormat, generate_sbom};
-    let deps = vec![
-        DepInfo {
-            name: "http-fj".into(),
-            version: "1.0.0".into(),
-            sha256: "aaa".into(),
-            license: Some("MIT".into()),
-            dev_only: false,
-        },
-        DepInfo {
-            name: "db-fj".into(),
-            version: "0.5.0".into(),
-            sha256: "bbb".into(),
-            license: Some("Apache-2.0".into()),
-            dev_only: false,
-        },
-        DepInfo {
-            name: "test-fj".into(),
-            version: "1.0.0".into(),
-            sha256: "ccc".into(),
-            license: Some("MIT".into()),
-            dev_only: true,
-        },
-    ];
-    let sbom = generate_sbom("fullstack-app", &deps, SbomFormat::CycloneDx).unwrap();
-    assert!(sbom.contains("fullstack-app"));
 }
 
 #[test]

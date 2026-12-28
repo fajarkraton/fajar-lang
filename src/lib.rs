@@ -64,7 +64,6 @@ pub mod playground;
 pub mod plugin;
 pub mod profiler;
 pub mod runtime;
-pub mod selfhost;
 pub mod stdlib_v3;
 pub mod testing;
 pub mod verify;

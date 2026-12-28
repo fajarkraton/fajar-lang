@@ -3,7 +3,6 @@
 //! Access entire ecosystems (PyTorch, OpenCV, Tokio) without reimplementing.
 
 pub mod bindgen;
-pub mod cpp_smart_ptr;
 
 // ═══════════════════════════════════════════════════════════════════════
 // V14 Phase 12: External Library Detection

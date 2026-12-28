@@ -476,10 +476,8 @@ fn v14_n5_10_match_in_kernel() {
 // 2026-05-12 Phase E.5: v14_n6_2_wasi_module_exists removed — wasi_p2 extracted
 // to fajarkraton/fajar-wasi-p2 (Compass §5.1). Coverage in extracted crate.
 
-#[test]
-fn v14_n6_3_selfhost_module_exists() {
-    assert!(std::path::Path::new("src/selfhost").exists());
-}
+// V37 Phase 3.2: v14_n6_3_selfhost_module_exists removed with src/selfhost, which no
+// command used; the self-hosted compiler is stdlib/*.fj (tests/selfhost_*.rs).
 
 #[test]
 fn v14_n6_4_ffi_v2_module_exists() {

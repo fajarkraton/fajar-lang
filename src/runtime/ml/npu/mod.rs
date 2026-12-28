@@ -17,8 +17,6 @@
 //! ONNX model → optimize → quantize → partition → compile → run
 //! ```
 
-pub mod qnn;
-
 use serde::Serialize;
 
 // ═══════════════════════════════════════════════════════════════════════

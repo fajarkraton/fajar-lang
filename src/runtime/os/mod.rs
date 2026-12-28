@@ -20,14 +20,12 @@
 pub mod dma;
 pub mod irq;
 pub mod memory;
-pub mod paging;
 pub mod syscall;
 pub mod timer;
 
 pub use dma::{DmaController, DmaError};
 pub use irq::{IrqError, IrqTable};
 pub use memory::{MemoryError, MemoryManager, PageFlags, PageTable, PhysAddr, VirtAddr};
-pub use paging::{FourLevelPageTable, PageTableFlags, PagingError};
 pub use syscall::{SyscallError, SyscallTable};
 pub use timer::{TimerController, TimerError};
 

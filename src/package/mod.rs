@@ -9,7 +9,6 @@ pub mod manifest;
 pub mod registry;
 pub mod registry_cli;
 pub mod registry_db;
-pub mod sbom;
 pub mod server;
 pub mod v12;
 

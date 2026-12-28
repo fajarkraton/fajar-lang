@@ -35,6 +35,4 @@
 //! Plan Hygiene §6.8 B0/plan/phased ship. Files recoverable via
 //! `git log --diff-filter=D -- src/verify/<name>.rs`.
 
-pub mod spec;
-pub mod symbolic;
 pub mod tensor_verify;

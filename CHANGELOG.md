@@ -745,19 +745,27 @@ runs the analyzer") has been true since 0.1.
     173 files: the 160, each of which the compiler confirmed, twelve
     more, and one entry point. `tests/audit_scripts.rs` has a tree on
     which it must fail.
-  - **Not removed: twelve files that the script found beyond the 160**
-    (11,712 lines), accepted with their reason in
-    `scripts/unreferenced_allow.txt`. Phase 0 took `fj bootstrap`,
-    `fj verify` and `fj sbom` off simulated code, which left
-    `src/selfhost/` (5 files), `src/verify/spec.rs` and `symbolic.rs`, and
-    `src/package/sbom.rs` without a caller, after the audit had made its
-    list. `src/gpu_codegen/fusion.rs` is named only by a binding that is
-    never read; `ffi_v2/cpp_smart_ptr.rs`, `runtime/ml/npu/qnn.rs` and
-    `runtime/os/paging.rs` by nothing. The library and the binary compile
-    without all twelve. `scripts/unreferenced_files.py --tokens` lists the
-    78 bindings that are never read; ten of them call into a module and
-    are what the audit meant by calls that exist only to create a
-    reference (in `src/cli/`, `src/analyzer/mod.rs` and one builtin).
+  - **Twelve more files, removed in a second commit** (11,712 lines).
+    The script found them beyond the 160; they were removed after they
+    were approved as well. Phase 0 took `fj bootstrap`, `fj verify` and
+    `fj sbom` off simulated code after the audit had made its list, which
+    left `src/selfhost/` (5 files: the module is gone, 38 at the root),
+    `src/verify/spec.rs` and `symbolic.rs`, and `src/package/sbom.rs`
+    without a caller. `src/gpu_codegen/fusion.rs` was named only by a
+    binding that is never read; `ffi_v2/cpp_smart_ptr.rs`,
+    `runtime/ml/npu/qnn.rs` and `runtime/os/paging.rs` by nothing. With
+    them went 17 unit tests of the interpreter that referenced three of
+    them and two tests that asserted that a path exists.
+  - **The ten bindings that only named a module are gone**
+    (`let _fusion_graph = ...FusionGraph::new(vec![]);` and nine like it in
+    `src/cli/`, `src/analyzer/mod.rs` and one builtin): the audit's "calls
+    that exist only to create a reference". Every module they pointed at,
+    apart from the fusion file, is also used by real code.
+  - `scripts/unreferenced_allow.txt` now accepts no file and names one
+    entry point (the wasm-bindgen exports of the browser playground).
+    In all, 172 files and 164,814 lines left `src/` in Phase 3.2: about
+    244,000 lines of Rust in 204 files are left (410,000 in 376), with
+    3,662 library tests (6,708) and 2,940 integration tests (3,126).
 
 ### Known limits (open in the audit)
 
@@ -801,11 +809,8 @@ runs the analyzer") has been true since 0.1.
   `robustness-security-6`, the `catch_unwind` part).
 - `tensor_set` changes a copy on the interpreter and returns `null`: the
   tensor it was given stays as it was.
-- The verification-condition code (`src/verify/spec.rs`, `symbolic.rs`),
-  the Rust module `selfhost` and eight other files are still in the
-  library although no command reaches them; `scripts/unreferenced_allow.txt`
-  lists the twelve with the reason. Install does not compare the checksum
-  that publish records (audit `tooling-6`). `fj build --lint` still scans a debug dump of
+- Install does not compare the checksum that publish records (audit
+  `tooling-6`). `fj build --lint` still scans a debug dump of
   the syntax tree (audit `module-honesty-3`).
 - `fj fmt` has no style options. It does not line up `=>` or `=` in columns and does not wrap long
   lines.

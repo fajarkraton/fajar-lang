@@ -4,20 +4,3 @@
 #   allow <file under src/> <reason>   no production code names it; accepted for now
 
 entry playground/wasm_api.rs the wasm-bindgen exports for the browser playground (feature playground-wasm); JavaScript is meant to call them
-
-# Not among the 160 files that HONEST_AUDIT_V37 Phase 3.2 removed: the audit's
-# list was made before Phase 0 took three commands off this code. Checked on
-# 2026-12-28: the library and the binary compile without all twelve (default
-# features, and native with llvm). Whether they go is not decided.
-allow selfhost/mod.rs since Phase 0 `fj bootstrap` says that it is not implemented; nothing else used the module (module-honesty-7)
-allow selfhost/ast_tree.rs see selfhost/mod.rs
-allow selfhost/bootstrap.rs see selfhost/mod.rs
-allow selfhost/bootstrap_v2.rs see selfhost/mod.rs
-allow selfhost/codegen_v2.rs see selfhost/mod.rs
-allow verify/spec.rs since Phase 0 `fj verify` no longer prints the verdicts of this code (module-honesty-1)
-allow verify/symbolic.rs see verify/spec.rs
-allow package/sbom.rs since Phase 0 `fj sbom` says that it is not implemented (tooling-6)
-allow gpu_codegen/fusion.rs named only by a binding that is never read, in src/cli/build.rs (module-honesty-2)
-allow ffi_v2/cpp_smart_ptr.rs declared in ffi_v2/mod.rs and named by nothing
-allow runtime/ml/npu/qnn.rs named only by the unit tests of runtime/ml/npu/mod.rs
-allow runtime/os/paging.rs re-exported by runtime/os/mod.rs and used by nothing

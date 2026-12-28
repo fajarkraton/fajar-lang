@@ -34,7 +34,7 @@ on what user wants vs what's real → **ACT** per TDD workflow (§8) → **VERIF
 
 ### Completion Status (v35.6.0 baseline, 2026-05-10; engineering-only changes through EOS-40 2026-05-13)
 
-**By what a user of `fj` can reach, of the `pub mod` entries at the lib.rs root, `docs/HONEST_AUDIT_V37.md` (2026-12-28) counts 14 production, 19 partial, 6 test-only and 1 dead** (finding module-honesty-2); 165 files, about 154K lines, were named by no production code, and Phase 3.2 removed the 160 of them that were still there on 2026-12-28. The earlier "40 [x] / 0 [sim] / 0 [f] / 0 [s], zero framework, zero stubs" counted modules that compile, not end-to-end use. 38 CLI subcommands. Module count dropped 54 → 42 (EOS-37 §5.1 freezes, ~15.6K LOC) → 40 (EOS-40 §5 Path E + F extraction, ~29.6K LOC) → 39 (V37 Phase 3.2, ~153K LOC in 160 files).
+**By what a user of `fj` can reach, of the `pub mod` entries at the lib.rs root, `docs/HONEST_AUDIT_V37.md` (2026-12-28) counts 14 production, 19 partial, 6 test-only and 1 dead** (finding module-honesty-2); 165 files, about 154K lines, were named by no production code, and Phase 3.2 removed the 160 of them that were still there on 2026-12-28, and 12 more that Phase 0 had left without a caller. The earlier "40 [x] / 0 [sim] / 0 [f] / 0 [s], zero framework, zero stubs" counted modules that compile, not end-to-end use. 38 CLI subcommands. Module count dropped 54 → 42 (EOS-37 §5.1 freezes, ~15.6K LOC) → 40 (EOS-40 §5 Path E + F extraction, ~29.6K LOC) → 38 (V37 Phase 3.2, ~165K LOC in 172 files; `wasi_v12` and `selfhost`).
 
 - **COMPASS §4.4 FULLY CLOSED.** v35.5.0 closed type-system (affine D-FULL); v35.6.0 closes context (`fn` = `@safe` by default). D-α: `@safe` is ergonomic bridge — CAN call `@kernel`/`@device` (SE021/SE022 removed).
 - **FJARR_LEAK Phase 1+2 closed** (v35.1.0..v35.5.0): arena migration → 0 bytes lost; affine semantics default-on; COW `_FjArr`.
@@ -94,13 +94,13 @@ them.
 
 | What | Count | How it is counted |
 |---|---|---|
-| Library tests | 3,899 | `cargo test --lib -- --list` |
-| Integration tests | 2,942 in 87 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Library tests | 3,662 | `cargo test --lib -- --list` |
+| Integration tests | 2,940 in 87 files | `cargo test --tests -- --list`, the files of `tests/` |
 | Doc tests | 11 | `cargo test --doc -- --list` |
-| Tests in all | 6,852 | default features, on Linux |
+| Tests in all | 6,613 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
-| Modules at the root of the library | 39 | `pub mod` in `src/lib.rs` |
-| Rust source | about 256,000 lines in 216 files | `src/**/*.rs`, to the nearest thousand |
+| Modules at the root of the library | 38 | `pub mod` in `src/lib.rs` |
+| Rust source | about 244,000 lines in 204 files | `src/**/*.rs`, to the nearest thousand |
 | Cargo features | 12 | `[features]` in `Cargo.toml`, without `default` |
 | Examples | 309 | `examples/**/*.fj` |
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
@@ -120,10 +120,10 @@ Binary:    18.8 MB (default features, release, measured 2026-12-28)
            Dependencies need 1.88 (default) and 1.91 (--features native).
 Modules:   HONEST_AUDIT_V37 classed the 40 modules of its day by what `fj`
            reaches: 14 production, 19 partial, 6 test-only, 1 dead. Phase 3.2
-           (2026-12-28) removed the 160 files that no production code named
-           (153,102 lines, 2,757 library tests); `wasi_v12` went entirely.
-           `python3 scripts/unreferenced_files.py --check` is a step of the
-           gate; 12 files are still accepted in scripts/unreferenced_allow.txt.
+           (2026-12-28) removed the 172 files that no production code named
+           (164,800 lines, with their tests); `wasi_v12` and `selfhost` went
+           entirely. `python3 scripts/unreferenced_files.py --check` is a step
+           of the gate and accepts no file today.
            (the root had 42 modules pre-EOS-40 and 54 pre-EOS-37; Path E + F extraction reclaimed ~29.6K LOC across 28 source files; EOS-37 freezes reclaimed ~15.6K across 14 modules)
 CLI:       run-cluster removed at F.4 per Compass §5.1 Option α; the smt feature removed in Path C.
            Commands that have no implementation say so and exit with status 4
@@ -738,7 +738,7 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 
 ## 17. Repository Structure
 
-`src/`: lexer, parser, analyzer, interpreter, vm, codegen/{cranelift,llvm}, runtime/{os,ml}, gpu_codegen, dependent, verify, lsp, package, ffi_v2, formatter, selfhost, const_*, gui (gated). (distributed + wasi_p2 extracted to standalone crates at v36.0.0.) **Glob discovery preferred** — use `Glob "src/**/mod.rs"` rather than reading this map. Companion dirs: `tests/`, `examples/` (.fj files incl. project folders), `docs/` (counts: the generated table in §3), `benches/`, `fuzz/`, `audit/`, `scripts/`, `.github/workflows/`.
+`src/`: lexer, parser, analyzer, interpreter, vm, codegen/{cranelift,llvm}, runtime/{os,ml}, gpu_codegen, dependent, verify, lsp, package, ffi_v2, formatter, const_*, gui (gated). (distributed + wasi_p2 extracted to standalone crates at v36.0.0.) **Glob discovery preferred** — use `Glob "src/**/mod.rs"` rather than reading this map. Companion dirs: `tests/`, `examples/` (.fj files incl. project folders), `docs/` (counts: the generated table in §3), `benches/`, `fuzz/`, `audit/`, `scripts/`, `.github/workflows/`.
 
 ---
 
@@ -800,5 +800,5 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 
 *CLAUDE.md Version: 36.0 (Compass §5 closure release) — base release v35.6.0 (Compass §4.4 context-dimension closure). EOS-29..40 session arc (2026-05-12..13, engineering-only) executed Compass §5.1 freeze closures (dep-types + GPU non-PTX + SMT-verification, -15.6K LOC across 14 modules at EOS-37) and Compass §5 Path E + F extraction (wasi_p2 + distributed re-homed to standalone crates, -29.6K LOC across 28 modules at EOS-29..40). Quality gates @ HEAD post-Path-E+F: **6,591 lib** + 91/91 stage1_full + 4/4 phase17 byte-equality + 9,516 integ (80 files; 12 new smoke tests) + 149/149 context_safety + clippy/fmt clean. Source of truth: `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` + `docs/decisions/2026-05-12-*.md` + B0 audits `docs/archive/{TENSOR_SHAPES,ARRAYS_PATTERNS,DEVICE_PROOFS,VERIFY_PATH_C,PATH_E_WASI_P2,PATH_F_DISTRIBUTED}_*_B0_FINDINGS.md` + v35.6.0 base docs. Detail → `CHANGELOG.md` + `MEMORY.md`. Active rules: §6.1–§6.11. Re-audit 2026-06-12 (`docs/HONEST_AUDIT_V36.md`): all headline gates reproduced at HEAD; §6.4 rewritten + `scripts/audit_unsafe.py` gate added; 10 stale doc items synced (F2-F6, F8, G1-G3); benches clippy fixed (F1).*
 *Corrected 2026-12-28 (HONEST_AUDIT_V37 Phase 0.11): module status, test totals, toolchain, GPU and hardware statements, the §5.3 context table, §7 error-code ranges, §9.1, §12 status, §13 measurements. Statements in §2, §3 "Version History" and the paragraph above describe earlier releases as they were reported at the time.*
-*Phase 3 (2026-12-28): tiers for the engines, `docs/SUPPORT_MATRIX.md`, `docs/KNOWN_LIMITATIONS.md`; the dated plan and findings documents are in `docs/archive/`, and the paths in this file were changed with them; the 160 source files that no production code named are gone (tag `audit-v37-before-shrink` is the last commit that has them), §6.6 rule 7 and the gate step `unreferenced-files` keep it so.*
+*Phase 3 (2026-12-28): tiers for the engines, `docs/SUPPORT_MATRIX.md`, `docs/KNOWN_LIMITATIONS.md`; the dated plan and findings documents are in `docs/archive/`, and the paths in this file were changed with them; the 172 source files that no production code named are gone (tag `audit-v37-before-shrink` is the last commit that has them), §6.6 rule 7 and the gate step `unreferenced-files` keep it so.*
 *Last Updated: 2026-12-28*

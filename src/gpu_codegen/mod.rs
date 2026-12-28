@@ -6,7 +6,6 @@
 //! actively-developed path (RTX 4090 verified). See
 //! `docs/decisions/2026-05-12-gpu-codegen-simplification.md` for rationale.
 
-pub mod fusion;
 pub mod ptx;
 pub mod spirv;
 

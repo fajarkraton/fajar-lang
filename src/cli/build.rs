@@ -274,12 +274,6 @@ pub(crate) fn cmd_build(
     lint: bool,
     opt_level: u8,
 ) -> ExitCode {
-    // Wire gpu_codegen: detect GPU-eligible tensor ops for kernel fusion.
-    let _fusion_graph = fajar_lang::gpu_codegen::fusion::FusionGraph::new(vec![]);
-
-    // Wire accelerator: classify workload for automatic dispatch.
-    let _workload_class = fajar_lang::accelerator::dispatch::classify_workload(0, 0, 1);
-
     cmd_build_native(
         path,
         target,

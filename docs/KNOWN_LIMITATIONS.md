@@ -95,9 +95,8 @@ experimental, and each says so when it runs.
   `tests/examples/doc_blocks.txt` lists them (`examples-docs-3`).
 - 68 of the 136 catalogued error codes have no program that makes `fj`
   report them; `tests/error_codes/no_program.txt` says why for each.
-- 12 source files (11,700 lines) are named by no code that `fj` reaches;
-  `scripts/unreferenced_allow.txt` lists them with the reason. Among them
-  are the Rust module `selfhost` and the verification-condition code of
-  `verify`, which three commands used until Phase 0 made those commands
-  say that they are not implemented. The 160 files that the audit found
-  (153,000 lines, `module-honesty-2`) were removed.
+- Every source file is named by code that `fj` reaches
+  (`scripts/unreferenced_files.py`, a step of the gate), which says that
+  a file is used, not that what it does is right or complete: the audit's
+  findings on simulated and partial modules stay open
+  (`module-honesty-2`, `-9`, `-11`).

@@ -41,10 +41,6 @@ pub(crate) fn cmd_run(path: &PathBuf) -> ExitCode {
         }
     };
 
-    // Wire gpu_codegen and accelerator for automatic hardware dispatch.
-    // Classify workload to determine optimal execution backend.
-    let _workload_class = fajar_lang::accelerator::dispatch::classify_workload(0, 0, 1);
-
     // Run built-in compiler plugins (lint passes) before analysis.
     {
         let registry = fajar_lang::plugin::default_registry();

@@ -2288,7 +2288,6 @@ impl Interpreter {
                     .into());
                 }
                 let size = Self::count_arg("const_alloc: size", &args[0], 1)?;
-                let _target = crate::const_alloc::TargetInfo::x86_64();
                 let alloc = crate::const_alloc::ConstAllocation {
                     name: "const_buffer".to_string(),
                     bytes: vec![0u8; size],

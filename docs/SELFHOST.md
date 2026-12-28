@@ -45,18 +45,16 @@ Verification: stage1 output == stage2 output (fixed-point)
 | `stdlib/codegen.fj` | 321 | C code emitter (Fajar Lang → C → gcc) |
 | **Total** | **1,348** | Full compiler pipeline in Fajar Lang |
 
-## Rust-Side Bootstrap Support
+## No Rust-Side Bootstrap Module
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `src/selfhost/bootstrap.rs` | 562 | Stage 0/1/2 compilation orchestration |
-
-`fj bootstrap` says that it is not implemented: the Rust module `selfhost` is
-not the self-hosted compiler (HONEST_AUDIT_V37 `module-honesty-7`), and no
-command uses what is left of it. The files that this table also listed
-(`codegen_fj.rs`, `analyzer_fj.rs`, `reproducible.rs`) were used by nothing
-and were removed in V37 Phase 3.2. The self-hosted compiler is the `.fj`
-source in `stdlib/`, and the tests `tests/selfhost_*.rs` are what compile it.
+There was a Rust module `src/selfhost/` that this page listed as bootstrap
+support. It was not the self-hosted compiler (HONEST_AUDIT_V37
+`module-honesty-7`): `fj bootstrap` printed a fixed report from it, and
+since Phase 0 that command says that it is not implemented. No command used
+the module, and it was removed in V37 Phase 3.2. The self-hosted compiler is
+the `.fj` source in `stdlib/`; the tests `tests/selfhost_*.rs` compile it,
+and `cargo test --release --test selfhost_phase17_self_compile` runs the
+chain in which it compiles itself.
 
 ---
 

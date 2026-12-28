@@ -389,13 +389,13 @@ The counts below come from the repository itself (`python3 scripts/numbers.py`);
 
 | What | Count | How it is counted |
 |---|---|---|
-| Library tests | 3,899 | `cargo test --lib -- --list` |
-| Integration tests | 2,942 in 87 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Library tests | 3,662 | `cargo test --lib -- --list` |
+| Integration tests | 2,940 in 87 files | `cargo test --tests -- --list`, the files of `tests/` |
 | Doc tests | 11 | `cargo test --doc -- --list` |
-| Tests in all | 6,852 | default features, on Linux |
+| Tests in all | 6,613 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
-| Modules at the root of the library | 39 | `pub mod` in `src/lib.rs` |
-| Rust source | about 256,000 lines in 216 files | `src/**/*.rs`, to the nearest thousand |
+| Modules at the root of the library | 38 | `pub mod` in `src/lib.rs` |
+| Rust source | about 244,000 lines in 204 files | `src/**/*.rs`, to the nearest thousand |
 | Cargo features | 12 | `[features]` in `Cargo.toml`, without `default` |
 | Examples | 309 | `examples/**/*.fj` |
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
