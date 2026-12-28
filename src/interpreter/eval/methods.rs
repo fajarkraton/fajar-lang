@@ -91,16 +91,21 @@ impl Interpreter {
 
         // `pop`, and `push` standing on its own, change the array where it
         // is stored.
-        let obj = match (obj, method, arg_vals.len(), &place) {
-            (Value::Array(items), "pop", 0, _) => {
-                return self.pop_in_place(items, place.as_ref());
+        let mut obj = obj;
+        match (method, arg_vals.len(), &place) {
+            ("pop", 0, _) => {
+                if let Some(items) = obj.take_array() {
+                    return self.pop_in_place(items, place.as_ref());
+                }
             }
-            (Value::Array(items), "push", 1, Some(place)) if own_statement => {
-                let value = arg_vals.pop().unwrap_or(Value::Null);
-                return self.push_in_place(items, value, place);
+            ("push", 1, Some(place)) if own_statement => {
+                if let Some(items) = obj.take_array() {
+                    let value = arg_vals.pop().unwrap_or(Value::Null);
+                    return self.push_in_place(items, value, place);
+                }
             }
-            (obj, ..) => obj,
-        };
+            _ => {}
+        }
 
         let stores_result = own_statement && returns_changed_receiver(&obj, method);
         let result = self.call_method_on(obj, method, arg_vals)?;
@@ -150,17 +155,22 @@ impl Interpreter {
         arg_vals: Vec<Value>,
         place: Option<&Place<'_>>,
     ) -> EvalResult {
+        let mut object = object;
         let Value::TraitObject {
             trait_name,
             concrete,
             concrete_type,
             vtable,
-        } = object
+        } = &mut object
         else {
             return Err(RuntimeError::TypeError("not a trait object".into()).into());
         };
+        let trait_name = std::mem::take(trait_name);
+        let concrete = std::mem::replace(&mut **concrete, Value::Null);
+        let concrete_type = std::mem::take(concrete_type);
+        let vtable = std::mem::take(vtable);
         let mut call_args = Vec::with_capacity(arg_vals.len() + 1);
-        call_args.push(*concrete);
+        call_args.push(concrete);
         call_args.extend(arg_vals);
         let (result, changed) = self.call_function_keeping(fv, call_args, true)?;
         if let (Some(place), Some(changed)) = (place, changed) {
@@ -277,32 +287,32 @@ impl Interpreter {
 
         // Iterator methods on collections: .iter()
         if method == "iter" {
-            let iter_val = match obj {
-                Value::Array(arr) => IteratorValue::Array {
-                    items: std::sync::Arc::try_unwrap(arr).unwrap_or_else(|rc| (*rc).clone()),
+            let mut obj = obj;
+            let iter_val = if let Some(items) = obj.take_array_items() {
+                IteratorValue::Array { items, pos: 0 }
+            } else if let Some(text) = obj.take_string() {
+                IteratorValue::Chars {
+                    chars: text.chars().collect(),
                     pos: 0,
-                },
-                Value::Str(s) => IteratorValue::Chars {
-                    chars: s.chars().collect(),
-                    pos: 0,
-                },
-                Value::Map(m) => IteratorValue::Map {
-                    entries: m.into_iter().collect(),
-                    pos: 0,
-                },
-                _ => {
-                    return Err(RuntimeError::TypeError(format!(
-                        "cannot call .iter() on {}",
-                        obj.type_name()
-                    ))
-                    .into());
                 }
+            } else if let Some(entries) = obj.take_map() {
+                IteratorValue::Map {
+                    entries: entries.into_iter().collect(),
+                    pos: 0,
+                }
+            } else {
+                return Err(RuntimeError::TypeError(format!(
+                    "cannot call .iter() on {}",
+                    obj.type_name()
+                ))
+                .into());
             };
             return Ok(Value::Iterator(Arc::new(Mutex::new(iter_val))));
         }
 
         // Iterator combinator/consumer methods
-        if let Value::Iterator(iter_rc) = obj {
+        if let Value::Iterator(iter_rc) = &obj {
+            let iter_rc = Arc::clone(iter_rc);
             return self.eval_iterator_method(iter_rc, method, arg_vals);
         }
 
@@ -328,7 +338,7 @@ impl Interpreter {
                 "unwrap" => {
                     return match variant.as_str() {
                         "Some" | "Ok" => {
-                            Ok(data.as_ref().map(|d| *d.clone()).unwrap_or(Value::Null))
+                            Ok(data.as_ref().map(|d| (**d).clone()).unwrap_or(Value::Null))
                         }
                         "None" => Err(RuntimeError::TypeError(
                             "called unwrap() on None value".into(),
@@ -348,7 +358,7 @@ impl Interpreter {
                 "unwrap_or" => {
                     return match variant.as_str() {
                         "Some" | "Ok" => {
-                            Ok(data.as_ref().map(|d| *d.clone()).unwrap_or(Value::Null))
+                            Ok(data.as_ref().map(|d| (**d).clone()).unwrap_or(Value::Null))
                         }
                         "None" | "Err" => Ok(arg_vals.into_iter().next().unwrap_or(Value::Null)),
                         _ => Err(RuntimeError::TypeError(format!(
@@ -370,8 +380,9 @@ impl Interpreter {
         // deep-cloning. Eliminates O(n) cost per push, which made the chain
         // O(n²) across thousands of `ast = ast.push(...)` calls in the
         // self-host parser.
-        if method == "push" && matches!(obj, Value::Array(_)) && arg_vals.len() == 1 {
-            if let Value::Array(mut a) = obj {
+        let mut obj = obj;
+        if method == "push" && arg_vals.len() == 1 {
+            if let Some(mut a) = obj.take_array() {
                 let v = arg_vals.into_iter().next().unwrap_or(Value::Null);
                 std::sync::Arc::make_mut(&mut a).push(v);
                 return Ok(Value::Array(a));
@@ -492,21 +503,27 @@ impl Interpreter {
             (Value::Str(s), "parse_int") => match s.trim().parse::<i64>() {
                 Ok(n) => Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Int(n))),
+                    data: Some(std::sync::Arc::new(Value::Int(n))),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("parse error: {}", e)))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "parse error: {}",
+                        e
+                    )))),
                 }),
             },
             (Value::Str(s), "parse_float") => match s.trim().parse::<f64>() {
                 Ok(f) => Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Float(f))),
+                    data: Some(std::sync::Arc::new(Value::Float(f))),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("parse error: {}", e)))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "parse error: {}",
+                        e
+                    )))),
                 }),
             },
             (Value::Str(s), "is_empty") => Ok(Value::Bool(s.is_empty())),
@@ -515,7 +532,7 @@ impl Interpreter {
                     match s.find(needle.as_str()) {
                         Some(pos) => Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(Value::Int(pos as i64))),
+                            data: Some(std::sync::Arc::new(Value::Int(pos as i64))),
                         }),
                         None => Ok(Value::Enum {
                             variant: "None".into(),
@@ -914,8 +931,8 @@ impl Interpreter {
                 let mut result = Vec::new();
                 for item in a.iter() {
                     let mapped = self.call_value(&func, vec![item.clone()])?;
-                    if let Value::Array(inner) = mapped {
-                        result.extend((*inner).iter().cloned());
+                    if let Value::Array(inner) = &mapped {
+                        result.extend(inner.iter().cloned());
                     } else {
                         result.push(mapped);
                     }
@@ -937,7 +954,7 @@ impl Interpreter {
                 Ok(Value::array_from_vec(a.iter().skip(n).cloned().collect()))
             }
             (Value::Array(a), "zip") => {
-                if let Some(Value::Array(b)) = arg_vals.into_iter().next() {
+                if let Some(Value::Array(ref b)) = arg_vals.into_iter().next() {
                     let result: Vec<Value> = a
                         .iter()
                         .zip(b.iter())
@@ -961,7 +978,7 @@ impl Interpreter {
                     if self.call_value(&func, vec![item.clone()])? == Value::Bool(true) {
                         return Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(item.clone())),
+                            data: Some(std::sync::Arc::new(item.clone())),
                         });
                     }
                 }
@@ -983,7 +1000,7 @@ impl Interpreter {
                     if self.call_value(&func, vec![item.clone()])? == Value::Bool(true) {
                         return Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(Value::Int(i as i64))),
+                            data: Some(std::sync::Arc::new(Value::Int(i as i64))),
                         });
                     }
                 }
@@ -1101,7 +1118,7 @@ impl Interpreter {
             (Value::Array(a), "first") => match a.first() {
                 Some(v) => Ok(Value::Enum {
                     variant: "Some".into(),
-                    data: Some(Box::new(v.clone())),
+                    data: Some(std::sync::Arc::new(v.clone())),
                 }),
                 None => Ok(Value::Enum {
                     variant: "None".into(),
@@ -1111,7 +1128,7 @@ impl Interpreter {
             (Value::Array(a), "last") => match a.last() {
                 Some(v) => Ok(Value::Enum {
                     variant: "Some".into(),
-                    data: Some(Box::new(v.clone())),
+                    data: Some(std::sync::Arc::new(v.clone())),
                 }),
                 None => Ok(Value::Enum {
                     variant: "None".into(),
@@ -1136,7 +1153,7 @@ impl Interpreter {
                     match m.get(k) {
                         Some(v) => Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(v.clone())),
+                            data: Some(std::sync::Arc::new(v.clone())),
                         }),
                         None => Ok(Value::Enum {
                             variant: "None".into(),
@@ -1176,7 +1193,8 @@ impl Interpreter {
                         got: 1,
                     })
                 })?;
-                if let Value::Str(k) = key {
+                let mut key = key;
+                if let Some(k) = key.take_string() {
                     let mut new_map = m.clone();
                     new_map.insert(k, val);
                     Ok(Value::Map(new_map))
@@ -1239,7 +1257,8 @@ impl Interpreter {
                 Ok(Value::Map(new_map))
             }
             (Value::Map(m), "merge") => {
-                if let Some(Value::Map(other)) = arg_vals.into_iter().next() {
+                let other = arg_vals.into_iter().next().and_then(|mut v| v.take_map());
+                if let Some(other) = other {
                     let mut merged = m.clone();
                     for (k, v) in other {
                         merged.insert(k, v);

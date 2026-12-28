@@ -9,6 +9,7 @@ pub mod env;
 pub mod eval;
 pub mod ffi;
 pub mod value;
+mod value_deep;
 
 pub use eval::{EvalError, GuiState, GuiWidget, Interpreter, RuntimeError};
 pub use ffi::FfiManager;

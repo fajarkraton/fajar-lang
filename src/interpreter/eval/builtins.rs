@@ -606,14 +606,14 @@ impl Interpreter {
                     .into());
                 }
                 let mut iter = args.into_iter();
-                let receiver = iter.next().unwrap_or(Value::Null);
+                let mut receiver = iter.next().unwrap_or(Value::Null);
                 let elem = iter.next().unwrap_or(Value::Null);
-                match receiver {
-                    Value::Array(mut a) => {
+                match receiver.take_array() {
+                    Some(mut a) => {
                         std::sync::Arc::make_mut(&mut a).push(elem);
                         Ok(Value::Array(a))
                     }
-                    _ => Err(RuntimeError::TypeError("push() requires an array".into()).into()),
+                    None => Err(RuntimeError::TypeError("push() requires an array".into()).into()),
                 }
             }
             "pop" => {
@@ -1276,8 +1276,8 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let mut opt = match args[0].clone() {
-                    Value::Optimizer(o) => o,
+                let mut opt = match &args[0] {
+                    Value::Optimizer(o) => o.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "optimizer_step: first arg must be an optimizer".into(),
@@ -1285,8 +1285,8 @@ impl Interpreter {
                         .into());
                     }
                 };
-                let mut tensor = match args[1].clone() {
-                    Value::Tensor(t) => t,
+                let mut tensor = match &args[1] {
+                    Value::Tensor(t) => t.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "optimizer_step: second arg must be a tensor".into(),
@@ -1386,11 +1386,11 @@ impl Interpreter {
                 match std::fs::write(&path, &bytes) {
                     Ok(()) => Ok(Value::Enum {
                         variant: "Ok".into(),
-                        data: Some(Box::new(Value::Int(bytes.len() as i64))),
+                        data: Some(std::sync::Arc::new(Value::Int(bytes.len() as i64))),
                     }),
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -1440,11 +1440,11 @@ impl Interpreter {
                 match std::fs::write(&path, &bytes) {
                     Ok(()) => Ok(Value::Enum {
                         variant: "Ok".into(),
-                        data: Some(Box::new(Value::Int(bytes.len() as i64))),
+                        data: Some(std::sync::Arc::new(Value::Int(bytes.len() as i64))),
                     }),
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -1874,12 +1874,10 @@ impl Interpreter {
                     }
                 };
                 // Append stage
-                let mut stages: Vec<Value> = match pipe.remove("stages") {
-                    Some(Value::Array(a)) => {
-                        std::sync::Arc::try_unwrap(a).unwrap_or_else(|rc| (*rc).clone())
-                    }
-                    _ => vec![],
-                };
+                let mut stages: Vec<Value> = pipe
+                    .remove("stages")
+                    .and_then(|mut stages| stages.take_array_items())
+                    .unwrap_or_default();
                 let mut stage = std::collections::HashMap::new();
                 stage.insert("name".to_string(), Value::Str(name));
                 stage.insert("fn".to_string(), Value::Str(fn_name));
@@ -2042,8 +2040,8 @@ impl Interpreter {
                             "actor_spawn: function '{fn_name}' not found"
                         ))
                     })?;
-                let handler_fv = match handler {
-                    Value::Function(fv) => fv,
+                let handler_fv = match &handler {
+                    Value::Function(fv) => fv.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(format!(
                             "actor_spawn: '{fn_name}' is not a function"
@@ -2134,8 +2132,8 @@ impl Interpreter {
                                 "actor_send: handler '{fn_name}' not found"
                             ))
                         })?;
-                    if let Value::Function(fv) = handler_fn {
-                        self.call_function(&fv, vec![message])
+                    if let Value::Function(fv) = &handler_fn {
+                        self.call_function(fv, vec![message])
                     } else {
                         // Fallback: send to actor thread asynchronously
                         match handle.tx.send(message) {
@@ -2735,7 +2733,7 @@ impl Interpreter {
                         if path.contains("..") {
                             return Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(
+                                data: Some(std::sync::Arc::new(Value::Str(
                                     "path traversal blocked: '..' not allowed".into(),
                                 ))),
                             });
@@ -2743,11 +2741,11 @@ impl Interpreter {
                         match std::fs::read_to_string(path) {
                             Ok(content) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Str(content))),
+                                data: Some(std::sync::Arc::new(Value::Str(content))),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -2770,7 +2768,7 @@ impl Interpreter {
                         if path.contains("..") {
                             return Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(
+                                data: Some(std::sync::Arc::new(Value::Str(
                                     "path traversal blocked: '..' not allowed".into(),
                                 ))),
                             });
@@ -2778,11 +2776,11 @@ impl Interpreter {
                         match std::fs::write(path, content) {
                             Ok(()) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Null)),
+                                data: Some(std::sync::Arc::new(Value::Null)),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -2843,11 +2841,11 @@ impl Interpreter {
                         match result {
                             Ok(()) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Null)),
+                                data: Some(std::sync::Arc::new(Value::Null)),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -2909,7 +2907,7 @@ impl Interpreter {
                     }
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -2955,7 +2953,7 @@ impl Interpreter {
                     }
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -3000,12 +2998,12 @@ impl Interpreter {
                                 bytes.iter().map(|b| Value::Int(*b as i64)).collect();
                             Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::array_from_vec(arr))),
+                                data: Some(std::sync::Arc::new(Value::array_from_vec(arr))),
                             })
                         }
                         Err(e) => Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e.to_string()))),
+                            data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                         }),
                     },
                     _ => Err(RuntimeError::TypeError(
@@ -3034,11 +3032,11 @@ impl Interpreter {
                         match std::fs::write(path, &data) {
                             Ok(()) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Null)),
+                                data: Some(std::sync::Arc::new(Value::Null)),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -3109,14 +3107,15 @@ impl Interpreter {
                         got: 2,
                     })
                 })?;
-                match (map_val, key_val) {
-                    (Value::Map(mut m), Value::Str(k)) => {
-                        m.insert(k, value);
-                        Ok(Value::Map(m))
-                    }
-                    // Auto-create map if first arg is Null (from `let m = {}`)
-                    (Value::Null, Value::Str(k)) => {
-                        let mut m = HashMap::new();
+                // Auto-create map if first arg is Null (from `let m = {}`)
+                let (mut map_val, mut key_val) = (map_val, key_val);
+                let map = match map_val.take_map() {
+                    Some(m) => Some(m),
+                    None if matches!(map_val, Value::Null) => Some(HashMap::new()),
+                    None => None,
+                };
+                match (map, key_val.take_string()) {
+                    (Some(mut m), Some(k)) => {
                         m.insert(k, value);
                         Ok(Value::Map(m))
                     }
@@ -3137,7 +3136,7 @@ impl Interpreter {
                     (Value::Map(m), Value::Str(k)) => match m.get(k) {
                         Some(v) => Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(v.clone())),
+                            data: Some(std::sync::Arc::new(v.clone())),
                         }),
                         None => Ok(Value::Enum {
                             variant: "None".into(),
@@ -3186,8 +3185,9 @@ impl Interpreter {
                         got: 1,
                     })
                 })?;
-                match (map_val, key_val) {
-                    (Value::Map(mut m), Value::Str(k)) => {
+                let (mut map_val, mut key_val) = (map_val, key_val);
+                match (map_val.take_map(), key_val.take_string()) {
+                    (Some(mut m), Some(k)) => {
                         m.remove(&k);
                         Ok(Value::Map(m))
                     }
@@ -3265,7 +3265,9 @@ impl Interpreter {
                 }
                 Ok(Value::Enum {
                     variant: "Some".to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 })
             }
             "Ok" => {
@@ -3278,7 +3280,9 @@ impl Interpreter {
                 }
                 Ok(Value::Enum {
                     variant: "Ok".to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 })
             }
             "Err" => {
@@ -3291,7 +3295,9 @@ impl Interpreter {
                 }
                 Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 })
             }
             // Hardware detection builtins (v1.1)
@@ -3575,7 +3581,7 @@ impl Interpreter {
             "cap_unwrap" => {
                 // Consume capability, return inner value. Further access fails.
                 match args.into_iter().next() {
-                    Some(Value::Cap { inner }) => {
+                    Some(Value::Cap { ref inner }) => {
                         let mut guard = inner.lock().expect("cap lock");
                         match guard.take() {
                             Some(v) => Ok(v),
@@ -3649,14 +3655,16 @@ impl Interpreter {
                 let variant_name = name.rsplit('_').next().unwrap_or(name);
                 return Ok(Value::Enum {
                     variant: variant_name.to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 });
             }
             // Multiple args — wrap in tuple
             let variant_name = name.rsplit('_').next().unwrap_or(name);
             return Ok(Value::Enum {
                 variant: variant_name.to_string(),
-                data: Some(Box::new(Value::Tuple(args))),
+                data: Some(std::sync::Arc::new(Value::Tuple(args))),
             });
         }
         // V18 1.4: Synchronous HTTP client builtins
@@ -3705,18 +3713,20 @@ impl Interpreter {
                         if let Some(addr) = addrs.next() {
                             return Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Str(addr.ip().to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(addr.ip().to_string()))),
                             });
                         }
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str("no addresses found".into()))),
+                            data: Some(std::sync::Arc::new(Value::Str(
+                                "no addresses found".into(),
+                            ))),
                         });
                     }
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(format!("dns failed: {e}")))),
+                            data: Some(std::sync::Arc::new(Value::Str(format!("dns failed: {e}")))),
                         });
                     }
                 }
@@ -3768,7 +3778,7 @@ impl Interpreter {
                         Ok(v) => {
                             return Ok(Value::Enum {
                                 variant: "Some".into(),
-                                data: Some(Box::new(v)),
+                                data: Some(std::sync::Arc::new(v)),
                             });
                         }
                         Err(_) => {
@@ -3803,13 +3813,13 @@ impl Interpreter {
                     Ok(idx) => {
                         return Ok(Value::Enum {
                             variant: "Ok".into(),
-                            data: Some(Box::new(Value::Int(idx as i64))),
+                            data: Some(std::sync::Arc::new(Value::Int(idx as i64))),
                         });
                     }
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e))),
+                            data: Some(std::sync::Arc::new(Value::Str(e))),
                         });
                     }
                 }
@@ -3854,7 +3864,7 @@ impl Interpreter {
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e))),
+                            data: Some(std::sync::Arc::new(Value::Str(e))),
                         });
                     }
                 }
@@ -3878,13 +3888,13 @@ impl Interpreter {
                     Ok(v) => {
                         return Ok(Value::Enum {
                             variant: "Ok".into(),
-                            data: Some(Box::new(v)),
+                            data: Some(std::sync::Arc::new(v)),
                         });
                     }
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e))),
+                            data: Some(std::sync::Arc::new(Value::Str(e))),
                         });
                     }
                 }
@@ -4304,7 +4314,9 @@ impl Interpreter {
             Err(e) => {
                 return Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("connect failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "connect failed: {e}"
+                    )))),
                 });
             }
         };
@@ -4314,7 +4326,9 @@ impl Interpreter {
         if let Err(e) = stream.write_all(request.as_bytes()) {
             return Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str(format!("write failed: {e}")))),
+                data: Some(std::sync::Arc::new(Value::Str(format!(
+                    "write failed: {e}"
+                )))),
             });
         }
 
@@ -4336,7 +4350,7 @@ impl Interpreter {
         }
         Ok(Value::Enum {
             variant: "Ok".into(),
-            data: Some(Box::new(Value::Str(body))),
+            data: Some(std::sync::Arc::new(Value::Str(body))),
         })
     }
 
@@ -4367,7 +4381,9 @@ impl Interpreter {
             Err(e) => {
                 return Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("connect failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "connect failed: {e}"
+                    )))),
                 });
             }
         };
@@ -4380,7 +4396,9 @@ impl Interpreter {
         if let Err(e) = stream.write_all(request.as_bytes()) {
             return Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str(format!("write failed: {e}")))),
+                data: Some(std::sync::Arc::new(Value::Str(format!(
+                    "write failed: {e}"
+                )))),
             });
         }
 
@@ -4402,7 +4420,7 @@ impl Interpreter {
         }
         Ok(Value::Enum {
             variant: "Ok".into(),
-            data: Some(Box::new(Value::Str(resp_body))),
+            data: Some(std::sync::Arc::new(Value::Str(resp_body))),
         })
     }
 
@@ -4417,12 +4435,14 @@ impl Interpreter {
                 self.tcp_connections.insert(fd, stream);
                 Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Int(fd as i64))),
+                    data: Some(std::sync::Arc::new(Value::Int(fd as i64))),
                 })
             }
             Err(e) => Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str(format!("tcp connect failed: {e}")))),
+                data: Some(std::sync::Arc::new(Value::Str(format!(
+                    "tcp connect failed: {e}"
+                )))),
             }),
         }
     }
@@ -4435,17 +4455,19 @@ impl Interpreter {
             match stream.write_all(data.as_bytes()) {
                 Ok(()) => Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Int(data.len() as i64))),
+                    data: Some(std::sync::Arc::new(Value::Int(data.len() as i64))),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("tcp send failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "tcp send failed: {e}"
+                    )))),
                 }),
             }
         } else {
             Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str("invalid fd".into()))),
+                data: Some(std::sync::Arc::new(Value::Str("invalid fd".into()))),
             })
         }
     }
@@ -4461,18 +4483,20 @@ impl Interpreter {
                     let s = String::from_utf8_lossy(&buf[..n]).to_string();
                     Ok(Value::Enum {
                         variant: "Ok".into(),
-                        data: Some(Box::new(Value::Str(s))),
+                        data: Some(std::sync::Arc::new(Value::Str(s))),
                     })
                 }
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("tcp recv failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "tcp recv failed: {e}"
+                    )))),
                 }),
             }
         } else {
             Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str("invalid fd".into()))),
+                data: Some(std::sync::Arc::new(Value::Str("invalid fd".into()))),
             })
         }
     }
@@ -9963,7 +9987,8 @@ impl Interpreter {
         let iter_val = self.eval_expr(iterable)?;
 
         // If iterable is already an Iterator, use iterator protocol
-        if let Value::Iterator(iter_rc) = iter_val {
+        if let Value::Iterator(iter_rc) = &iter_val {
+            let iter_rc = Arc::clone(iter_rc);
             return self.for_loop_iterator(variable, iter_rc, body, label);
         }
 
@@ -9977,20 +10002,24 @@ impl Interpreter {
 
     /// The items a `for` loop walks over, for a value that is not a range
     /// or an iterator.
-    fn for_loop_items(iterable: Value) -> Result<Vec<Value>, EvalError> {
-        match iterable {
-            Value::Array(arr) => {
-                Ok(std::sync::Arc::try_unwrap(arr).unwrap_or_else(|rc| (*rc).clone()))
-            }
-            Value::Tuple(t) => Ok(t),
-            Value::Str(s) => Ok(s.chars().map(Value::Char).collect()),
-            Value::Map(m) => Ok(m
+    fn for_loop_items(mut iterable: Value) -> Result<Vec<Value>, EvalError> {
+        if let Some(items) = iterable.take_array_items() {
+            return Ok(items);
+        }
+        if let Some(items) = iterable.take_tuple_items() {
+            return Ok(items);
+        }
+        if let Some(text) = iterable.take_string() {
+            return Ok(text.chars().map(Value::Char).collect());
+        }
+        match iterable.take_map() {
+            Some(entries) => Ok(entries
                 .into_iter()
                 .map(|(k, v)| Value::Tuple(vec![Value::Str(k), v]))
                 .collect()),
-            other => Err(RuntimeError::TypeError(format!(
+            None => Err(RuntimeError::TypeError(format!(
                 "cannot iterate over {}",
-                other.type_name()
+                iterable.type_name()
             ))
             .into()),
         }
@@ -10303,7 +10332,7 @@ impl Interpreter {
             Pattern::Ident { name, .. } => {
                 // Check if this is a known unit enum variant (e.g., None)
                 if let Some(Value::Enum {
-                    variant,
+                    ref variant,
                     data: None,
                 }) = self.env.lock().expect("env lock").lookup(name)
                 {
@@ -10313,7 +10342,7 @@ impl Interpreter {
                         data: d,
                     } = value
                     {
-                        if &variant == v && d.is_none() {
+                        if variant == v && d.is_none() {
                             Some(HashMap::new())
                         } else {
                             None
@@ -10553,9 +10582,9 @@ impl Interpreter {
     pub(super) fn eval_pipe(&mut self, left: &Expr, right: &Expr) -> EvalResult {
         let arg = self.eval_expr(left)?;
         let func = self.eval_expr(right)?;
-        match func {
-            Value::Function(fv) => self.call_function(&fv, vec![arg]),
-            Value::BuiltinFn(name) => self.call_builtin(&name, vec![arg]),
+        match &func {
+            Value::Function(fv) => self.call_function(fv, vec![arg]),
+            Value::BuiltinFn(name) => self.call_builtin(name, vec![arg]),
             _ => Err(RuntimeError::NotAFunction(format!("{func}")).into()),
         }
     }
@@ -10874,7 +10903,7 @@ impl Interpreter {
             (Value::Int(a), Value::Int(b)) => match f(*a, *b) {
                 Some(result) => Ok(Value::Enum {
                     variant: "Some".into(),
-                    data: Some(Box::new(Value::Int(result))),
+                    data: Some(std::sync::Arc::new(Value::Int(result))),
                 }),
                 None => Ok(Value::Enum {
                     variant: "None".into(),
@@ -10936,7 +10965,7 @@ impl Interpreter {
         let val = self.eval_expr(expr)?;
         match &val {
             Value::Enum { variant, data } => match variant.as_str() {
-                "Ok" | "Some" => Ok(data.as_ref().map(|d| *d.clone()).unwrap_or(Value::Null)),
+                "Ok" | "Some" => Ok(data.as_ref().map(|d| (**d).clone()).unwrap_or(Value::Null)),
                 "Err" | "None" => Err(ControlFlow::Return(val).into()),
                 _ => Err(RuntimeError::TypeError(
                     "? operator requires Option or Result value".into(),
@@ -11001,7 +11030,7 @@ impl Interpreter {
                 Ok(match val {
                     Some(v) => Value::Enum {
                         variant: "Some".into(),
-                        data: Some(Box::new(v)),
+                        data: Some(std::sync::Arc::new(v)),
                     },
                     None => Value::Enum {
                         variant: "None".into(),
@@ -11011,7 +11040,7 @@ impl Interpreter {
             }
             "map" => {
                 let func = match args.into_iter().next() {
-                    Some(Value::Function(fv)) => fv,
+                    Some(Value::Function(ref fv)) => fv.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             ".map() requires a function argument".into(),
@@ -11028,7 +11057,7 @@ impl Interpreter {
             }
             "filter" => {
                 let func = match args.into_iter().next() {
-                    Some(Value::Function(fv)) => fv,
+                    Some(Value::Function(ref fv)) => fv.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             ".filter() requires a function argument".into(),
@@ -13033,7 +13062,7 @@ impl Interpreter {
                             "async_spawn: function '{fn_name}' not found"
                         ))
                     })?;
-                match fn_val {
+                match &fn_val {
                     Value::Function(fv) => {
                         self.async_ops.insert(
                             task_id,
@@ -13106,7 +13135,7 @@ impl Interpreter {
                     Ok(val) => results.push(val),
                     Err(e) => results.push(Value::Enum {
                         variant: "Err".to_string(),
-                        data: Some(Box::new(Value::Str(format!("{e}")))),
+                        data: Some(std::sync::Arc::new(Value::Str(format!("{e}")))),
                     }),
                 }
             } else if let Some((body, env)) = self.async_tasks.remove(tid) {
@@ -13116,7 +13145,7 @@ impl Interpreter {
                     Ok(val) => results.push(val),
                     Err(e) => results.push(Value::Enum {
                         variant: "Err".to_string(),
-                        data: Some(Box::new(Value::Str(format!("{e}")))),
+                        data: Some(std::sync::Arc::new(Value::Str(format!("{e}")))),
                     }),
                 }
                 self.env = prev_env;
@@ -13197,7 +13226,9 @@ impl Interpreter {
             _ => {
                 return Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(Value::Str("timeout: spawn failed".into()))),
+                    data: Some(std::sync::Arc::new(Value::Str(
+                        "timeout: spawn failed".into(),
+                    ))),
                 });
             }
         };
@@ -13210,24 +13241,24 @@ impl Interpreter {
             if start.elapsed() > timeout_dur {
                 return Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(Value::Str("timeout".into()))),
+                    data: Some(std::sync::Arc::new(Value::Str("timeout".into()))),
                 });
             }
             match result {
                 Ok(val) => Ok(Value::Enum {
                     variant: "Ok".to_string(),
-                    data: Some(Box::new(val)),
+                    data: Some(std::sync::Arc::new(val)),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(Value::Str(format!("{e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!("{e}")))),
                 }),
             }
         } else {
             let join_result = self.builtin_async_join(vec![task_id_val])?;
             Ok(Value::Enum {
                 variant: "Ok".to_string(),
-                data: Some(Box::new(join_result)),
+                data: Some(std::sync::Arc::new(join_result)),
             })
         }
     }
@@ -13466,8 +13497,8 @@ impl Interpreter {
                                 body_str.replace('\"', "\\\"")
                             );
                             match self.eval_source(&call) {
-                                Ok(Value::Str(s)) => {
-                                    response_body = s;
+                                Ok(Value::Str(ref s)) => {
+                                    response_body = s.clone();
                                     status = 200;
                                 }
                                 Ok(Value::Int(code)) => {

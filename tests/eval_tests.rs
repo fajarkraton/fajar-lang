@@ -3880,12 +3880,12 @@ fn s7_repl_type_command_eval_type() {
     // Simulate: evaluate expression and check type
     let mut interp = Interpreter::new();
     let result = interp.eval_source("type_of(42)");
-    match result {
+    match &result {
         Ok(Value::Str(s)) => assert_eq!(s, "i64"),
         other => panic!("expected Str(\"i64\"), got {other:?}"),
     }
     let result2 = interp.eval_source("type_of(\"hello\")");
-    match result2 {
+    match &result2 {
         Ok(Value::Str(s)) => assert_eq!(s, "str"),
         other => panic!("expected Str(\"str\"), got {other:?}"),
     }
@@ -4119,7 +4119,7 @@ get_greeting(English {})
 "#;
     let mut interp = Interpreter::new();
     let result = interp.eval_source(source);
-    match result {
+    match &result {
         Ok(Value::Str(s)) => assert_eq!(s, "Hello"),
         other => panic!("expected Str(\"Hello\"), got {other:?}"),
     }
@@ -4134,7 +4134,7 @@ result
 "#;
     let mut interp = Interpreter::new();
     let result = interp.eval_source(source);
-    match result {
+    match &result {
         Ok(Value::Array(arr)) => {
             let ints: Vec<i64> = arr
                 .iter()
@@ -4159,7 +4159,7 @@ f"Hello {name}, x={x}, sum={x + 5}"
 "#;
     let mut interp = Interpreter::new();
     let result = interp.eval_source(source);
-    match result {
+    match &result {
         Ok(Value::Str(s)) => assert_eq!(s, "Hello World, x=10, sum=15"),
         other => panic!("expected f-string result, got {other:?}"),
     }

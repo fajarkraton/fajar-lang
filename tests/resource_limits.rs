@@ -302,6 +302,85 @@ fn recursion_that_fits_still_runs() {
     assert_prints("fj run", fj_on("shallow_recursion", &["run"], source), "60");
 }
 
+// ── values nested thousands of levels deep (robustness-security-8) ────────
+
+/// A list built from an enum is as deep as it is long. Copying and dropping
+/// it recursed once per node on the stack of the host: 4,000 nodes ended
+/// `fj` with "has overflowed its stack", and building the list took time
+/// that grew with the square of its length.
+const DEEP_LIST: &str = "enum L { Nil, Cons(i64, L) }
+fn build(n: i64) -> L {
+    let mut l = L::Nil
+    let mut i = 0
+    while i < n {
+        l = L::Cons(i, l)
+        i = i + 1
+    }
+    l
+}
+fn sum(l: L) -> i64 {
+    let mut cur = l
+    let mut total = 0
+    let mut going = true
+    while going {
+        match cur {
+            L::Cons(h, t) => {
+                total = total + h
+                cur = t
+            },
+            L::Nil => { going = false },
+        }
+    }
+    total
+}
+";
+
+#[test]
+fn a_list_of_a_hundred_thousand_nodes_is_built_walked_and_dropped() {
+    let source = format!(
+        "{DEEP_LIST}fn main() {{\n    let l = build(100000)\n    println(\"built\")\n    println(sum(l))\n}}\n"
+    );
+    assert_prints(
+        "fj run",
+        fj_on("deep_list", &["run"], &source),
+        "built\n4999950000",
+    );
+}
+
+#[test]
+fn deep_lists_are_compared_and_printed_without_a_crash() {
+    let source = format!(
+        "{DEEP_LIST}fn main() {{\n    let a = build(20000)\n    let b = build(20000)\n    println(a == b)\n    println(a == build(19999))\n    println(len(to_string(build(5000))))\n    println(build(3))\n}}\n"
+    );
+    // 5,000 nodes print as `Cons((4999, ` ... `Nil` and 10,000 closing
+    // parentheses: 8 characters and the digits of the number per node
+    // (18,890 digits in all), 3 for `Nil`: 40,000 + 18,890 + 3 + 10,000.
+    assert_prints(
+        "fj run",
+        fj_on("deep_list_eq", &["run"], &source),
+        "true\nfalse\n68893\nCons((2, Cons((1, Cons((0, Nil))))))",
+    );
+}
+
+/// The same for a chain of structs linked through `Option`. (Arrays and
+/// tuples cannot nest without end in a typed program; maps inside maps are
+/// tested on the values themselves, in src/interpreter/value_deep.rs.)
+#[test]
+fn a_chain_of_a_hundred_thousand_structs_is_built_and_dropped() {
+    let source = "struct Node { v: i64, next: Option<Node> }
+fn main() {
+    let mut head = Node { v: 0, next: None }
+    let mut i = 1
+    while i < 100000 {
+        head = Node { v: i, next: Some(head) }
+        i = i + 1
+    }
+    println(head.v)
+}
+";
+    assert_prints("fj run", fj_on("deep_structs", &["run"], source), "99999");
+}
+
 // ── other requests for a huge value (robustness-security-9) ───────────────
 
 #[test]

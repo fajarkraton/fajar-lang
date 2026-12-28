@@ -2110,8 +2110,8 @@ impl Interpreter {
             .expect("env lock")
             .lookup(name)
             .ok_or_else(|| RuntimeError::UndefinedVariable(name.to_string()))?;
-        match func {
-            Value::Function(fv) => match self.call_function(&fv, args) {
+        match &func {
+            Value::Function(fv) => match self.call_function(fv, args) {
                 Ok(v) => Ok(v),
                 Err(EvalError::Runtime(e)) => Err(e),
                 Err(EvalError::RuntimeWithSpan(e, span)) => {
@@ -2130,8 +2130,8 @@ impl Interpreter {
     /// If no `main` function is defined, this is a no-op.
     pub fn call_main(&mut self) -> Result<Value, RuntimeError> {
         let main_fn = self.env.lock().expect("env lock").lookup("main");
-        match main_fn {
-            Some(Value::Function(fv)) => match self.call_function(&fv, vec![]) {
+        match &main_fn {
+            Some(Value::Function(fv)) => match self.call_function(fv, vec![]) {
                 Ok(v) => Ok(v),
                 Err(EvalError::Runtime(e)) => Err(e),
                 Err(EvalError::RuntimeWithSpan(e, span)) => {
@@ -3085,21 +3085,21 @@ impl Interpreter {
             arg_vals.push((arg.name.clone(), self.eval_expr(&arg.value)?));
         }
 
-        match func {
+        match &func {
             Value::Function(fv) => {
                 let ordered = if has_named {
                     self.reorder_named_args(&fv.params, arg_vals)?
                 } else {
                     arg_vals.into_iter().map(|(_, v)| v).collect()
                 };
-                self.call_function(&fv, ordered)
+                self.call_function(fv, ordered)
             }
             Value::BuiltinFn(name) => {
                 let vals: Vec<Value> = arg_vals.into_iter().map(|(_, v)| v).collect();
                 if let Some(ref mut session) = self.profile_session {
-                    session.enter_fn(&name, "", 0);
+                    session.enter_fn(name, "", 0);
                 }
-                let result = self.call_builtin(&name, vals);
+                let result = self.call_builtin(name, vals);
                 if let Some(ref mut session) = self.profile_session {
                     session.exit_fn();
                 }

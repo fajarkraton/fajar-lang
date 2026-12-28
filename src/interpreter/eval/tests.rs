@@ -704,7 +704,7 @@ fn eval_some_constructor() {
         eval("Some(42)").unwrap(),
         Value::Enum {
             variant: "Some".into(),
-            data: Some(Box::new(Value::Int(42)))
+            data: Some(std::sync::Arc::new(Value::Int(42)))
         }
     );
 }
@@ -726,7 +726,7 @@ fn eval_ok_constructor() {
         eval("Ok(10)").unwrap(),
         Value::Enum {
             variant: "Ok".into(),
-            data: Some(Box::new(Value::Int(10)))
+            data: Some(std::sync::Arc::new(Value::Int(10)))
         }
     );
 }
@@ -737,7 +737,7 @@ fn eval_err_constructor() {
         eval("Err(\"bad\")").unwrap(),
         Value::Enum {
             variant: "Err".into(),
-            data: Some(Box::new(Value::Str("bad".into())))
+            data: Some(std::sync::Arc::new(Value::Str("bad".into())))
         }
     );
 }
@@ -782,7 +782,7 @@ fn eval_try_short_circuits_err() {
         eval(src).unwrap(),
         Value::Enum {
             variant: "Err".into(),
-            data: Some(Box::new(Value::Str("oops".into())))
+            data: Some(std::sync::Arc::new(Value::Str("oops".into())))
         }
     );
 }
@@ -946,7 +946,7 @@ fn s12_checked_add_returns_some_on_success() {
         eval(src).unwrap(),
         Value::Enum {
             variant: "Some".into(),
-            data: Some(Box::new(Value::Int(3))),
+            data: Some(std::sync::Arc::new(Value::Int(3))),
         }
     );
 }
@@ -1364,7 +1364,7 @@ fn test_ws_connect_send_recv_close() {
     "#,
     );
     assert!(result.is_ok(), "expected Ok, got {:?}", result);
-    match result.unwrap() {
+    match &result.unwrap() {
         Value::Str(s) => assert_eq!(s, "hello"),
         other => panic!("expected Str, got {:?}", other),
     }
@@ -1388,7 +1388,7 @@ fn test_mqtt_pub_sub_roundtrip() {
     "#,
     );
     assert!(result.is_ok(), "expected Ok, got {:?}", result);
-    match result.unwrap() {
+    match &result.unwrap() {
         Value::Map(m) => {
             assert_eq!(m.get("topic").unwrap(), &Value::Str("sensors/temp".into()));
             assert_eq!(m.get("payload").unwrap(), &Value::Str("22.5".into()));
@@ -1502,7 +1502,7 @@ fn test_ble_read_after_write_returns_new_data() {
     "#,
     );
     assert!(result.is_ok(), "expected Ok, got {:?}", result);
-    match result.unwrap() {
+    match &result.unwrap() {
         Value::Array(arr) => {
             assert_eq!(arr.len(), 2);
             assert_eq!(arr[0], Value::Int(0x42));
@@ -1556,7 +1556,7 @@ fn ef1_2_effect_op_registered_as_builtin() {
         result.err()
     );
     // Should be a BuiltinFn
-    match result.unwrap() {
+    match &result.unwrap() {
         Value::Str(s) => assert!(s.contains("builtin") || s.contains("function"), "got: {s}"),
         other => panic!("expected type_of to return string, got: {:?}", other),
     }
@@ -5633,7 +5633,7 @@ fn v15_b2_4_dense_forward_method() {
         "#,
     );
     assert!(result.is_ok(), "Dense.forward(): {:?}", result.err());
-    match result.unwrap() {
+    match &result.unwrap() {
         Value::Tensor(t) => {
             assert_eq!(t.data().ndim(), 2, "output should be 2D");
             assert_eq!(t.data().shape()[1], 2, "output features should be 2");
@@ -5668,7 +5668,7 @@ fn v15_b2_7_concat_builtin() {
         "#,
     );
     assert!(result.is_ok(), "concat: {:?}", result.err());
-    match result.unwrap() {
+    match &result.unwrap() {
         Value::Tensor(t) => {
             assert_eq!(
                 t.data().shape(),

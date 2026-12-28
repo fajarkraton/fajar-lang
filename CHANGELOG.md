@@ -339,6 +339,23 @@ runs the analyzer") has been true since 0.1.
   - CI: the job `engines` builds with `--features native,llvm` and runs
     the tests that execute programs on every engine. They are compiled
     out of the default build, and no CI job ran them before.
+- **Deeply nested values** (audit `robustness-security-8`). A list built
+  from an enum (`Cons(1, Cons(2, ...))`) or a chain of structs linked
+  through `Option` is as deep as it is long. At about 4,000 nodes `fj`
+  ended with "has overflowed its stack", and building the list took time
+  that grew with the square of its length, because every read of the list
+  copied all of it.
+  - The payload of an enum value is shared between its copies, as arrays
+    already were. Reading, passing or matching such a value is one step
+    whatever its length. A debug build now builds 300,000 nodes in 2 s;
+    4,000 took a release build 1.6 s.
+  - Copying, dropping, comparing and printing a value recurse for its
+    first 64 levels only and go on with a loop and a list on the heap.
+    Each stays within 256 kB of stack; 100,000 nodes print in 0.7 s.
+  - `Value` now has a destructor, so Rust code can no longer take one
+    apart by a pattern (`Value::Array(a) => a`). `Value::take_array`,
+    `take_array_items`, `take_tuple_items`, `take_map` and `take_string`
+    take the inside of a value instead.
 
 ### Added
 
@@ -373,10 +390,10 @@ runs the analyzer") has been true since 0.1.
 - A debug build needs up to 12 MB of stack to run a program nested at the
   limit (the parser alone up to 6 MB), so a host that runs the library on
   a thread with less, and does not declare the size of its stack, can
-  still overflow on such input. Values nested
-  thousands of levels deep (a linked list built from an enum) still
-  overflow the stack when they are copied or dropped (audit
-  `robustness-security-8`). Other builtins that take a size are not all
+  still overflow on such input. A map nested in a map thousands of levels
+  deep is copied level by level each time it is read: no crash, but time
+  that grows with the square of the depth. Other builtins that take a size
+  are not all
   checked (audit `robustness-security-6`). A diagnostic prints the whole
   source line, however long.
 - The simulated signing code (`src/package/signing.rs`) and the

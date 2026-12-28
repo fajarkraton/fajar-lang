@@ -183,7 +183,7 @@ fn safety_checked_add_some() {
         eval("checked_add(1, 2)").unwrap(),
         Value::Enum {
             variant: "Some".into(),
-            data: Some(Box::new(Value::Int(3))),
+            data: Some(std::sync::Arc::new(Value::Int(3))),
         }
     );
 }
@@ -205,7 +205,7 @@ fn safety_checked_sub_some() {
         eval("checked_sub(10, 3)").unwrap(),
         Value::Enum {
             variant: "Some".into(),
-            data: Some(Box::new(Value::Int(7))),
+            data: Some(std::sync::Arc::new(Value::Int(7))),
         }
     );
 }
@@ -384,7 +384,7 @@ fn safety_try_propagates_err() {
         eval(src).unwrap(),
         Value::Enum {
             variant: "Err".into(),
-            data: Some(Box::new(Value::Str("fail".into()))),
+            data: Some(std::sync::Arc::new(Value::Str("fail".into()))),
         }
     );
 }

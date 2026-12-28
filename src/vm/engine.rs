@@ -204,7 +204,7 @@ impl VM {
         let callee_idx = self.stack.len() - arity as usize - 1;
         let callee = self.stack[callee_idx].clone();
 
-        match callee {
+        match &callee {
             Value::Function(fv) => {
                 // Find function in chunk
                 if let Some(func_idx) = self.find_function_index(&fv.name) {
@@ -240,7 +240,7 @@ impl VM {
                     args.push(self.pop()?);
                 }
                 args.reverse();
-                let result = self.call_builtin(&name, &args)?;
+                let result = self.call_builtin(name, &args)?;
                 self.push(result);
             }
             _ => {
@@ -505,7 +505,7 @@ impl VM {
                     self.push(Value::Int(len));
                 } else {
                     let obj = self.pop()?;
-                    match obj {
+                    match &obj {
                         Value::Struct { fields, .. } => match fields.get(&name) {
                             Some(val) => self.push(val.clone()),
                             None => {
@@ -541,18 +541,16 @@ impl VM {
                 let val = self.pop()?;
                 let obj = self.pop()?;
                 let field_name = self.chunk.names[name_idx as usize].clone();
-                match obj {
-                    Value::Struct { name, mut fields } => {
-                        fields.insert(field_name, val);
-                        self.push(Value::Struct { name, fields });
-                    }
-                    _ => {
-                        return Err(RuntimeError::TypeError(format!(
-                            "cannot set field on {}",
-                            obj.type_name()
-                        )));
-                    }
+                let mut obj = obj;
+                if let Value::Struct { fields, .. } = &mut obj {
+                    fields.insert(field_name, val);
+                } else {
+                    return Err(RuntimeError::TypeError(format!(
+                        "cannot set field on {}",
+                        obj.type_name()
+                    )));
                 }
+                self.push(obj);
             }
             Op::GetIndex => {
                 let index = self.pop()?;
@@ -599,9 +597,10 @@ impl VM {
             Op::SetIndex => {
                 let val = self.pop()?;
                 let index = self.pop()?;
-                let obj = self.pop()?;
-                match (obj, &index) {
-                    (Value::Array(mut arr), Value::Int(i)) => {
+                let mut obj = self.pop()?;
+                let kind = obj.type_name();
+                match (obj.take_array(), &index) {
+                    (Some(mut arr), Value::Int(i)) => {
                         let idx = *i as usize;
                         if idx < arr.len() {
                             std::sync::Arc::make_mut(&mut arr)[idx] = val;
@@ -614,10 +613,9 @@ impl VM {
                             )));
                         }
                     }
-                    (obj, _) => {
+                    _ => {
                         return Err(RuntimeError::TypeError(format!(
-                            "cannot set index on {}",
-                            obj.type_name()
+                            "cannot set index on {kind}"
                         )));
                     }
                 }
@@ -625,7 +623,7 @@ impl VM {
             Op::NewEnum(name_idx, has_data) => {
                 let variant = self.chunk.names[name_idx as usize].clone();
                 let data = if has_data {
-                    Some(Box::new(self.pop()?))
+                    Some(std::sync::Arc::new(self.pop()?))
                 } else {
                     None
                 };
@@ -927,14 +925,14 @@ fn checked(result: Option<i64>, op: &str, lhs: i64, rhs: i64) -> Result<Value, R
 }
 
 fn arith_add(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => checked(a.checked_add(b), "+", a, b),
+    match (&a, &b) {
+        (Value::Int(a), Value::Int(b)) => checked(a.checked_add(*b), "+", *a, *b),
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
-        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 + b)),
-        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a + b as f64)),
+        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(*a as f64 + b)),
+        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a + *b as f64)),
         (Value::Str(a), Value::Str(b)) => {
             crate::interpreter::budget::check_request(a.len() + b.len())?;
-            Ok(Value::Str(a + &b))
+            Ok(Value::Str(format!("{a}{b}")))
         }
         (a, b) => Err(RuntimeError::TypeError(format!(
             "cannot add {} and {}",

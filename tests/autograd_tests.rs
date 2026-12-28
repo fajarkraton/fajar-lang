@@ -71,7 +71,7 @@ fn autograd_add_gradient() {
         tensor_grad(a)
     "#;
     let result = eval(src2).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             assert_eq!(t.shape(), &[2]);
             let data = t.to_vec();
@@ -94,7 +94,7 @@ fn autograd_mul_gradient() {
         tensor_grad(a)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             let data = t.to_vec();
             // df/da = b = [4.0, 5.0]
@@ -117,7 +117,7 @@ fn autograd_sub_gradient() {
         tensor_grad(b)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             let data = t.to_vec();
             // df/db = -1
@@ -143,7 +143,7 @@ fn autograd_chain_rule() {
         tensor_grad(x)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             let data = t.to_vec();
             for v in &data {
@@ -165,7 +165,7 @@ fn autograd_relu_gradient() {
         tensor_grad(x)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             let data = t.to_vec();
             assert!((data[0] - 0.0).abs() < 1e-6); // neg: grad=0
@@ -186,7 +186,7 @@ fn autograd_sigmoid_gradient() {
         tensor_grad(x)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             let data = t.to_vec();
             // sigmoid'(0) = sigmoid(0) * (1 - sigmoid(0)) = 0.5 * 0.5 = 0.25
@@ -210,7 +210,7 @@ fn autograd_tanh_gradient() {
         tensor_grad(x)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             let data = t.to_vec();
             assert!(
@@ -243,7 +243,7 @@ fn autograd_numerical_check_add() {
         tensor_grad(a)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             for v in t.to_vec() {
                 assert!((v - 1.0).abs() < 1e-4);
@@ -271,7 +271,7 @@ fn autograd_no_grad_does_not_record() {
     let result = eval(src).unwrap();
     // Since no_grad was active, no gradient should be tracked for a
     // The grad should still be the seed (all ones) but no chain through add
-    match result {
+    match &result {
         Value::Tensor(t) => {
             // No operations were recorded, so backward on b
             // doesn't propagate to a
@@ -297,7 +297,7 @@ fn autograd_no_grad_resumes_recording() {
         tensor_grad(a)
     "#;
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             let data = t.to_vec();
             // add(a, a) → grad = 2 (accumulated from both inputs)
@@ -321,7 +321,7 @@ fn autograd_clear_tape() {
     "#;
     // After clearing tape, backward should still work but not propagate through add
     let result = eval(src).unwrap();
-    match result {
+    match &result {
         Value::Tensor(t) => {
             assert_eq!(t.to_vec().len(), 1);
         }
