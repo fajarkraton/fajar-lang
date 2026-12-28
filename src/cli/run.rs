@@ -395,8 +395,20 @@ pub(crate) fn cmd_run_vm(path: &PathBuf) -> ExitCode {
         Err(code) => return code,
     };
 
+    eprintln!(
+        "note: the bytecode VM is experimental: it runs a subset of the language \
+         (`fj run` without --vm is the reference)"
+    );
     let compiler = fajar_lang::vm::compiler::Compiler::new();
-    let chunk = compiler.compile(&program);
+    let chunk = match compiler.compile_checked(&program) {
+        Ok(chunk) => chunk,
+        Err(constructs) => {
+            for construct in constructs {
+                eprintln!("error: not supported by the bytecode VM: {construct}");
+            }
+            return ExitCode::from(crate::EXIT_NOT_IMPLEMENTED);
+        }
+    };
     let mut vm = fajar_lang::vm::engine::VM::new(chunk);
 
     if let Err(e) = vm.run() {

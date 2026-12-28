@@ -5389,7 +5389,7 @@ impl Interpreter {
             }
         };
         let output_len = match &args[3] {
-            Value::Int(n) if *n > 0 => *n as usize,
+            Value::Int(n) if *n > 0 => super::checked_len("a derived key", *n, 1)?,
             _ => {
                 return Err(RuntimeError::TypeError(
                     "pbkdf2_sha256: output_len must be positive i64".into(),
@@ -5440,7 +5440,7 @@ impl Interpreter {
             }
         };
         let output_len = match &args[3] {
-            Value::Int(n) if *n > 0 => *n as usize,
+            Value::Int(n) if *n > 0 => super::checked_len("a derived key", *n, 1)?,
             _ => {
                 return Err(RuntimeError::TypeError(
                     "hkdf_sha256: output_len must be positive i64".into(),
@@ -5466,7 +5466,7 @@ impl Interpreter {
             .into());
         }
         let len = match &args[0] {
-            Value::Int(n) if *n >= 0 => *n as usize,
+            Value::Int(n) if *n >= 0 => super::checked_len("random bytes", *n, 2)?,
             _ => {
                 return Err(RuntimeError::TypeError(
                     "random_bytes: len must be non-negative i64".into(),
@@ -7021,10 +7021,23 @@ impl Interpreter {
                         }
                     }
                 }
-                Ok(shape)
+                Self::checked_shape(shape)
             }
             _ => Err(RuntimeError::TypeError("expected array for shape".into()).into()),
         }
+    }
+
+    /// Checks the number of elements of a tensor shape against the limit
+    /// for one value. `zeros(100000, 100000)` used to end the process in
+    /// the allocator, and a product past `usize` in a panic of ndarray.
+    fn checked_shape(shape: Vec<usize>) -> Result<Vec<usize>, EvalError> {
+        let elements = shape
+            .iter()
+            .try_fold(1usize, |total, &dim| total.checked_mul(dim))
+            .and_then(|total| i64::try_from(total).ok())
+            .unwrap_or(i64::MAX);
+        super::checked_len("a tensor", elements, std::mem::size_of::<f64>())?;
+        Ok(shape)
     }
 
     /// Helper: resolve tensor shape from args.
@@ -7046,7 +7059,7 @@ impl Interpreter {
                     }
                 }
             }
-            Ok(shape)
+            Self::checked_shape(shape)
         } else {
             Err(RuntimeError::ArityMismatch {
                 expected: 2,
@@ -7084,7 +7097,7 @@ impl Interpreter {
             .into());
         }
         let n = match &args[0] {
-            Value::Int(n) if *n > 0 => *n as usize,
+            Value::Int(n) if *n > 0 => Self::checked_shape(vec![*n as usize, *n as usize])?[0],
             _ => return Err(RuntimeError::TypeError("eye: n must be positive int".into()).into()),
         };
         Ok(Value::Tensor(TensorValue::eye(n)))
@@ -9858,6 +9871,7 @@ impl Interpreter {
         label: Option<&str>,
     ) -> EvalResult {
         loop {
+            crate::interpreter::budget::check()?;
             let cond = self.eval_expr(condition)?;
             if !cond.is_truthy() {
                 break;
@@ -9893,6 +9907,7 @@ impl Interpreter {
     /// Evaluates an infinite loop: `loop { body }` with optional label.
     pub(super) fn eval_loop(&mut self, body: &Expr, label: Option<&str>) -> EvalResult {
         loop {
+            crate::interpreter::budget::check()?;
             match self.eval_expr(body) {
                 Ok(_) => {}
                 Err(EvalError::Control(cf)) => match *cf {
@@ -9928,6 +9943,23 @@ impl Interpreter {
         body: &Expr,
         label: Option<&str>,
     ) -> EvalResult {
+        // A range is counted through, not built. `for i in 0..n` used to
+        // allocate all n values before the first turn: 248 bytes each.
+        let mut over = iterable;
+        while let Expr::Grouped { expr, .. } = over {
+            over = expr;
+        }
+        if let Expr::Range {
+            start,
+            end,
+            inclusive,
+            ..
+        } = over
+        {
+            let (first, last) = self.range_bounds(start, end)?;
+            return self.for_loop_range(variable, first, last, *inclusive, body, label);
+        }
+
         let iter_val = self.eval_expr(iterable)?;
 
         // If iterable is already an Iterator, use iterator protocol
@@ -9935,67 +9967,91 @@ impl Interpreter {
             return self.for_loop_iterator(variable, iter_rc, body, label);
         }
 
-        // Convert value to iterator or eagerly collect
-        let items: Vec<Value> = match iter_val {
-            Value::Array(arr) => std::sync::Arc::try_unwrap(arr).unwrap_or_else(|rc| (*rc).clone()),
-            Value::Tuple(t) => t,
-            Value::Str(s) => s.chars().map(Value::Char).collect(),
-            Value::Map(m) => m
-                .into_iter()
-                .map(|(k, v)| Value::Tuple(vec![Value::Str(k), v]))
-                .collect(),
-            _ => {
-                return Err(RuntimeError::TypeError(format!(
-                    "cannot iterate over {}",
-                    iter_val.type_name()
-                ))
-                .into());
-            }
-        };
-
-        for item in items {
-            let loop_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
-                &self.env,
-            ))));
-            loop_env
-                .lock()
-                .expect("env lock")
-                .define(variable.to_string(), item);
-
-            let prev_env = Arc::clone(&self.env);
-            self.env = loop_env;
-
-            let result = self.eval_expr(body);
-
-            self.env = prev_env;
-
-            match result {
-                Ok(_) => {}
-                Err(EvalError::Control(cf)) => match *cf {
-                    ControlFlow::Break(v, ref bl) => {
-                        if bl.is_none() || bl.as_deref() == label {
-                            return Ok(v);
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Break(
-                            v,
-                            bl.clone(),
-                        ))));
-                    }
-                    ControlFlow::Continue(ref cl) => {
-                        if cl.is_none() || cl.as_deref() == label {
-                            continue;
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Continue(
-                            cl.clone(),
-                        ))));
-                    }
-                    cf => return Err(EvalError::Control(Box::new(cf))),
-                },
-                Err(e) => return Err(e),
+        for item in Self::for_loop_items(iter_val)? {
+            if let Some(value) = self.for_loop_turn(variable, item, body, label)? {
+                return Ok(value);
             }
         }
-
         Ok(Value::Null)
+    }
+
+    /// The items a `for` loop walks over, for a value that is not a range
+    /// or an iterator.
+    fn for_loop_items(iterable: Value) -> Result<Vec<Value>, EvalError> {
+        match iterable {
+            Value::Array(arr) => {
+                Ok(std::sync::Arc::try_unwrap(arr).unwrap_or_else(|rc| (*rc).clone()))
+            }
+            Value::Tuple(t) => Ok(t),
+            Value::Str(s) => Ok(s.chars().map(Value::Char).collect()),
+            Value::Map(m) => Ok(m
+                .into_iter()
+                .map(|(k, v)| Value::Tuple(vec![Value::Str(k), v]))
+                .collect()),
+            other => Err(RuntimeError::TypeError(format!(
+                "cannot iterate over {}",
+                other.type_name()
+            ))
+            .into()),
+        }
+    }
+
+    /// `for v in first..last`: counts through the range without building it.
+    fn for_loop_range(
+        &mut self,
+        variable: &str,
+        first: i64,
+        last: i64,
+        inclusive: bool,
+        body: &Expr,
+        label: Option<&str>,
+    ) -> EvalResult {
+        let mut at = first;
+        while at < last || (inclusive && at == last) {
+            if let Some(value) = self.for_loop_turn(variable, Value::Int(at), body, label)? {
+                return Ok(value);
+            }
+            match at.checked_add(1) {
+                Some(next) => at = next,
+                None => break, // the range ends at the largest i64
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    /// Runs the body of a `for` loop once, with `variable` bound to `item`
+    /// in a scope of its own. Returns the value of the loop when the body
+    /// ends it with `break`.
+    fn for_loop_turn(
+        &mut self,
+        variable: &str,
+        item: Value,
+        body: &Expr,
+        label: Option<&str>,
+    ) -> Result<Option<Value>, EvalError> {
+        crate::interpreter::budget::check()?;
+        let loop_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
+            &self.env,
+        ))));
+        loop_env
+            .lock()
+            .expect("env lock")
+            .define(variable.to_string(), item);
+        let prev_env = std::mem::replace(&mut self.env, loop_env);
+        let result = self.eval_expr(body);
+        self.env = prev_env;
+
+        match result {
+            Ok(_) => Ok(None),
+            Err(EvalError::Control(cf)) => match *cf {
+                ControlFlow::Break(value, ref to) if to.is_none() || to.as_deref() == label => {
+                    Ok(Some(value))
+                }
+                ControlFlow::Continue(ref to) if to.is_none() || to.as_deref() == label => Ok(None),
+                other => Err(EvalError::Control(Box::new(other))),
+            },
+            Err(e) => Err(e),
+        }
     }
 
     /// Runs a for loop using the iterator protocol (call next() until None).
@@ -10006,51 +10062,9 @@ impl Interpreter {
         body: &Expr,
         label: Option<&str>,
     ) -> EvalResult {
-        loop {
-            let item = self.iter_next(&iter_rc)?;
-            let item = match item {
-                Some(v) => v,
-                None => break,
-            };
-
-            let loop_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
-                &self.env,
-            ))));
-            loop_env
-                .lock()
-                .expect("env lock")
-                .define(variable.to_string(), item);
-
-            let prev_env = Arc::clone(&self.env);
-            self.env = loop_env;
-
-            let result = self.eval_expr(body);
-
-            self.env = prev_env;
-
-            match result {
-                Ok(_) => {}
-                Err(EvalError::Control(cf)) => match *cf {
-                    ControlFlow::Break(v, ref bl) => {
-                        if bl.is_none() || bl.as_deref() == label {
-                            return Ok(v);
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Break(
-                            v,
-                            bl.clone(),
-                        ))));
-                    }
-                    ControlFlow::Continue(ref cl) => {
-                        if cl.is_none() || cl.as_deref() == label {
-                            continue;
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Continue(
-                            cl.clone(),
-                        ))));
-                    }
-                    cf => return Err(EvalError::Control(Box::new(cf))),
-                },
-                Err(e) => return Err(e),
+        while let Some(item) = self.iter_next(&iter_rc)? {
+            if let Some(value) = self.for_loop_turn(variable, item, body, label)? {
+                return Ok(value);
             }
         }
         Ok(Value::Null)
@@ -10650,45 +10664,47 @@ impl Interpreter {
         }
     }
 
-    /// Evaluates a range expression, producing an Array of integers.
+    /// Evaluates the bounds of a range. A missing start is 0.
+    fn range_bounds(
+        &mut self,
+        start: &Option<Box<Expr>>,
+        end: &Option<Box<Expr>>,
+    ) -> Result<(i64, i64), EvalError> {
+        let mut bound = |expr: &Option<Box<Expr>>| -> Result<Option<i64>, EvalError> {
+            match expr {
+                None => Ok(None),
+                Some(e) => match self.eval_expr(e)? {
+                    Value::Int(v) => Ok(Some(v)),
+                    _ => {
+                        Err(RuntimeError::TypeError("range bounds must be integers".into()).into())
+                    }
+                },
+            }
+        };
+        let first = bound(start)?.unwrap_or(0);
+        match bound(end)? {
+            Some(last) => Ok((first, last)),
+            None => Err(RuntimeError::TypeError("range must have an end bound".into()).into()),
+        }
+    }
+
+    /// Evaluates a range expression used as a value, producing an Array of
+    /// integers. (A `for` loop over a range does not come here: it counts.)
     pub(super) fn eval_range(
         &mut self,
         start: &Option<Box<Expr>>,
         end: &Option<Box<Expr>>,
         inclusive: bool,
     ) -> EvalResult {
-        let start_val = match start {
-            Some(e) => match self.eval_expr(e)? {
-                Value::Int(v) => v,
-                _ => {
-                    return Err(
-                        RuntimeError::TypeError("range bounds must be integers".into()).into(),
-                    );
-                }
-            },
-            None => 0,
-        };
-
-        let end_val = match end {
-            Some(e) => match self.eval_expr(e)? {
-                Value::Int(v) => v,
-                _ => {
-                    return Err(
-                        RuntimeError::TypeError("range bounds must be integers".into()).into(),
-                    );
-                }
-            },
-            None => {
-                return Err(RuntimeError::TypeError("range must have an end bound".into()).into());
-            }
-        };
-
+        let (first, last) = self.range_bounds(start, end)?;
+        let count = (last as i128 - first as i128 + i128::from(inclusive)).max(0);
+        let count = i64::try_from(count).unwrap_or(i64::MAX);
+        super::checked_len("a range", count, std::mem::size_of::<Value>())?;
         let items: Vec<Value> = if inclusive {
-            (start_val..=end_val).map(Value::Int).collect()
+            (first..=last).map(Value::Int).collect()
         } else {
-            (start_val..end_val).map(Value::Int).collect()
+            (first..last).map(Value::Int).collect()
         };
-
         Ok(Value::array_from_vec(items))
     }
 

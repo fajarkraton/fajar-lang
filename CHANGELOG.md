@@ -90,6 +90,73 @@ Several of them change what existing programs mean; those are listed under
   before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
 - **0.3** The operand of `return` and `break` must start on the line of the
   keyword.
+- **0.9 Limits instead of crashes.** Input that is too deep or too large
+  ended `fj` with a host stack overflow or a failed allocation (exit status
+  134), or took all memory of the machine:
+  - Nesting is limited (PE012): the parser allows 256 levels. A
+    parenthesis, a call, an index, a type, an `else if` or an operator of
+    one expression counts for one; a block, an `if`, a loop, a `match` arm
+    or a struct literal for two; a function or a module for four, because
+    their parsing takes that much more stack. So about 250 nested
+    parentheses, 125 nested blocks or 60 nested functions are accepted;
+    the deepest of the 1,253 `.fj` files here and in the FajarOS sources
+    uses 54 levels. At the limit the parser of a debug build uses 6 MB of
+    stack (measured for 35 kinds of nesting). 5,000 nested blocks or a
+    20,000-term `1 + 1 + ...` overflowed the stack of `fj check`, `run`,
+    `fmt`, the REPL and the language server. The parser also stops after
+    100 errors.
+  - Recursion is stopped with RE003 when the stack of the host is used up,
+    not only by the number of calls: a call from deep inside an expression,
+    a few hundred calls deep, ended `fj` with "has overflowed its stack".
+    A thread says how large its stack is with
+    `interpreter::budget::declare_thread_stack`; `fj` does so for its
+    16 MB thread. On a thread that declared nothing only the number of
+    calls is limited, as before.
+  - `for i in a..b` counts through the range. It used to build the whole
+    range first (248 bytes per element: 74 GB for `0..300000000`).
+  - A single value over 2 GiB is RE011: `[v; n]`, a range used as a value,
+    `s.repeat(n)`, a tensor (`zeros`, `ones`, `randn`, `eye`, ...), a
+    derived key, random bytes. A negative count is RE002; it was a Rust
+    panic. `i64::MIN % -1` is RE009; it was a Rust panic.
+  - `fj run --max-memory <MB>` (or `FJ_MAX_MEMORY_MB` for every command)
+    sets a ceiling on the memory a program may hold under the interpreter
+    and the VM. Past it the program ends with RE012. The `fj` binary counts
+    its allocations from the moment a ceiling is set; without one it does
+    not count. (Code compiled by `--native` or `--llvm` is
+    not checked; a quarter above the ceiling its allocations are refused,
+    which ends the process.)
+  - `fj debug --dap` refuses a message that announces more than 64 MiB. It
+    allocated whatever length the header named.
+  - The interpreter fuzz target accepts 64 kB of input (it skipped anything
+    over 4,096 bytes, so it could not reach the crashes above) and runs it
+    on a thread with a declared stack.
+- **0.9 Bytecode VM** (`fj run --vm`). It is experimental and says so on
+  every run. It runs a subset of the language, and what it does not run it
+  now refuses with "not supported by the bytecode VM: <construct>" (exit
+  status 4) instead of compiling it into something else:
+  - Refused: a cast, `?`, a method call, an assignment to an element or a
+    field, a `match` pattern other than a literal, a name or `_`, a `match`
+    guard, a range used as a value, `[v; n]` with a count that is not a
+    small literal, a loop label, a function inside a function, a module
+    with items, `print`/`println` with other than one argument, an
+    f-string, a macro, `await`, `async`, `yield`, inline assembly, an
+    effect handler, `@`. Before: `3.7 as i64` was 3.7, a `match` on a tuple
+    took the `_` arm, a guard was ignored, `[7; n]` had one element, `0..3`
+    was an array of two.
+  - Fixed: a call at the top level ended the program without output and
+    with exit status 0; a function of an `impl` block without `self` was
+    never compiled (a call to it restarted the program until memory ran
+    out); `continue` in a `for` loop never ended; recursion without an end
+    used memory until the process died (now RE003 at 1,024 frames); every
+    executed assignment, `let` and `for` turn left a value on the stack
+    (248 bytes each; a `let` inside an operand overwrote the other
+    operand); integer overflow wrapped and `i64::MIN / -1` was a Rust
+    panic (now RE009, as in the interpreter); an index out of bounds is
+    RE010; `for` over something that is not an array or a string did
+    nothing (now an error); `tuple.0` works.
+  - `vm::run_program` and `vm::run_program_capturing` refuse the same
+    programs (RE008). `Compiler::compile` still compiles without checking;
+    `Compiler::compile_checked` is the checked form.
 - **0.8** Commands that printed a result they had not computed now fail with
   exit status 4 and `error: ... is not implemented: <what is missing>`:
   - `fj verify` printed "VERIFIED" for every function and "Memory safety:
@@ -176,6 +243,20 @@ Several of them change what existing programs mean; those are listed under
   (audit `interp-vm-6`, `cranelift-5`, `cranelift-8`).
 - A `&mut self` method that appends to a field (`self.items.push(v)`) copies
   that array once per call.
+- The bytecode VM runs a small subset (see 0.9) and may still differ from
+  the interpreter inside that subset; the conformance corpus of Phase 1 is
+  where each engine gets compared program by program. Enum values with a
+  payload, `Some`/`Ok`/`Err` and imported names are unknown to it and end
+  in RE004 at run time.
+- A debug build needs up to 12 MB of stack to run a program nested at the
+  limit (the parser alone up to 6 MB), so a host that runs the library on
+  a thread with less, and does not declare the size of its stack, can
+  still overflow on such input. Values nested
+  thousands of levels deep (a linked list built from an enum) still
+  overflow the stack when they are copied or dropped (audit
+  `robustness-security-8`). Other builtins that take a size are not all
+  checked (audit `robustness-security-6`). A diagnostic prints the whole
+  source line, however long.
 - The simulated signing code (`src/package/signing.rs`) and the
   verification-condition code (`src/verify/`) are still in the library; no
   command reaches them. Install does not compare the checksum that publish

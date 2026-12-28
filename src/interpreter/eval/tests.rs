@@ -5693,3 +5693,20 @@ fn v15_b2_8_cross_entropy_shorthand() {
     );
     assert!(result.is_ok(), "cross_entropy: {:?}", result.err());
 }
+
+// ── V37 Phase 0.9: the size of what every evaluation returns ───────────
+
+/// Every evaluated expression returns an `EvalResult` by copy. Up to 256
+/// bytes that copy is straight-line code in memcpy; past it, it is a loop.
+/// Two `u128` fields in an error variant (alignment 16) once made the
+/// result 272 bytes, and a counting loop 12% slower.
+#[test]
+fn the_result_of_an_evaluation_stays_within_256_bytes() {
+    let size = std::mem::size_of::<EvalResult>();
+    let align = std::mem::align_of::<EvalResult>();
+    assert!(
+        size <= 256,
+        "EvalResult is {size} bytes (alignment {align})"
+    );
+    assert!(align <= 8, "EvalResult is aligned to {align} bytes");
+}

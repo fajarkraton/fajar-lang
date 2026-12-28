@@ -158,7 +158,47 @@ pub enum ParseError {
         /// Source span.
         span: Span,
     },
+
+    /// Code nested more deeply than the parser accepts (PE012).
+    #[error(
+        "[PE012] nesting too deep at {line}:{col}: more than {limit} levels \
+         — split the expression or move inner blocks into functions"
+    )]
+    TooDeeplyNested {
+        /// The limit that was exceeded.
+        limit: usize,
+        /// Line number.
+        line: u32,
+        /// Column number.
+        col: u32,
+        /// Source span.
+        span: Span,
+    },
 }
+
+/// How deeply code may be nested: blocks, parentheses, calls, types,
+/// patterns, `else if` chains, and the operators of one expression
+/// (`a + b + c + ...` nests once per operator).
+///
+/// Everything that walks the syntax tree does so by recursion: the
+/// analyzer, the interpreter, the code generators. Without a limit, source
+/// with a few thousand levels ended `fj check`, `fj run`, the REPL and the
+/// language server with a host stack overflow (HONEST_AUDIT_V37
+/// robustness-security-7, frontend-12). The limit is about eight times the
+/// deepest nesting in this repository and in the FajarOS kernel, and small
+/// enough for a thread with a 2 MB stack.
+pub const MAX_NESTING_DEPTH: usize = 256;
+
+/// Levels that a function or a module takes on top of its body: nested
+/// functions and modules use about three times the stack of a nested
+/// expression (measured in a debug build: 64 kB a function, 22 kB a
+/// parenthesis).
+pub(crate) const ITEM_NESTING_LEVELS: usize = 3;
+
+/// How many errors the parser collects before it stops. Recovery after an
+/// error is a guess; on input that is not Fajar Lang at all it produced one
+/// error per token.
+pub const MAX_PARSE_ERRORS: usize = 100;
 
 // ═══════════════════════════════════════════════════════════════════════
 // Public API
@@ -212,6 +252,13 @@ struct Parser {
     pending_stmts: Vec<Stmt>,
     /// V19: True when parsing a macro_rules! body — enables `$x` as MacroVar.
     in_macro_body: bool,
+    /// Levels of nesting entered and not yet left (see [`MAX_NESTING_DEPTH`]).
+    depth: usize,
+    /// Depth of the deepest expression completed inside the expression that
+    /// is being parsed.
+    sub_depth: usize,
+    /// Depth of the expression that `parse_expr_inner` has just returned.
+    expr_depth: usize,
 }
 
 /// The modifiers that can stand in front of a function.
@@ -299,6 +346,51 @@ impl Parser {
             errors: Vec::new(),
             pending_stmts: Vec::new(),
             in_macro_body: false,
+            depth: 0,
+            sub_depth: 0,
+            expr_depth: 0,
+        }
+    }
+
+    // ── Nesting depth ──────────────────────────────────────────────────
+
+    /// Enters one more level of nesting (PE012 past [`MAX_NESTING_DEPTH`]).
+    /// Every successful call is paired with [`Self::leave`].
+    pub(super) fn enter(&mut self) -> Result<(), ParseError> {
+        self.enter_levels(1)
+    }
+
+    /// Leaves the level of nesting entered with [`Self::enter`].
+    pub(super) fn leave(&mut self) {
+        self.leave_levels(1);
+    }
+
+    /// Enters `levels` levels at once. A construct whose parsing takes more
+    /// stack per level than an expression does (a function, a module, a
+    /// struct literal) counts for more than one, so that the limit bounds
+    /// the stack the parser uses and not only a count.
+    /// Every successful call is paired with [`Self::leave_levels`].
+    pub(super) fn enter_levels(&mut self, levels: usize) -> Result<(), ParseError> {
+        if self.depth + levels > MAX_NESTING_DEPTH {
+            return Err(self.too_deeply_nested());
+        }
+        self.depth += levels;
+        Ok(())
+    }
+
+    /// Leaves the levels entered with [`Self::enter_levels`].
+    pub(super) fn leave_levels(&mut self, levels: usize) {
+        self.depth = self.depth.saturating_sub(levels);
+    }
+
+    /// The error for nesting past the limit, at the current token.
+    pub(super) fn too_deeply_nested(&self) -> ParseError {
+        let token = self.peek();
+        ParseError::TooDeeplyNested {
+            limit: MAX_NESTING_DEPTH,
+            line: token.line,
+            col: token.col,
+            span: token.span,
         }
     }
 
@@ -535,10 +627,21 @@ impl Parser {
         let mut items = Vec::new();
 
         while !self.at_eof() {
+            // An item that failed may have left the counters anywhere.
+            self.depth = 0;
+            self.sub_depth = 0;
             match self.parse_item_or_stmt() {
                 Ok(item) => items.push(item),
                 Err(e) => {
+                    // Past the nesting limit there is nothing sensible to
+                    // resume at, and a file with this many errors is not
+                    // helped by more of them.
+                    let stop = matches!(e, ParseError::TooDeeplyNested { .. })
+                        || self.errors.len() + 1 >= MAX_PARSE_ERRORS;
                     self.errors.push(e);
+                    if stop {
+                        break;
+                    }
                     self.synchronize();
                 }
             }
@@ -1280,6 +1383,121 @@ mod tests {
             ),
             "{expr:?}"
         );
+    }
+
+    // ── V37 Phase 0.9: nesting depth (robustness-security-7, frontend-12) ─
+
+    /// Helper: the errors of `source`, which must not parse.
+    ///
+    /// The parser runs on a thread with an 8 MB stack: what a test thread
+    /// has in CI, and half of what `fj` gives itself. The limit must stop
+    /// the parser well before that, in a debug build too; if it does not,
+    /// this thread overflows and the message names it.
+    fn nesting_errors(source: &str) -> Vec<ParseError> {
+        let source = source.to_string();
+        std::thread::Builder::new()
+            .name("parser-nesting-on-8MB".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || {
+                let tokens = tokenize(&source).expect("the source must lex");
+                parse(tokens).expect_err("the source must be rejected")
+            })
+            .expect("spawn")
+            .join()
+            .expect("the parser must not panic")
+    }
+
+    /// Helper: asserts that `source` is rejected with PE012, once.
+    fn assert_too_deep(source: &str) {
+        let errors = nesting_errors(source);
+        assert_eq!(errors.len(), 1, "one error is enough: {}", errors.len());
+        assert!(
+            matches!(errors[0], ParseError::TooDeeplyNested { limit, .. } if limit == MAX_NESTING_DEPTH),
+            "{:?}",
+            errors[0]
+        );
+    }
+
+    /// `count` copies of `open`, then `middle`, then `count` copies of
+    /// `close`.
+    fn nested(open: &str, middle: &str, close: &str, count: usize) -> String {
+        format!("{}{middle}{}", open.repeat(count), close.repeat(count))
+    }
+
+    #[test]
+    fn nesting_past_the_limit_is_an_error_for_every_kind_of_nesting() {
+        let n = 5_000;
+        let in_main = |body: String| format!("fn main() {{ {body} }}");
+        for source in [
+            // expressions
+            format!("let x = {}", nested("(", "1", ")", n)),
+            format!("let x = {}", nested("[", "1", "]", n)),
+            format!("let x = {}", nested("(1, ", "1", ")", n)),
+            format!("let x = {}", nested("f(", "1", ")", n)),
+            format!("let x = {}", nested("f(|a| ", "1", ")", n)),
+            format!("let x = {}", nested("P { v: ", "1", " }", n)),
+            format!("let x = {}1", "-".repeat(n)),
+            format!("let x = {}true", "!".repeat(n)),
+            format!("let f = {}a", "|a| ".repeat(n)),
+            // blocks and control flow
+            in_main(nested("{ ", "x", " }", n)),
+            in_main(nested("if c > 0 { ", "x", " }", n)),
+            in_main(nested("while k < 1 { ", "x", " }", n)),
+            in_main(nested("for i in 0..1 { ", "x", " }", n)),
+            in_main(nested("loop { ", "x", " }", n)),
+            in_main(nested("match c { _ => { ", "x", " } }", n)),
+            format!(
+                "fn f(c: i64) -> i64 {{ if c == 0 {{ 0 }}{} else {{ 1 }} }}",
+                " else if c == 1 { 1 }".repeat(n)
+            ),
+            // items
+            nested("fn f() { ", "let x = 1", " }", n),
+            nested("mod m { ", "let x = 1", " }", n),
+            format!("impl A {{ {} }}", nested("fn f() { ", "1", " }", n)),
+            // types and patterns
+            format!("fn f(x: {}) {{}}", nested("[", "i64", "]", n)),
+            format!("fn f(x: {}) {{}}", nested("[", "i64", "; 2]", n)),
+            format!("fn f(x: {}) {{}}", nested("Option<", "i64", ">", n)),
+            format!("fn f(x: {}) {{}}", nested("fn(", "i64", ") -> i64", n)),
+            format!(
+                "fn f(t: i64) {{ match t {{ {} => 1 }} }}",
+                nested("(", "_", ",)", n)
+            ),
+        ] {
+            assert_too_deep(&source);
+        }
+    }
+
+    #[test]
+    fn a_long_chain_of_operators_counts_as_nesting() {
+        // The tree of `1 + 1 + 1 + ...` is as deep as the chain is long.
+        assert_too_deep(&format!("let x = 1{}", " + 1".repeat(20_000)));
+        assert_too_deep(&format!("let x = a{}", ".b".repeat(20_000)));
+        assert_too_deep(&format!("let x = a{}", "[0]".repeat(20_000)));
+        assert_too_deep(&format!("let x = a{}", " |> f".repeat(20_000)));
+    }
+
+    #[test]
+    fn nesting_below_the_limit_is_accepted() {
+        let within = MAX_NESTING_DEPTH / 2 - 8;
+        for source in [
+            format!("let x = {}1{}", "(".repeat(within), ")".repeat(within)),
+            format!("let x = 1{}", " + 1".repeat(MAX_NESTING_DEPTH - 8)),
+            format!(
+                "fn main() {}",
+                "{ ".repeat(within / 2) + &"} ".repeat(within / 2)
+            ),
+        ] {
+            let tokens = tokenize(&source).unwrap();
+            assert!(parse(tokens).is_ok(), "{}...", &source[..40]);
+        }
+    }
+
+    #[test]
+    fn the_parser_stops_after_a_hundred_errors() {
+        // One stray token per statement: recovery resumes after each `;`.
+        let errors = nesting_errors(&");\n".repeat(5_000));
+        assert_eq!(errors.len(), MAX_PARSE_ERRORS);
     }
 
     // ── V37 Phase 0.6: annotations and modifiers (frontend-5) ──────────

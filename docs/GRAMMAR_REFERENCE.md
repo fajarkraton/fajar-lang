@@ -146,6 +146,20 @@ fn mode() -> i64 {
 
 ---
 
+Nesting is limited. The parser allows 256 levels and reports deeper code
+as an error (PE012), once, and stops. What a construct counts for follows
+the stack its parsing takes:
+
+| Construct, nested in itself | Levels | Accepted |
+|---|---|---|
+| parenthesis, call, index, array, tuple, closure, type, pattern, `else if`, operator of one expression (`a + b + c + ...`) | 1 | about 250 |
+| block, `if`, `while`, `for`, `loop`, `match` arm, struct literal | 2 | about 125 |
+| function, module | 4 | about 60 |
+
+The deepest file among the 1,253 `.fj` files of this repository and the
+FajarOS sources uses 54 levels (`stdlib/lexer.fj`); 1,193 of them stay
+under 16. At the limit the parser of a debug build uses 6 MB of stack.
+
 ### 4.3 Assignment Targets and Receivers
 
 The left side of an assignment is a variable or a part of one, however deep:

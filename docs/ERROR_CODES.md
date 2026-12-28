@@ -74,6 +74,7 @@ error[LE002]: unterminated string literal
 | PE009 | TrailingSeparator | Trailing separator (warning) | *(framework — parser saat ini menerima trailing separator silently)* |
 | PE010 | InvalidAnnotation | Annotation tidak dikenal/struktur salah | *(framework — saat ini di-route via PE001/PE002)* |
 | PE011 | ModuleFileNotFound | `mod foo` tapi `foo.fj` tidak ada | *(framework — file resolution belum di-wire ke parser-driver)* |
+| PE012 | TooDeeplyNested | Kode bersarang terlalu dalam: parser mengizinkan 256 tingkat. Kurung, pemanggilan, indeks, tipe, pola, `else if`, atau operator dalam satu ekspresi (`a + b + c + ...`) dihitung satu tingkat; blok, `if`, loop, lengan `match`, atau literal struct dua; fungsi atau modul empat | 300 kurung bersarang; 130 blok bersarang; 70 fungsi bersarang; `1 + 1 + ...` dengan 300 suku |
 
 > **PE006-PE007/PE009-PE011 framework status (2026-05-03):** Variants
 > dideklarasikan di `src/parser/mod.rs::ParseError` untuk forward
@@ -259,7 +260,7 @@ error[TE001]: tensor shape mismatch
 |------|------|-----------|
 | RE001 | DivisionByZero | Pembagian dengan nol |
 | RE002 | TypeError | Runtime type error (e.g. invalid coercion) |
-| RE003 | StackOverflow | Rekursi terlalu dalam (max recursion depth) |
+| RE003 | StackOverflow | Rekursi terlalu dalam: melewati batas jumlah pemanggilan, atau stack host habis (pemanggilan dari dalam ekspresi yang bersarang dalam) |
 | RE004 | UndefinedVariable | Variabel tidak dikenal saat eval (REPL/dynamic) |
 | RE005 | NotAFunction | Mencoba memanggil value yang bukan fungsi |
 | RE006 | ArgumentCountMismatch | Jumlah argumen runtime tidak sesuai |
@@ -267,6 +268,8 @@ error[TE001]: tensor shape mismatch
 | RE008 | OtherRuntimeError | Catch-all runtime error (assert fail, panic, dll.) |
 | RE009 | IntegerOverflow | Overflow pada arithmetic |
 | RE010 | IndexOutOfBounds | Akses array/slice di luar batas |
+| RE011 | ValueTooLarge | Satu nilai yang diminta melebihi 2 GiB: `[v; n]`, rentang yang dipakai sebagai nilai, `s.repeat(n)`, tensor (`zeros`, `ones`, `randn`, `eye`), kunci turunan, byte acak |
+| RE012 | MemoryLimitExceeded | Program memakai memori melebihi plafon (`fj run --max-memory <MB>` atau `FJ_MAX_MEMORY_MB`) |
 
 ---
 

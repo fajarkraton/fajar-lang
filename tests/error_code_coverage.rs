@@ -1300,3 +1300,24 @@ fn coverage_se027_references_not_implemented() {
         "SE027",
     );
 }
+
+#[test]
+fn coverage_pe012_too_deeply_nested() {
+    let source = format!("let x = {}1{}", "(".repeat(2000), ")".repeat(2000));
+    expect_parse_error(&source, "PE012");
+}
+
+#[test]
+fn coverage_re011_value_too_large() {
+    expect_runtime_error("let a = [0; 100000000000]", "RE011");
+}
+
+#[test]
+fn coverage_re012_memory_limit_exceeded_format() {
+    use fajar_lang::interpreter::RuntimeError;
+    let e = RuntimeError::MemoryLimitExceeded {
+        used_mb: 65,
+        limit_mb: 64,
+    };
+    assert!(format!("{e}").contains("RE012"), "got: {e}");
+}

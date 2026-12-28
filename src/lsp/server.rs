@@ -2633,6 +2633,7 @@ fn parse_error_to_diagnostic(e: &ParseError, doc: &DocumentState) -> Diagnostic 
         ParseError::TrailingSeparator { .. } => "PE009",
         ParseError::InvalidAnnotation { .. } => "PE010",
         ParseError::ModuleFileNotFound { .. } => "PE011",
+        ParseError::TooDeeplyNested { .. } => "PE012",
     };
     Diagnostic {
         range,
@@ -4231,7 +4232,8 @@ impl HasSpan for ParseError {
             | ParseError::DuplicateField { span, .. }
             | ParseError::TrailingSeparator { span, .. }
             | ParseError::InvalidAnnotation { span, .. }
-            | ParseError::ModuleFileNotFound { span, .. } => *span,
+            | ParseError::ModuleFileNotFound { span, .. }
+            | ParseError::TooDeeplyNested { span, .. } => *span,
         }
     }
 }

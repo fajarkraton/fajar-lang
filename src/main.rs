@@ -39,9 +39,15 @@ enum Command {
     Run {
         /// Path to the .fj source file. If omitted, uses fj.toml entry point.
         file: Option<PathBuf>,
-        /// Use bytecode VM instead of tree-walking interpreter.
+        /// Use bytecode VM instead of tree-walking interpreter (experimental:
+        /// it runs a subset of the language).
         #[arg(long)]
         vm: bool,
+        /// Ceiling on the memory the program may hold, in megabytes. A
+        /// program that passes it ends with RE012. Default: the environment
+        /// variable FJ_MAX_MEMORY_MB, or no ceiling.
+        #[arg(long, value_name = "MB")]
+        max_memory: Option<usize>,
         /// Use Cranelift JIT native compilation (requires `native` feature).
         #[arg(long)]
         native: bool,
@@ -403,11 +409,87 @@ enum Command {
     },
 }
 
+/// The allocator of the `fj` binary: the system allocator, with every
+/// allocation and release reported to `interpreter::budget`. That count is
+/// what a memory ceiling (`--max-memory`, `FJ_MAX_MEMORY_MB`) is compared
+/// against. Past the hard limit of the budget an allocation is refused,
+/// which ends the process instead of taking the machine's memory.
+struct CountingAllocator;
+
+// SAFETY: every request is forwarded unchanged to `System`, which upholds
+// the `GlobalAlloc` contract. This type adds bookkeeping only: it counts
+// `layout.size()` on a successful allocation and subtracts the same size on
+// release. Returning null for a refused allocation is what the contract
+// allows for an allocation failure. `alloc_zeroed` and `realloc` are
+// forwarded too, so that zeroed pages stay lazy and a large block can grow
+// in place; they count the size, or the change of size, in the same way.
+unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        if !fajar_lang::interpreter::budget::reserve(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: `layout` is the caller's, passed on as received.
+        let pointer = unsafe { std::alloc::System.alloc(layout) };
+        if pointer.is_null() {
+            fajar_lang::interpreter::budget::release(layout.size());
+        }
+        pointer
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        if !fajar_lang::interpreter::budget::reserve(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: `layout` is the caller's, passed on as received.
+        let pointer = unsafe { std::alloc::System.alloc_zeroed(layout) };
+        if pointer.is_null() {
+            fajar_lang::interpreter::budget::release(layout.size());
+        }
+        pointer
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: std::alloc::Layout) {
+        // SAFETY: `pointer` and `layout` come from a matching allocation
+        // above, which obtained the block from `System` with this layout.
+        unsafe { std::alloc::System.dealloc(pointer, layout) };
+        fajar_lang::interpreter::budget::release(layout.size());
+    }
+
+    unsafe fn realloc(
+        &self,
+        pointer: *mut u8,
+        layout: std::alloc::Layout,
+        new_size: usize,
+    ) -> *mut u8 {
+        let old_size = layout.size();
+        let grows_by = new_size.saturating_sub(old_size);
+        if grows_by > 0 && !fajar_lang::interpreter::budget::reserve(grows_by) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: `pointer` and `layout` describe a block from `System`
+        // (see `alloc`), and the caller guarantees that `new_size` is valid
+        // for this layout's alignment.
+        let moved = unsafe { std::alloc::System.realloc(pointer, layout, new_size) };
+        if moved.is_null() {
+            // The old block is untouched: undo the reservation.
+            fajar_lang::interpreter::budget::release(grows_by);
+        } else if new_size < old_size {
+            fajar_lang::interpreter::budget::release(old_size - new_size);
+        }
+        moved
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+/// The stack of the thread that runs every command: 16 MB.
+const MAIN_STACK_BYTES: usize = 16 * 1024 * 1024;
+
 fn main() -> ExitCode {
     // SQ11.7: Increase thread stack size to 16MB for deeply recursive
     // programs (self-hosted compiler tokenizing large files).
-    let stack_size = 16 * 1024 * 1024; // 16 MB
-    let builder = std::thread::Builder::new().stack_size(stack_size);
+    let builder = std::thread::Builder::new().stack_size(MAIN_STACK_BYTES);
     let handler = builder
         .spawn(main_inner)
         .expect("failed to spawn main thread with larger stack");
@@ -418,12 +500,25 @@ fn main() -> ExitCode {
 }
 
 fn main_inner() -> ExitCode {
+    // This thread has a stack of known size: the interpreter stops with
+    // RE003 before it runs out.
+    fajar_lang::interpreter::budget::declare_thread_stack(MAIN_STACK_BYTES);
+
+    // A memory ceiling for every command; `fj run --max-memory` overrides it.
+    if let Some(megabytes) = std::env::var("FJ_MAX_MEMORY_MB")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+    {
+        fajar_lang::interpreter::budget::set_limit_mb(megabytes);
+    }
+
     let cli = Cli::parse();
 
     match cli.command {
         Command::Run {
             file,
             vm,
+            max_memory,
             native,
             llvm,
             profile,
@@ -433,6 +528,9 @@ fn main_inner() -> ExitCode {
             check_only,
             effect_stats,
         } => {
+            if let Some(megabytes) = max_memory {
+                fajar_lang::interpreter::budget::set_limit_mb(megabytes);
+            }
             let path = match file {
                 Some(f) => f,
                 None => match resolve_project_entry() {

@@ -447,6 +447,65 @@ pub enum RuntimeError {
         /// The collection length.
         length: usize,
     },
+
+    /// RE011: A single value larger than the interpreter allows.
+    #[error(
+        "RE011: {what} would need {bytes} bytes, more than the limit of {limit} bytes for one value"
+    )]
+    ValueTooLarge {
+        /// What was asked for ("a range of 300000000000 elements").
+        what: String,
+        /// Bytes the value would take (`u64::MAX` when it is more).
+        // Not u128: its alignment of 16 made every result of an evaluation
+        // 16 bytes larger, past the size up to which copying it is cheap.
+        bytes: u64,
+        /// The limit, in bytes.
+        limit: u64,
+    },
+
+    /// RE012: The program holds more memory than the ceiling it was given.
+    #[error("RE012: memory limit exceeded: {used_mb} MB in use, the limit is {limit_mb} MB")]
+    MemoryLimitExceeded {
+        /// Megabytes in use when the limit was noticed.
+        used_mb: usize,
+        /// The ceiling, in megabytes.
+        limit_mb: usize,
+    },
+}
+
+/// The largest single value a program may ask for, in bytes: an array built
+/// by `[v; n]`, a range used as a value, a repeated string.
+///
+/// Such a request used to go straight to the allocator. `[0; 100000000000]`
+/// ended the process with "memory allocation of ... bytes failed", and a
+/// request that the machine could just about serve took all of its memory.
+pub const MAX_VALUE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Checks a request for `count` elements of `element_bytes` each against
+/// [`MAX_VALUE_BYTES`] and returns `count` as a length.
+///
+/// A negative count is a type error; it used to be cast to a length and to
+/// end in a Rust panic ("capacity overflow").
+pub(crate) fn checked_len(
+    what: &str,
+    count: i64,
+    element_bytes: usize,
+) -> Result<usize, RuntimeError> {
+    if count < 0 {
+        return Err(RuntimeError::TypeError(format!(
+            "{what}: the count must not be negative, got {count}"
+        )));
+    }
+    let bytes = count as u128 * element_bytes.max(1) as u128;
+    if bytes > u128::from(MAX_VALUE_BYTES) {
+        return Err(RuntimeError::ValueTooLarge {
+            what: format!("{what} of {count} elements"),
+            bytes: u64::try_from(bytes).unwrap_or(u64::MAX),
+            limit: MAX_VALUE_BYTES,
+        });
+    }
+    crate::interpreter::budget::check_request(bytes as usize)?;
+    Ok(count as usize)
 }
 
 /// Control flow signals that propagate through the interpreter.
@@ -2398,8 +2457,33 @@ impl Interpreter {
         }
     }
 
+    /// RE003 for evaluation that has used up the stack of the host. Kept
+    /// out of [`Self::eval_expr`], which runs for every expression.
+    #[cold]
+    #[inline(never)]
+    fn host_stack_exhausted(&self) -> EvalError {
+        RuntimeError::StackOverflow {
+            depth: self.call_depth,
+            backtrace: self.format_backtrace(),
+        }
+        .into()
+    }
+
     /// Evaluates an expression.
     pub fn eval_expr(&mut self, expr: &Expr) -> EvalResult {
+        // A literal or a name does not recurse: about half of all
+        // expressions take this way out.
+        match expr {
+            Expr::Literal { kind, .. } => return Ok(self.eval_literal(kind)),
+            Expr::Ident { name, .. } => return self.eval_ident(name),
+            _ => {}
+        }
+        // Evaluation recurses on the stack of the host. Stop with an error
+        // before that stack runs out; the limit on the number of calls does
+        // not see a call made from deep inside an expression.
+        if crate::interpreter::budget::stack_exhausted() {
+            return Err(self.host_stack_exhausted());
+        }
         match expr {
             Expr::Literal { kind, .. } => Ok(self.eval_literal(kind)),
             Expr::Ident { name, .. } => self.eval_ident(name),
@@ -2445,7 +2529,7 @@ impl Interpreter {
             Expr::ArrayRepeat { value, count, .. } => {
                 let val = self.eval_expr(value)?;
                 let n = match self.eval_expr(count)? {
-                    Value::Int(n) => n as usize,
+                    Value::Int(n) => checked_len("an array", n, std::mem::size_of::<Value>())?,
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "array repeat count must be integer".into(),
@@ -2854,7 +2938,15 @@ impl Interpreter {
                 if b == 0 {
                     return Err(RuntimeError::DivisionByZero.into());
                 }
-                Ok(Value::Int(a % b))
+                // `i64::MIN % -1` overflows, like the division.
+                a.checked_rem(b).map(Value::Int).ok_or_else(|| {
+                    RuntimeError::IntegerOverflow {
+                        op: "%".into(),
+                        lhs: a,
+                        rhs: b,
+                    }
+                    .into()
+                })
             }
             BinOp::Pow => {
                 if b < 0 {
@@ -2924,7 +3016,10 @@ impl Interpreter {
     /// Evaluates a binary operation on two strings.
     fn eval_str_binop(&self, a: &str, op: BinOp, b: &str) -> EvalResult {
         match op {
-            BinOp::Add => Ok(Value::Str(format!("{a}{b}"))),
+            BinOp::Add => {
+                crate::interpreter::budget::check_request(a.len() + b.len())?;
+                Ok(Value::Str(format!("{a}{b}")))
+            }
             BinOp::Eq => Ok(Value::Bool(a == b)),
             BinOp::Ne => Ok(Value::Bool(a != b)),
             BinOp::Lt => Ok(Value::Bool(a < b)),
@@ -3159,6 +3254,11 @@ impl Interpreter {
         };
         self.call_stack.push(fn_name.clone());
 
+        if let Err(over) = crate::interpreter::budget::check() {
+            self.call_stack.pop();
+            self.call_depth -= 1;
+            return Err(over.into());
+        }
         if self.call_depth > self.max_recursion_depth {
             let backtrace = self.format_backtrace();
             self.call_stack.pop();

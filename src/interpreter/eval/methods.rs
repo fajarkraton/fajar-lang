@@ -442,7 +442,8 @@ impl Interpreter {
             }
             (Value::Str(s), "repeat") => {
                 if let Some(Value::Int(n)) = arg_vals.first() {
-                    Ok(Value::Str(s.repeat(*n as usize)))
+                    let times = super::checked_len("a repeated string", *n, s.len())?;
+                    Ok(Value::Str(s.repeat(times)))
                 } else {
                     Err(
                         RuntimeError::TypeError("repeat() requires an integer argument".into())
@@ -535,7 +536,8 @@ impl Interpreter {
             // String v2 methods (v0.8)
             (Value::Str(s), "pad_left") => {
                 let width = match arg_vals.first() {
-                    Some(Value::Int(n)) => *n as usize,
+                    // A negative width pads nothing.
+                    Some(Value::Int(n)) => super::checked_len("a padded string", (*n).max(0), 4)?,
                     _ => 0,
                 };
                 let pad_char = match arg_vals.get(1) {
@@ -555,7 +557,8 @@ impl Interpreter {
             }
             (Value::Str(s), "pad_right") => {
                 let width = match arg_vals.first() {
-                    Some(Value::Int(n)) => *n as usize,
+                    // A negative width pads nothing.
+                    Some(Value::Int(n)) => super::checked_len("a padded string", (*n).max(0), 4)?,
                     _ => 0,
                 };
                 let pad_char = match arg_vals.get(1) {

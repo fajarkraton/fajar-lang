@@ -146,6 +146,12 @@ pub fn run_fj(dir: &Scratch, args: &[&str]) -> Outcome {
         .spawn()
         .expect("spawn fj");
 
+    // The pipes are read while the child runs. A child that writes more
+    // than a pipe holds (64 kB on Linux) would otherwise wait for a reader
+    // for ever, and look like a program that never ends.
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+
     let started = Instant::now();
     let status = loop {
         match child.try_wait().expect("poll fj") {
@@ -159,19 +165,22 @@ pub fn run_fj(dir: &Scratch, args: &[&str]) -> Outcome {
         }
     };
 
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        let _ = pipe.read_to_string(&mut stdout);
-    }
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_string(&mut stderr);
-    }
     Outcome::Exited {
         success: status.success(),
-        stdout,
-        stderr,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
     }
+}
+
+/// Reads a pipe of the child to its end on a thread of its own.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
 }
 
 /// `engine` must have exited successfully and printed `expected`.

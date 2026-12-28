@@ -4,6 +4,7 @@
 //! Phase 1: accepts `&Program` directly (no analyzer).
 //! Phase 2+: accepts `&TypedProgram` after semantic analysis.
 
+pub mod budget;
 pub mod env;
 pub mod eval;
 pub mod ffi;

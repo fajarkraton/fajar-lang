@@ -293,6 +293,7 @@ impl FjDiagnostic {
             ParseError::TrailingSeparator { span, .. } => ("PE009", Some(*span)),
             ParseError::InvalidAnnotation { span, .. } => ("PE010", Some(*span)),
             ParseError::ModuleFileNotFound { span, .. } => ("PE011", Some(*span)),
+            ParseError::TooDeeplyNested { span, .. } => ("PE012", Some(*span)),
         };
         FjDiagnostic {
             message: e.to_string(),

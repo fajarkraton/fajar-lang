@@ -23,8 +23,13 @@ pub(crate) fn cmd_lsp() -> ExitCode {
 pub(crate) fn cmd_debug_dap() -> ExitCode {
     // Initialize debugger_v2 recording configuration for the DAP session.
     let _record_config = fajar_lang::debugger_v2::recording::RecordConfig::default();
-    fajar_lang::debugger::dap_server::run_dap_server(std::io::stdin(), std::io::stdout());
-    ExitCode::SUCCESS
+    match fajar_lang::debugger::dap_server::run_dap_server(std::io::stdin(), std::io::stdout()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("error: {why}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// V20 1.1-1.2: Record execution trace to a JSON file.
