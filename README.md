@@ -128,14 +128,22 @@ fj run --llvm hello.fj
 # Ahead of time: an executable from Cranelift, or from LLVM (O0 to O3)
 fj build hello.fj
 fj build --backend llvm --opt-level 2 hello.fj
+fj build --release hello.fj                  # LLVM, O2, optimized as a whole program
+
+# Profile-guided: instrument, run, merge the profile, build with it
+fj build --backend llvm --opt-level 2 --pgo=generate hello.fj && ./hello
+llvm-profdata merge -o hello.profdata default_*.profraw
+fj build --backend llvm --opt-level 2 --pgo=use=hello.profdata hello.fj
 
 # Bytecode VM: experimental, runs a subset and says what it refuses
 fj run --vm hello.fj
 ```
 
-Not working yet (audit `llvm-10`): `--lto` fails at the link step and
-`--pgo=generate` aborts in LLVM. An executable built with `--backend llvm`
-runs, but its exit status is not 0.
+`--lto` needs no special linker: a program is one module, so the compiler
+optimizes it as a whole (`thin` and `full` do the same). `--pgo=generate`
+needs the LLVM profile runtime (Debian/Ubuntu: `libclang-rt-18-dev`) and
+says so when it is missing. The exit status of a built program is the value
+of `main`, or 0 when `main` returns nothing.
 
 ### LLVM backend (optional)
 
@@ -183,7 +191,7 @@ fj repl
 
 - **2 native backends** — Cranelift (JIT + AOT) and LLVM (O0-O3), both behind feature flags. No WebAssembly output exists in this crate (audit `module-honesty-6`)
 - **LLVM O2/O3** — production-grade optimizations: target-specific CPU codegen (`--target-cpu=native`), function attributes (inline/noinline/cold), noalias/nonnull/readonly on refs
-- **LTO and PGO** — the flags are parsed, but neither produces a working binary yet (audit `llvm-10`)
+- **Whole-program and profile-guided optimization** — `--lto` (done in the compiler: the program is one module), `--pgo=generate` then `--pgo=use=<file>` with `llvm-profdata`; `--release` selects LLVM, O2 and `--lto`
 - **Cross-compilation** — ARM64, RISC-V, x86_64, Wasm, bare-metal targets with `--reloc`, `--code-model`, `--target-features`
 - **WASI** — the WASI Preview 2 code lives in the extracted `fajar-wasi-p2` crate; `fj build --target wasm32-wasi-p2` says "not implemented"
 - **Incremental compilation** — file-level dependency graph, content hashing, artifact caching
@@ -568,7 +576,7 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 | Standard packages | 37 (math, nn, hal, http, json, crypto, mqtt, db, ...) — `ls packages/` |
 | Built-in macros | 14 (`vec!`, `format!`, `matches!`, `println!`, `assert_eq!`, `cfg!`, `dbg!`, `todo!`, `env!`, `stringify!`, `concat!`, `assert!`, `include_str!`, `line!`) |
 | Codegen backends | 2 native (Cranelift JIT/AOT, LLVM O0-O3), behind feature flags; plus the interpreter and an experimental bytecode VM |
-| LLVM optimizations | O0-O3, Os, Oz, native CPU targeting. LTO and PGO do not work yet (audit `llvm-10`) |
+| LLVM optimizations | O0-O3, Os, Oz, native CPU targeting, whole-program optimization (`--lto`), PGO generate/use |
 | Cross-compile targets | ARM64, RISC-V, x86_64, bare-metal (no_std) |
 | Package manager | `fj add/update/tree/audit/publish/install`, git/path deps, workspaces, features |
 | Networking | WebSocket (tungstenite+TLS), MQTT (rumqttc), BLE (btleplug), HTTP/HTTPS |

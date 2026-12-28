@@ -178,10 +178,15 @@ enum Command {
         /// Code model: default, small, medium, large, kernel.
         #[arg(long, name = "code-model", default_value = "default")]
         code_model: String,
-        /// Link-time optimization: none, thin, or full. --release defaults to thin.
+        /// Whole-program optimization: none, thin, or full. A program is one
+        /// module, so the compiler optimizes it as a whole and no special
+        /// linker is needed; thin and full do the same. --release defaults
+        /// to thin.
         #[arg(long, default_value = "none")]
         lto: String,
-        /// Profile-guided optimization: none, generate, `generate=<dir>`, `use=<file.profdata>`.
+        /// Profile-guided optimization: none, generate, `generate=<file>`,
+        /// `use=<file.profdata>`. Build with generate, run the program, merge
+        /// its raw profile with `llvm-profdata merge`, build with use.
         #[arg(long, default_value = "none")]
         pgo: String,
         /// Target board for BSP (e.g., stm32f407, esp32, rp2040).

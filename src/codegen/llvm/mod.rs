@@ -331,6 +331,33 @@ pub struct LtoStats {
 // V12 Sprint L4: Profile-Guided Optimization (PGO)
 // ═══════════════════════════════════════════════════════════════════════
 
+/// The name under which the program's `main` is kept in a hosted
+/// executable; the symbol `main` is then the C entry point
+/// ([`LlvmCompiler::add_hosted_entry`]).
+const HOSTED_USER_MAIN: &str = "__fj_user_main";
+
+/// Tells LLVM which profile the pass `pgo-instr-use` reads.
+///
+/// The pass has no parameter for the file in the pipeline text
+/// (`pgo-instr-use<profile-file=...>` is "unknown pass name"). Like `opt`,
+/// it takes the file from the option `-pgo-test-profile-file`.
+fn set_pgo_profile_file(file: &str) -> Result<(), CodegenError> {
+    let option = std::ffi::CString::new(format!("-pgo-test-profile-file={file}"))
+        .map_err(|_| CodegenError::Internal(format!("profile path contains NUL: {file:?}")))?;
+    let argv = [c"fj".as_ptr(), option.as_ptr()];
+    // SAFETY: `argv` holds two pointers to NUL-terminated strings that live
+    // until after the call, and the count passed is its length. LLVM copies
+    // the option value. A null overview is allowed.
+    unsafe {
+        inkwell::llvm_sys::support::LLVMParseCommandLineOptions(
+            argv.len() as std::ffi::c_int,
+            argv.as_ptr(),
+            std::ptr::null(),
+        );
+    }
+    Ok(())
+}
+
 /// Profile-guided optimization mode.
 ///
 /// PGO uses runtime profiling data to guide optimization decisions:
@@ -359,7 +386,9 @@ impl PgoMode {
     ///
     /// - `"none"` → `PgoMode::None`
     /// - `"generate"` → `PgoMode::Generate("default.profraw")`
-    /// - `"generate=/path/dir"` → `PgoMode::Generate("/path/dir")`
+    /// - `"generate=<file>"` → `PgoMode::Generate("<file>")`: the file the
+    ///   instrumented program writes (`%m` and `%p` are expanded by the
+    ///   profile runtime)
     /// - `"use=profile.profdata"` → `PgoMode::Use("profile.profdata")`
     pub fn parse_from(s: &str) -> Result<Self, CodegenError> {
         if s == "none" || s == "off" || s.is_empty() {
@@ -380,7 +409,7 @@ impl PgoMode {
             return Ok(PgoMode::Use(path.to_string()));
         }
         Err(CodegenError::Internal(format!(
-            "invalid PGO mode '{s}': expected none, generate, generate=<dir>, or use=<file.profdata>"
+            "invalid PGO mode '{s}': expected none, generate, generate=<file>, or use=<file.profdata>"
         )))
     }
 
@@ -9081,24 +9110,19 @@ impl<'ctx> LlvmCompiler<'ctx> {
 
     /// Constructs the optimization pass pipeline string, incorporating PGO if active.
     ///
-    /// - PGO Generate: prepends `pgo-instr-gen` before the standard pipeline
-    /// - PGO Use: prepends `pgo-instr-use<file>` before the standard pipeline
+    /// - PGO Generate: `pgo-instr-gen` inserts the counters and `instrprof`
+    ///   lowers them to code, before the standard pipeline. Without the
+    ///   lowering the code generator met an intrinsic it cannot select and
+    ///   ended the process.
+    /// - PGO Use: `pgo-instr-use` before the standard pipeline. The profile
+    ///   file is not part of this text (the pass has no such parameter);
+    ///   [`Self::optimize`] hands it to LLVM.
     /// - No PGO: returns the standard optimization pipeline
     fn build_pass_pipeline(&self) -> String {
         let base = self.opt_level.pass_string();
         match &self.pgo_mode {
-            PgoMode::Generate(_prof_file) => {
-                // Instrumentation generation: add profiling counters
-                format!("pgo-instr-gen,{base},pgo-instr-gen", base = base)
-            }
-            PgoMode::Use(profdata_path) => {
-                // Profile use: annotate with branch weights before optimization
-                format!(
-                    "pgo-instr-use<profile-file={path}>,{base}",
-                    path = profdata_path,
-                    base = base
-                )
-            }
+            PgoMode::Generate(_) => format!("pgo-instr-gen,instrprof,{base}"),
+            PgoMode::Use(_) => format!("pgo-instr-use,{base}"),
             PgoMode::None => base.to_string(),
         }
     }
@@ -9107,8 +9131,13 @@ impl<'ctx> LlvmCompiler<'ctx> {
     ///
     /// If PGO is active, includes PGO instrumentation or profile-use passes.
     pub fn optimize(&self) -> Result<(), CodegenError> {
-        if self.opt_level == LlvmOptLevel::O0 && !self.pgo_mode.is_generate() {
+        if self.opt_level == LlvmOptLevel::O0 && !self.pgo_mode.is_enabled() {
             return Ok(());
+        }
+        match &self.pgo_mode {
+            PgoMode::Generate(file) => self.define_profile_file_name(file),
+            PgoMode::Use(file) => set_pgo_profile_file(file)?,
+            PgoMode::None => {}
         }
 
         let tm = self.create_target_machine(None)?;
@@ -9117,6 +9146,87 @@ impl<'ctx> LlvmCompiler<'ctx> {
         self.module
             .run_passes(&pipeline, &tm, pass_opts)
             .map_err(|e| CodegenError::Internal(format!("LLVM pass manager error: {:?}", e)))
+    }
+
+    /// Names the file that an instrumented program writes its profile to.
+    ///
+    /// The profile runtime looks for this variable; without it the file is
+    /// `default.profraw` in the directory the program runs in.
+    fn define_profile_file_name(&self, file: &str) {
+        const NAME: &str = "__llvm_profile_filename";
+        if file.is_empty() || self.module.get_global(NAME).is_some() {
+            return;
+        }
+        let text = self.context.const_string(file.as_bytes(), true);
+        let global = self.module.add_global(text.get_type(), None, NAME);
+        global.set_initializer(&text);
+        global.set_constant(true);
+    }
+
+    /// Gives a hosted executable the `main` that the C runtime calls:
+    /// `int main(void)`, which runs the program's `main` and returns its
+    /// value as the exit status, or 0 when it has none.
+    ///
+    /// The program's `main` used to be emitted under that name with its own
+    /// signature. Without a return type, the C runtime took the exit status
+    /// from a register that the program never set: 224, 10, 48.
+    ///
+    /// Call once, after [`Self::compile_program`], and for a hosted
+    /// executable only: the JIT looks the program's `main` up by name, and
+    /// a kernel has its own entry point.
+    pub fn add_hosted_entry(&self) -> Result<(), CodegenError> {
+        let Some(user_main) = self.module.get_function("main") else {
+            return Ok(());
+        };
+        if user_main.count_params() != 0 || user_main.count_basic_blocks() == 0 {
+            return Ok(());
+        }
+        let failed = |e: inkwell::builder::BuilderError| {
+            CodegenError::Internal(format!("hosted entry point: {e}"))
+        };
+        user_main.as_global_value().set_name(HOSTED_USER_MAIN);
+        user_main.set_linkage(inkwell::module::Linkage::Internal);
+
+        let status_type = self.context.i32_type();
+        let entry = self
+            .module
+            .add_function("main", status_type.fn_type(&[], false), None);
+        self.builder
+            .position_at_end(self.context.append_basic_block(entry, "entry"));
+        // A call without a value may not carry a name.
+        let returns = user_main.get_type().get_return_type().is_some();
+        let call = self
+            .builder
+            .build_call(user_main, &[], if returns { "status" } else { "" })
+            .map_err(failed)?;
+        let status = match call.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(BasicValueEnum::IntValue(value)) => self
+                .builder
+                .build_int_cast(value, status_type, "exit_status")
+                .map_err(failed)?,
+            _ => status_type.const_zero(),
+        };
+        self.builder.build_return(Some(&status)).map_err(failed)?;
+        Ok(())
+    }
+
+    /// Makes every function of the module private to it, except `main`.
+    ///
+    /// A Fajar Lang program is compiled as one module, so what a linker
+    /// does for link-time optimization can be done here: once nothing
+    /// outside the module can call a function, the optimizer may inline it
+    /// everywhere and drop it. `--lto` used to write bitcode for a linker
+    /// that most machines do not have (lld), and the build failed.
+    ///
+    /// For a hosted executable only: in a kernel the linker script and the
+    /// assembly decide which symbols are entry points.
+    pub fn internalize_for_whole_program(&self) {
+        for function in self.module.get_functions() {
+            let defined = function.count_basic_blocks() > 0;
+            if defined && function.get_name().to_bytes() != b"main" {
+                function.set_linkage(inkwell::module::Linkage::Internal);
+            }
+        }
     }
 
     /// Runs optimization passes appropriate for LTO.
@@ -12149,10 +12259,9 @@ mod tests {
         compiler.set_opt_level(LlvmOptLevel::O2);
         compiler.set_pgo_mode(PgoMode::Generate("prof.profraw".into()));
         let pipeline = compiler.build_pass_pipeline();
-        assert!(
-            pipeline.contains("pgo-instr-gen"),
-            "pipeline should include pgo-instr-gen: {pipeline}"
-        );
+        // The counters are inserted and then lowered; the build and the
+        // run of an instrumented program are tested in tests/llvm_build.rs.
+        assert_eq!(pipeline, "pgo-instr-gen,instrprof,default<O2>");
     }
 
     #[test]
@@ -12162,14 +12271,9 @@ mod tests {
         compiler.set_opt_level(LlvmOptLevel::O2);
         compiler.set_pgo_mode(PgoMode::Use("profile.profdata".into()));
         let pipeline = compiler.build_pass_pipeline();
-        assert!(
-            pipeline.contains("pgo-instr-use"),
-            "pipeline should include pgo-instr-use: {pipeline}"
-        );
-        assert!(
-            pipeline.contains("profile.profdata"),
-            "pipeline should include profdata path: {pipeline}"
-        );
+        // The file is not in the pipeline text: `pgo-instr-use<profile-file=F>`
+        // is not a pass name. `optimize` passes it as an LLVM option.
+        assert_eq!(pipeline, "pgo-instr-use,default<O2>");
     }
 
     // ── V12 Sprint L5: Generics & Closures Tests ────────────────────────

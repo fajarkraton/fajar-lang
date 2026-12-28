@@ -102,6 +102,38 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: python3 scripts/audit_unsafe.py --strict
 
+  # The tests that run programs on every engine need both native backends.
+  # They are compiled out of the default build (`#![cfg(feature = ...)]`),
+  # and the feature matrix below runs library tests only: before this job
+  # no CI run executed them.
+  engines:
+    name: Engines (native + llvm)
+    runs-on: ubuntu-24.04
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/pinned-rust
+      - name: Install LLVM 18 with its profile runtime and tools
+        run: sudo apt-get update && sudo apt-get install -y llvm-18-dev llvm-18 libclang-rt-18-dev libpolly-18-dev libzstd-dev
+      - name: Cache cargo registry and build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-engines-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-engines-
+      - name: Engine and CLI tests on every engine
+        run: >
+          cargo test --features native,llvm
+          --test engine_differential --test llvm_differential --test llvm_build
+          --test llvm_e2e_tests --test vm_honesty --test resource_limits
+          --test cli_frontend_gate --test cli_honesty --test fmt_cli
+          --test cli_native_llvm_analyzer_regression
+
   # The newest stable and nightly compilers. Not gating: a red canary says
   # that the pin in rust-toolchain.toml will need work when it is raised,
   # not that this commit is wrong.
@@ -485,7 +517,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [lint, test, flake-stress, features, v27_5_regression]
+    needs: [lint, test, engines, flake-stress, features, v27_5_regression]
     runs-on: ubuntu-24.04
     steps:
       - name: Every gating job passed
@@ -493,10 +525,12 @@ jobs:
         run: |
           echo "lint:             ${{ needs.lint.result }}"
           echo "test:             ${{ needs.test.result }}"
+          echo "engines:          ${{ needs.engines.result }}"
           echo "flake-stress:     ${{ needs.flake-stress.result }}"
           echo "features:         ${{ needs.features.result }}"
           echo "v27_5_regression: ${{ needs.v27_5_regression.result }}"
           for result in "${{ needs.lint.result }}" "${{ needs.test.result }}" \
+                        "${{ needs.engines.result }}" \
                         "${{ needs.flake-stress.result }}" "${{ needs.features.result }}" \
                         "${{ needs.v27_5_regression.result }}"; do
             if [ "$result" != "success" ]; then

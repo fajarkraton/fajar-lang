@@ -307,6 +307,39 @@ Not changed: the editor extensions under `editors/` carry their own MIT
 `LICENSE`; `docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md:91` ("`--vm`
 runs the analyzer") has been true since 0.1.
 
+### After Phase 0: what the audit left open
+
+- **Executables built with LLVM** (`fj build --backend llvm`, `--release`;
+  audit `llvm-10`):
+  - The exit status of a program whose `main` has no return type was
+    whatever the last call left in a register (224, 10, 48). It is 0; a
+    `main` that returns an integer still gives that value. The C runtime
+    now calls an `int main(void)` that the compiler adds.
+  - A build from O1 on with a `match` that becomes a lookup table did not
+    link ("relocation R_X86_64_32S ... can not be used when making a PIE
+    object"). Hosted builds are position independent unless `--reloc`
+    says otherwise.
+  - `fj build --release` and `--lto` did not link on a machine without
+    lld ("collect2: fatal error: cannot find 'ld'"). A program is one
+    module, so the compiler now optimizes it as a whole itself: with
+    `--lto` every function but `main` is private to the module before the
+    optimizer runs. `thin` and `full` do the same. (A bare-metal build
+    with `--lto` still writes bitcode for the linker it is given.)
+  - `--pgo=generate` ended `fj` inside LLVM ("Cannot select: intrinsic
+    %llvm.instrprof.increment"), and `--pgo=use=F` named a pass that does
+    not exist. Both work: the counters are lowered, the program is linked
+    with the LLVM profile runtime and writes a raw profile, and a build
+    with the merged profile carries its counts. Without the profile
+    runtime, or with a profile that cannot be read, the build stops before
+    it compiles and says what is missing.
+  - A build wrote `fj_runtime.c`, `fj_runtime.o` and `<source>.o` next to
+    the source and removed them afterwards, files of the user with those
+    names included. The intermediate files are in a directory of their
+    own under the temporary directory.
+  - CI: the job `engines` builds with `--features native,llvm` and runs
+    the tests that execute programs on every engine. They are compiled
+    out of the default build, and no CI job ran them before.
+
 ### Added
 
 - `tests/cli_frontend_gate.rs`, `tests/llvm_differential.rs`,

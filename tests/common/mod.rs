@@ -11,8 +11,8 @@
 #![allow(dead_code)]
 
 use std::io::Read;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// Hang detector for one run. The programs in these tests finish in
@@ -109,7 +109,12 @@ impl Engine {
 
 /// Builds the command `fj <args...>`, memory-capped on Unix.
 pub fn fj_command(args: &[&str]) -> Command {
-    let fj = env!("CARGO_BIN_EXE_fj");
+    capped_command(Path::new(env!("CARGO_BIN_EXE_fj")), args)
+}
+
+/// Builds the command `<program> <args...>`, memory-capped on Unix.
+pub fn capped_command(program: &Path, args: &[&str]) -> Command {
+    let fj = program;
     if cfg!(unix) {
         let mut cmd = Command::new("sh");
         cmd.arg("-c")
@@ -137,14 +142,45 @@ pub fn run(dir: &Scratch, mode: Option<&str>, source: &str) -> Outcome {
 
 /// Runs `fj <args...>` in `dir` under the watchdog.
 pub fn run_fj(dir: &Scratch, args: &[&str]) -> Outcome {
-    let mut child = fj_command(args)
+    match finish(dir, fj_command(args)) {
+        None => Outcome::TimedOut,
+        Some((status, stdout, stderr)) => Outcome::Exited {
+            success: status.success(),
+            stdout,
+            stderr,
+        },
+    }
+}
+
+/// How a program that `fj build` produced ended.
+#[derive(Debug)]
+pub struct Finished {
+    /// The exit status; `None` when a signal ended the program.
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Runs the executable `exe` in `dir` under the watchdog and the memory
+/// limit. `None` when the watchdog had to end it.
+pub fn run_built(dir: &Scratch, exe: &Path, args: &[&str]) -> Option<Finished> {
+    finish(dir, capped_command(exe, args)).map(|(status, stdout, stderr)| Finished {
+        code: status.code(),
+        stdout,
+        stderr,
+    })
+}
+
+/// Runs `command` in `dir` to its end, or to the watchdog (`None`).
+fn finish(dir: &Scratch, mut command: Command) -> Option<(ExitStatus, String, String)> {
+    let mut child = command
         .current_dir(&dir.0)
         .env("HOME", &dir.0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn fj");
+        .expect("spawn the program");
 
     // The pipes are read while the child runs. A child that writes more
     // than a pipe holds (64 kB on Linux) would otherwise wait for a reader
@@ -154,22 +190,22 @@ pub fn run_fj(dir: &Scratch, args: &[&str]) -> Outcome {
 
     let started = Instant::now();
     let status = loop {
-        match child.try_wait().expect("poll fj") {
+        match child.try_wait().expect("poll the program") {
             Some(status) => break status,
             None if started.elapsed() > WATCHDOG => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Outcome::TimedOut;
+                return None;
             }
             None => std::thread::sleep(Duration::from_millis(5)),
         }
     };
 
-    Outcome::Exited {
-        success: status.success(),
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
-    }
+    Some((
+        status,
+        stdout.join().unwrap_or_default(),
+        stderr.join().unwrap_or_default(),
+    ))
 }
 
 /// Reads a pipe of the child to its end on a thread of its own.
