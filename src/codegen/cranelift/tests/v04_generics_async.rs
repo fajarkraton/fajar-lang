@@ -1,6 +1,6 @@
 //! v0.4 generic enums, Drop/cleanup, Option/Result, ? operator, Future/Poll, lazy async, MNIST.
 
-use super::compile_and_run;
+use super::{compile_and_run, scratch};
 
 // === v0.4 Sprint 1: Generic Enum Infrastructure ===
 
@@ -1104,7 +1104,7 @@ fn native_file_io_write_read() {
         }
     "#;
     assert_eq!(compile_and_run(src), 1);
-    let _ = std::fs::remove_file("/tmp/fajar_native_test.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fajar_native_test.txt"));
 }
 
 #[test]
@@ -1123,7 +1123,7 @@ fn native_file_io_append_and_exists() {
         }
     "#;
     assert_eq!(compile_and_run(src), 1);
-    let _ = std::fs::remove_file("/tmp/fajar_native_append.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fajar_native_append.txt"));
 }
 
 #[test]

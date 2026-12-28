@@ -1,0 +1,9 @@
+Input:
+{"name":"fajar","version":"12.6.0","ok":true}
+
+Formatted:
+{
+  "name": "fajar",
+  "version": "12.6.0",
+  "ok": true
+}

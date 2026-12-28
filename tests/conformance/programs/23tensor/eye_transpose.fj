@@ -1,0 +1,10 @@
+// EXPECT: tensor([[1.0000, 0.0000],
+// EXPECT:         [0.0000, 1.0000]])
+// EXPECT: tensor([[1.0000, 3.0000],
+// EXPECT:         [2.0000, 4.0000]])
+@device fn run() {
+    println(eye(2))
+    let a = from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+    println(transpose(a))
+}
+fn main() { run() }

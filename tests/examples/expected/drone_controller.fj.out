@@ -1,0 +1,16 @@
+═══════════════════════════════════════════════════
+  Fajar Lang Drone Controller — Killer Demo
+  @kernel: Flight Control  |  @device: ML Inference
+  @safe: Mission Planning  |  Compiler-enforced safety
+═══════════════════════════════════════════════════
+[ARM] ESCs armed
+[DONE] Mission complete
+  Waypoints visited: 0
+  Control loops: 10
+  Control rate: 400 Hz
+[DISARM] ESCs disarmed
+
+KEY: This entire system — flight control, ML inference,
+and mission planning — compiles from ONE .fj file with
+COMPILER-ENFORCED safety between domains.
+No other language can do this.

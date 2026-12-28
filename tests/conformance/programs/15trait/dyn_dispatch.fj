@@ -1,0 +1,12 @@
+// EXPECT: woof
+// EXPECT: meow
+trait Speak { fn word(self) -> str }
+struct Dog { n: i64 }
+struct Cat { n: i64 }
+impl Speak for Dog { fn word(self) -> str { "woof" } }
+impl Speak for Cat { fn word(self) -> str { "meow" } }
+fn talk(s: dyn Speak) -> str { s.word() }
+fn main() {
+    println(talk(Dog { n: 1 }))
+    println(talk(Cat { n: 1 }))
+}

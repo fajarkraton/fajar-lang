@@ -1,0 +1,7 @@
+// EXPECT: 5
+type Meters = f64
+fn twice(m: Meters) -> Meters { m * 2.0 }
+fn main() {
+    let d: Meters = 2.5
+    println(twice(d))
+}

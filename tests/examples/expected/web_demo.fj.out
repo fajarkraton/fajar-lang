@@ -1,0 +1,19 @@
+╔═══════════════════════════════════════╗
+║   Fajar Lang — Web Full-Stack Demo    ║
+╚═══════════════════════════════════════╝
+
+Routes registered: GET /, GET /api/users, POST /api/echo
+
+→ GET /
+  ← HTTP 200 | <html><head><title>Fajar Lang Web</title></head><body><h1>Fajar Lang Web</h1><p>Welcome to Fajar Lang full-stack demo!</p></body></html>
+
+→ GET /api/users
+  ← HTTP 200 | [{"id":1,"name":"Fajar"},{"id":2,"name":"Andi"}]
+
+→ POST /api/echo
+  ← HTTP 200 | {"echo": "Hello from Fajar Lang"}
+
+→ GET /unknown
+  ← HTTP 404 | Not found: /unknown
+
+All requests processed.

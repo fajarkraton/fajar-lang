@@ -1,0 +1,37 @@
+=== Transformer Seq2Seq Demo ===
+
+1. Sinusoidal Positional Encoding
+  PE[0] = [0, 1, 0, 1]
+  PE[1] = [0.8414709848078965, 0.5403023058681398, 0.8414709848078965, 0.5403023058681398]
+
+2. Scaled Dot-Product Attention
+  Attention scores (row 0): [0.5, 0.5, 0.5]
+  Attention weights: [0.3333333333333333, 0.3333333333333333, 0.3333333333333333]
+  Sum of weights: 1
+
+3. Multi-Head Attention (2 heads)
+  d_model=4, n_heads=2, d_k=2
+  Head 0: processes dims [0, 1]
+  Head 1: processes dims [2, 3]
+  Outputs concatenated and projected through W_o
+
+4. Encoder-Decoder Architecture
+  Encoder:
+    Input -> Embedding + PositionalEncoding
+    -> Self-Attention -> Add&Norm
+    -> FFN(GELU) -> Add&Norm
+
+  Decoder:
+    Target -> Embedding + PositionalEncoding
+    -> Masked Self-Attention -> Add&Norm
+    -> Cross-Attention(Q=dec, KV=enc) -> Add&Norm
+    -> FFN(GELU) -> Add&Norm
+    -> Linear -> Softmax -> Output
+
+5. Causal Mask (for autoregressive decoding)
+  Position 0 attends to: [0]
+  Position 1 attends to: [0, 1]
+  Position 2 attends to: [0, 1, 2]
+  (Future positions masked with -inf)
+
+=== Transformer Seq2Seq Demo Complete ===

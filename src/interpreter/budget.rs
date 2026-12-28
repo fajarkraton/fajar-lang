@@ -175,6 +175,11 @@ pub fn declare_thread_stack(bytes: usize) {
     STACK_FLOOR.with(|floor| floor.set(stack_address().saturating_sub(usable)));
 }
 
+/// Whether the calling thread declared the size of its stack.
+pub fn thread_stack_declared() -> bool {
+    STACK_FLOOR.with(Cell::get) != 0
+}
+
 /// Returns `true` when the calling thread has used the stack it declared.
 /// Always `false` on a thread that declared nothing.
 ///

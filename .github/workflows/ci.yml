@@ -44,13 +44,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-lint-
 
-      - name: Check formatting
-        run: cargo fmt -- --check
-
-      - name: Clippy lints (all targets)
-        # --all-targets covers the library, the binary, tests/*.rs,
-        # #[cfg(test)] modules and benches/ (HONEST_AUDIT_V36 F1).
-        run: cargo clippy --all-targets -- -D warnings
+      # scripts/gate.py is the one definition of each step, for CI and for a
+      # developer. It ends with status 0 only when every step passed, and
+      # prints the end of the log of a step that failed.
+      #   fmt:    cargo fmt -- --check
+      #   clippy: cargo clippy --all-targets -- -D warnings (the library,
+      #           the binary, tests/*.rs, #[cfg(test)] modules and benches/)
+      - name: The gate checks its own rules, the formatting and the lints
+        run: python3 scripts/gate.py --only gate-self-test,fmt,clippy
 
   test:
     name: Test (${{ matrix.os }})
@@ -84,8 +85,10 @@ jobs:
       - name: Build release fj binary (required by phase17 self-host tests)
         run: cargo build --release --bin fj
 
+      # --no-fail-fast: one run shows every test file that fails, not only
+      # the first.
       - name: Run tests
-        run: cargo test --lib --bins --tests --examples
+        run: cargo test --no-fail-fast --lib --bins --tests --examples
 
       - name: Run doc tests
         run: cargo test --doc
@@ -101,6 +104,12 @@ jobs:
       - name: Unsafe-hygiene audit (HONEST_AUDIT_V36 F7)
         if: matrix.os == 'ubuntu-24.04'
         run: python3 scripts/audit_unsafe.py --strict
+
+      # The counts of tests, modules, examples and error codes in README.md
+      # and CLAUDE.md are generated: `python3 scripts/numbers.py --write`.
+      - name: The counts in the documents are the ones of the repository
+        if: matrix.os == 'ubuntu-24.04'
+        run: python3 scripts/numbers.py --check
 
   # The tests that run programs on every engine need both native backends.
   # They are compiled out of the default build (`#![cfg(feature = ...)]`),
@@ -133,6 +142,10 @@ jobs:
           --test llvm_e2e_tests --test vm_honesty --test resource_limits
           --test cli_frontend_gate --test cli_honesty --test fmt_cli
           --test cli_native_llvm_analyzer_regression
+      # The corpus of tests/conformance on all eight engines; the job
+      # `test` runs it on the three that need no feature.
+      - name: Conformance corpus on every engine
+        run: cargo test --features native,llvm --test conformance
 
   # The newest stable and nightly compilers. Not gating: a red canary says
   # that the pin in rust-toolchain.toml will need work when it is raised,

@@ -1,0 +1,8 @@
+// EXPECT: 3
+// EXPECT: 2
+fn divmod(a: i64, b: i64) -> (i64, i64) { (a / b, a % b) }
+fn main() {
+    let r = divmod(17, 5)
+    println(r.0)
+    println(r.1)
+}

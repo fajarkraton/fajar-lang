@@ -1,0 +1,6 @@
+[
+  {"name": "Fajar", "age": "30", "city": "Jakarta"},
+  {"name": "Rust", "age": "9", "city": "Mozilla"},
+  {"name": "Go", "age": "12", "city": "Google"}
+]
+PASS: csv2json

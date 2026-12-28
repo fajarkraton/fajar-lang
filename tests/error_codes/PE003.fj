@@ -1,0 +1,2 @@
+// RUN: check
+fn f(x: ) { x }

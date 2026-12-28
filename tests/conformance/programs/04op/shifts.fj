@@ -1,0 +1,13 @@
+// EXPECT: 1024
+// EXPECT: 128
+// EXPECT: -4
+// EXPECT: 8
+// EXPECT: 255
+fn main() {
+    println(1 << 10)
+    println(1024 >> 3)
+    println(-8 >> 1)
+    let x = 3
+    println(1 << x)
+    println(0xFF00 >> 8)
+}

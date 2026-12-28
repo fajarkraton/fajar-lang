@@ -1,0 +1,22 @@
+// EXPECT: 25
+// EXPECT: 0
+// EXPECT: 1
+// EXPECT: 2
+// EXPECT: 4
+// EXPECT: 5
+fn main() {
+    let mut i = 0
+    let mut s = 0
+    while true {
+        i += 1
+        if i % 2 == 0 { continue }
+        if i > 9 { break }
+        s += i
+    }
+    println(s)
+    for k in 0..10 {
+        if k == 3 { continue }
+        if k == 6 { break }
+        println(k)
+    }
+}

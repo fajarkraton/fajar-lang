@@ -1,0 +1,16 @@
+// EXPECT: 1
+// EXPECT: -1
+// EXPECT: 0
+enum Dir { North, South, East, West }
+fn dx(d: Dir) -> i64 {
+    match d {
+        Dir::East => 1,
+        Dir::West => -1,
+        _ => 0,
+    }
+}
+fn main() {
+    println(dx(Dir::East))
+    println(dx(Dir::West))
+    println(dx(Dir::North))
+}

@@ -1,0 +1,32 @@
+=== Fajar Lang GPU-Accelerated MNIST Training ===
+
+[GPU] Detecting devices...
+[GPU] Device 0: NVIDIA RTX 4090 (Simulated)
+[GPU]   Compute Capability: 8.9
+[GPU]   VRAM: 24 GB | CUDA Cores: 16384 | Tensor Cores: 512
+[GPU] Device 1: NVIDIA RTX 4090 (Simulated)
+
+[DataParallel] Using 2 GPUs
+[DataParallel] Batch split: 32 samples per GPU
+
+Architecture: 4 -> 8 (ReLU) -> 3 (Softmax)
+
+[Training] Epochs: 5 | LR: 0.01
+[Training] Mixed Precision: FP16 forward, FP32 master weights
+[Training] Gradient Clipping: max_norm = 1.0
+
+[GPU Epoch 1/5] Correct: 4/12 | Accuracy: 33% | GPU Time: ~0.3ms
+[GPU Epoch 2/5] Correct: 4/12 | Accuracy: 33% | GPU Time: ~0.3ms
+[GPU Epoch 3/5] Correct: 4/12 | Accuracy: 33% | GPU Time: ~0.3ms
+[GPU Epoch 4/5] Correct: 4/12 | Accuracy: 33% | GPU Time: ~0.3ms
+[GPU Epoch 5/5] Correct: 4/12 | Accuracy: 33% | GPU Time: ~0.3ms
+
+[GPU Memory] Peak: 2.4 MB | Current: 1.2 MB | Fragmentation: 3.2%
+[GPU Memory] Active allocations: 4
+
+[Benchmark] GPU vs CPU speedup (simulated):
+  MatMul 1024x1024: GPU 0.02ms vs CPU 8.5ms (425x speedup)
+  Forward pass:     GPU 0.08ms vs CPU 12.3ms (154x speedup)
+  Full epoch:       GPU 0.3ms  vs CPU 45.0ms (150x speedup)
+
+=== GPU Training Complete ===

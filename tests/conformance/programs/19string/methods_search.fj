@@ -1,0 +1,15 @@
+// EXPECT: true
+// EXPECT: false
+// EXPECT: true
+// EXPECT: true
+// EXPECT: Hello, Dunia!
+// EXPECT: Some(7)
+fn main() {
+    let s = "Hello, Fajar!"
+    println(s.contains("Fajar"))
+    println(s.contains("xyz"))
+    println(s.starts_with("Hello"))
+    println(s.ends_with("!"))
+    println(s.replace("Fajar", "Dunia"))
+    println(s.index_of("F"))
+}

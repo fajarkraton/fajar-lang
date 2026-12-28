@@ -1,0 +1,16 @@
+// EXPECT: 42
+// EXPECT: true
+// EXPECT: false
+// EXPECT: 2.5
+// EXPECT: s
+// EXPECT: 123
+fn main() {
+    println(42)
+    println(true)
+    println(false)
+    println(2.5)
+    println("s")
+    print(1)
+    print(2)
+    println(3)
+}

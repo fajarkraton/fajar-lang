@@ -1,0 +1,8 @@
+// RUN: check
+struct S { v: i64 }
+fn take(s: S) -> i64 { s.v }
+fn main() {
+    let s = S { v: 1 }
+    let a = take(s)
+    println(s.v + a)
+}

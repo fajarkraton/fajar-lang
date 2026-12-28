@@ -1,0 +1,10 @@
+{
+  "name": "Fajar",
+  "age": 30,
+  "langs": [
+    "fj",
+    "rs"
+  ]
+}
+---
+PASS: json_fmt

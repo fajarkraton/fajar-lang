@@ -1,0 +1,12 @@
+// EXPECT: 15
+// EXPECT: 31
+fn main() {
+    let r = {
+        let a = 5
+        let b = 10
+        a + b
+    }
+    println(r)
+    let s = { let q = r * 2; q + 1 }
+    println(s)
+}

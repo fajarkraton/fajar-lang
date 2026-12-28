@@ -1,0 +1,7 @@
+// RUN: check
+fn f() -> i64 {
+    return 1
+    let y = 2
+    y
+}
+fn main() { println(f()) }

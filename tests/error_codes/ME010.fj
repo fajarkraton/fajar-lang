@@ -1,0 +1,6 @@
+// RUN: check
+fn f() -> &i64 {
+    let x = 1
+    &x
+}
+fn main() { }

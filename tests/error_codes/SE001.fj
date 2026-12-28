@@ -1,0 +1,4 @@
+// RUN: check
+fn main() {
+    println(nope + 1)
+}

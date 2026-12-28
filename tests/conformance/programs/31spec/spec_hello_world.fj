@@ -1,0 +1,4 @@
+// EXPECT: Hello from Fajar Lang!
+fn main() -> void {
+    println("Hello from Fajar Lang!")
+}

@@ -1,0 +1,8 @@
+// EXPECT: Some(3)
+// EXPECT: Err(bad)
+fn main() {
+    let a: Option<i64> = Some(3)
+    println(a)
+    let r: Result<i64, str> = Err("bad")
+    println(r)
+}

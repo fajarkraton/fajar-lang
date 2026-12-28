@@ -1,0 +1,13 @@
+// EXPECT: 10
+// EXPECT: 12
+// EXPECT: 48
+fn main() {
+    let mut a = [1, 2, 3]
+    a[0] = 10
+    a[2] = a[0] + a[1]
+    println(a[0])
+    println(a[2])
+    let mut i = 0
+    while i < 3 { a[i] = a[i] * 2; i += 1 }
+    println(a[0] + a[1] + a[2])
+}

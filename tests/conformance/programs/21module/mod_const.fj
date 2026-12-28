@@ -1,0 +1,10 @@
+// EXPECT: 10
+// EXPECT: true
+mod cfg {
+    pub const LIMIT: i64 = 10
+    pub fn over(x: i64) -> bool { x > LIMIT }
+}
+fn main() {
+    println(cfg::LIMIT)
+    println(cfg::over(11))
+}

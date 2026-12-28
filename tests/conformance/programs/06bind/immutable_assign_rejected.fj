@@ -1,0 +1,7 @@
+// EXPECT-ERROR: SE007
+// assigning to a non-mut binding must be rejected by every backend
+fn main() {
+    let x = 1
+    x = 2
+    println(x)
+}

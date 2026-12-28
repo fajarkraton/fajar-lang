@@ -1,0 +1,77 @@
+# The error codes of docs/ERROR_CODES.md for which no program is known that makes
+# fj print them, and why. <code> <reason>. A code with a program has
+# tests/error_codes/<code>.fj and no line here. See tests/error_codes/README.md.
+CE001 an error of the code generators; no program was written for it yet
+CE002 an error of the code generators; no program was written for it yet
+CE003 an error of the code generators; no program was written for it yet
+CE004 an error of the code generators; no program was written for it yet
+CE005 an error of the code generators; no program was written for it yet
+CE006 an error of the code generators; no program was written for it yet
+CE007 an error of the code generators; no program was written for it yet
+CE008 an error of the code generators; no program was written for it yet
+CE009 an error of the code generators; no program was written for it yet
+CE010 an error of the code generators; no program was written for it yet
+CE011 an error of the code generators; no program was written for it yet
+CE013 an error of the code generators; no program was written for it yet
+CT001 no program found: comptime blocks and const fn with this mistake pass fj check
+CT002 no program found: comptime blocks and const fn with this mistake pass fj check
+CT003 no program found: comptime blocks and const fn with this mistake pass fj check
+CT004 no program found: comptime blocks and const fn with this mistake pass fj check
+CT005 no program found: comptime blocks and const fn with this mistake pass fj check
+CT006 no program found: comptime blocks and const fn with this mistake pass fj check
+CT007 no program found: comptime blocks and const fn with this mistake pass fj check
+CT008 no program found: comptime blocks and const fn with this mistake pass fj check
+CT009 no program found: comptime blocks and const fn with this mistake pass fj check
+CT010 no program found: comptime blocks and const fn with this mistake pass fj check
+CT011 no program found: comptime blocks and const fn with this mistake pass fj check
+CT012 no program found: comptime blocks and const fn with this mistake pass fj check
+CT013 no program found: comptime blocks and const fn with this mistake pass fj check
+DE003 the catalogue marks it as not emitted (forward-compat)
+EE002 no program found on 2026-12-28
+EE003 no program found on 2026-12-28
+EE005 no program found on 2026-12-28
+EE006 no program found on 2026-12-28
+EE007 no program found on 2026-12-28
+EE008 no program found on 2026-12-28
+GE001 no program found: associated types in a trait do not parse (PE001)
+GE002 no program found: associated types in a trait do not parse (PE001)
+GE003 no program found: associated types in a trait do not parse (PE001)
+GE004 no program found: associated types in a trait do not parse (PE001)
+GE005 no program found: associated types in a trait do not parse (PE001)
+GE006 no program found: associated types in a trait do not parse (PE001)
+GE007 no program found: associated types in a trait do not parse (PE001)
+GE008 no program found: associated types in a trait do not parse (PE001)
+KE004 the catalogue marks it as not emitted (forward-compat)
+LN001 the catalogue marks it as not emitted (forward-compat)
+LN002 the catalogue marks it as not emitted (forward-compat)
+LN003 the catalogue marks it as not emitted (forward-compat)
+LN004 the catalogue marks it as not emitted (forward-compat)
+LN005 the catalogue marks it as not emitted (forward-compat)
+LN006 the catalogue marks it as not emitted (forward-compat)
+LN007 the catalogue marks it as not emitted (forward-compat)
+LN008 the catalogue marks it as not emitted (forward-compat)
+ME003 no program found on 2026-12-28
+ME008 the catalogue marks it as not emitted (forward-compat)
+ME009 no program found on 2026-12-28
+ME011 no program found on 2026-12-28
+ME012 no program found on 2026-12-28
+ME013 no program found on 2026-12-28
+NS001 no program found on 2026-12-28
+PE006 no program found on 2026-12-28
+PE007 no program found on 2026-12-28
+PE009 no program found on 2026-12-28
+PE010 no program found on 2026-12-28
+PE011 no program found on 2026-12-28
+SE003 declared and not emitted: the analyzer reports another code or none (HONEST_AUDIT_V37 tests-quality-3)
+SE008 declared and not emitted: the analyzer reports another code or none (HONEST_AUDIT_V37 tests-quality-3)
+SE014 declared and not emitted: the analyzer reports another code or none (HONEST_AUDIT_V37 tests-quality-3)
+SE017 declared and not emitted: the analyzer reports another code or none (HONEST_AUDIT_V37 tests-quality-3)
+SE018 no program found on 2026-12-28
+SE019 declared and not emitted: the analyzer reports another code or none (HONEST_AUDIT_V37 tests-quality-3)
+SE021 no longer emitted since @safe may call @kernel (v35.6.0)
+SE026 needs a second file that is imported; tests/error_code_coverage.rs writes the two files
+TE003 no program found on 2026-12-28
+TE005 no program found on 2026-12-28
+TE006 no program found on 2026-12-28
+TE009 needs a build with the cuda feature
+TE010 needs a build with the cuda feature

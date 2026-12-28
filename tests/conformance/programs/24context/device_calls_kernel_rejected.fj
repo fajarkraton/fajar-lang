@@ -1,0 +1,4 @@
+// EXPECT-ERROR: DE002
+@kernel fn rd(x: i64) -> i64 { x + 1 }
+@device fn bad() -> i64 { rd(1) }
+fn main() { println(bad()) }

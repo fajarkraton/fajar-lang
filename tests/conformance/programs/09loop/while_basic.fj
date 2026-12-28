@@ -1,0 +1,12 @@
+// EXPECT: 45
+// EXPECT: 10
+fn main() {
+    let mut i = 0
+    let mut s = 0
+    while i < 10 {
+        s = s + i
+        i = i + 1
+    }
+    println(s)
+    println(i)
+}

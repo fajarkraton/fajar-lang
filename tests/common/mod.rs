@@ -170,7 +170,18 @@ pub fn run_built(dir: &Scratch, exe: &Path, args: &[&str]) -> Option<Finished> {
 /// Runs `command` in `dir` and gives it `limit` to end. `None` when it had
 /// to be ended. For a child that does more than run one small program.
 pub fn run_capped(dir: &Scratch, command: Command, limit: Duration) -> Option<Finished> {
-    finish_within(dir, command, limit).map(|(status, stdout, stderr)| Finished {
+    run_capped_in(&dir.0, &dir.0, command, limit)
+}
+
+/// Runs `command` in the directory `cwd`, with `home` for its home
+/// directory, and gives it `limit` to end. `None` when it had to be ended.
+pub fn run_capped_in(
+    cwd: &Path,
+    home: &Path,
+    command: Command,
+    limit: Duration,
+) -> Option<Finished> {
+    finish_within(cwd, home, command, limit).map(|(status, stdout, stderr)| Finished {
         code: status.code(),
         stdout,
         stderr,
@@ -179,18 +190,19 @@ pub fn run_capped(dir: &Scratch, command: Command, limit: Duration) -> Option<Fi
 
 /// Runs `command` in `dir` to its end, or to the watchdog (`None`).
 fn finish(dir: &Scratch, command: Command) -> Option<(ExitStatus, String, String)> {
-    finish_within(dir, command, WATCHDOG)
+    finish_within(&dir.0, &dir.0, command, WATCHDOG)
 }
 
-/// Runs `command` in `dir` to its end, or until `limit` has passed (`None`).
+/// Runs `command` in `cwd` to its end, or until `limit` has passed (`None`).
 fn finish_within(
-    dir: &Scratch,
+    cwd: &Path,
+    home: &Path,
     mut command: Command,
     limit: Duration,
 ) -> Option<(ExitStatus, String, String)> {
     let mut child = command
-        .current_dir(&dir.0)
-        .env("HOME", &dir.0)
+        .current_dir(cwd)
+        .env("HOME", home)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -302,4 +314,50 @@ pub fn assert_all_engines_reject(label: &str, source: &str, needle: &str) {
     for engine in Engine::available() {
         assert_rejects(engine.name(), run(&dir, engine.flag(), source), needle);
     }
+}
+
+/// The findings of HONEST_AUDIT_V37: the `### <id> — <title>` headings of
+/// the reports in `docs/audit_v37/`. A baseline cites one of them for each
+/// difference that it accepts.
+pub fn audit_findings() -> std::collections::BTreeSet<String> {
+    let reports = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/audit_v37");
+    let mut ids = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(&reports).expect("the reports of the audit") {
+        let file = entry.expect("a report").path();
+        let text = std::fs::read_to_string(&file).expect("read a report of the audit");
+        for line in text.lines() {
+            if let Some((id, _)) = line
+                .strip_prefix("### ")
+                .and_then(|rest| rest.split_once(" — "))
+            {
+                ids.insert(id.to_string());
+            }
+        }
+    }
+    ids
+}
+
+/// Applies `work` to every item on a few threads and returns the results
+/// in the order of the items.
+pub fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::with_capacity(items.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(item) = items.get(index) else {
+                        break;
+                    };
+                    let result = work(item);
+                    done.lock().expect("the results").push((index, result));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().expect("the results");
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, result)| result).collect()
 }

@@ -1,0 +1,5 @@
+[DB] Query: SELECT * FROM users
+[DB] Insert into logs: processed users
+[DB] Query: SELECT * FROM users WHERE role='admin'
+[DB] Insert into logs: processed admins
+Done! Run with --effect-stats to see usage statistics.

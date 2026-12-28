@@ -1,0 +1,12 @@
+MNIST Training Pipeline (V16)
+Loading data...
+  Error loading data/mnist/train-images-idx3-ubyte: No such file or directory (os error 2)
+  Error loading data/mnist/train-labels-idx1-ubyte: No such file or directory (os error 2)
+MNIST data not found. Using synthetic data instead.
+To use real data, download MNIST to data/mnist/
+  Epoch 1/5 — synthetic batch processed
+  Epoch 2/5 — synthetic batch processed
+  Epoch 3/5 — synthetic batch processed
+  Epoch 4/5 — synthetic batch processed
+  Epoch 5/5 — synthetic batch processed
+Training complete!

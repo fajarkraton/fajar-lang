@@ -1,0 +1,8 @@
+// RUN: run
+@kernel fn k() -> i64 {
+    let a = mem_alloc(4096, 8)
+    mem_free(a)
+    mem_free(a)
+    0
+}
+fn main() { println(k()) }

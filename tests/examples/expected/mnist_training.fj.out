@@ -1,0 +1,6 @@
+Epoch 1/3 complete — 5 batches processed
+Epoch 2/3 complete — 5 batches processed
+Epoch 3/3 complete — 5 batches processed
+Training complete!
+Model: Dense(784,128) -> relu -> Dense(128,10) -> softmax
+Config: 3 epochs, 5 batches/epoch, batch_size=1

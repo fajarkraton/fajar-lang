@@ -1,0 +1,3 @@
+// RUN: run
+@kernel fn k() -> i64 { mem_alloc(9223372036854775807, 8) }
+fn main() { println(k()) }

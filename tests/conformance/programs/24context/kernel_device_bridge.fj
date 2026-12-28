@@ -1,0 +1,8 @@
+// EXPECT: 20
+@kernel fn rd(x: i64) -> i64 { (x >> 4) & 0xF }
+@device fn inf(x: f64) -> f64 { x * 2.0 }
+@safe fn bridge() -> f64 {
+    let r = rd(0xAB)
+    inf(r as f64)
+}
+fn main() { println(bridge()) }

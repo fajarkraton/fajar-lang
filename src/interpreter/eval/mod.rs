@@ -370,16 +370,29 @@ impl BleAdapter {
     }
 }
 
-/// Default maximum recursion depth to prevent stack overflow.
-/// Default recursion depth limit.
-/// Debug builds: 64 (Rust stack is ~2MB, each eval frame is large).
-/// Release builds: 1024 (optimized frames are smaller).
-/// SQ11.7: Release mode handles 500+ statement programs.
-/// Use `set_max_recursion_depth()` or `--stack-depth N` to adjust.
-#[cfg(debug_assertions)]
-const DEFAULT_MAX_RECURSION_DEPTH: usize = 64;
-#[cfg(not(debug_assertions))]
-const DEFAULT_MAX_RECURSION_DEPTH: usize = 1024;
+/// The most calls of fj functions that may be nested: 1,024.
+const MAX_RECURSION_DEPTH: usize = 1024;
+
+/// The same for a debug build on a thread that did not say how large its
+/// stack is: the frames of a debug build are large, and the stack may be
+/// the 2 MB of a test thread.
+const MAX_RECURSION_DEPTH_UNKNOWN_STACK: usize = 64;
+
+/// The limit on nested calls for an interpreter made on this thread;
+/// `set_max_recursion_depth()` changes it.
+///
+/// A thread that declared its stack (`budget::declare_thread_stack`, as
+/// the command line does) gets the same limit in a debug build as in a
+/// release build: the check of the host stack stops the program, with the
+/// same RE003, if the stack runs out first. A debug `fj` used to stop at
+/// 64 calls, so the tests did not run what a user runs.
+fn default_max_recursion_depth() -> usize {
+    if cfg!(debug_assertions) && !crate::interpreter::budget::thread_stack_declared() {
+        MAX_RECURSION_DEPTH_UNKNOWN_STACK
+    } else {
+        MAX_RECURSION_DEPTH
+    }
+}
 
 /// A runtime error produced during interpretation.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -764,7 +777,7 @@ impl Interpreter {
         let mut interp = Interpreter {
             env,
             call_depth: 0,
-            max_recursion_depth: DEFAULT_MAX_RECURSION_DEPTH,
+            max_recursion_depth: default_max_recursion_depth(),
             call_stack: Vec::new(),
             output: Vec::new(),
             capture_output: false,
@@ -834,7 +847,7 @@ impl Interpreter {
         let mut interp = Interpreter {
             env,
             call_depth: 0,
-            max_recursion_depth: DEFAULT_MAX_RECURSION_DEPTH,
+            max_recursion_depth: default_max_recursion_depth(),
             call_stack: Vec::new(),
             output: Vec::new(),
             capture_output: false,
@@ -917,7 +930,7 @@ impl Interpreter {
         let mut interp = Interpreter {
             env,
             call_depth: 0,
-            max_recursion_depth: DEFAULT_MAX_RECURSION_DEPTH,
+            max_recursion_depth: default_max_recursion_depth(),
             call_stack: Vec::new(),
             output: Vec::new(),
             capture_output: true,

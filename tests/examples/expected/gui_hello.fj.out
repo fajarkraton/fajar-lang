@@ -1,0 +1,5 @@
+Fajar Lang GUI Demo
+===================
+[gui] Window configured: 640x480
+[gui] 16 widgets created
+[gui] Launch with: fj gui examples/gui_hello.fj

@@ -1,0 +1,6 @@
+// EXPECT-FAIL
+fn main() {
+    println("before")
+    panic("boom")
+    println("after")
+}

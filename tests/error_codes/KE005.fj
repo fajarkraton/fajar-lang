@@ -1,0 +1,2 @@
+// RUN: check
+fn main() { asm!("nop") }

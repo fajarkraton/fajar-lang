@@ -1,0 +1,39 @@
+=== Fajar Lang Lending Iterator Patterns ===
+
+1. Windows Iterator (size 3 over 5 elements):
+  window[0]: sum = 6
+  window[1]: sum = 9
+  window[2]: sum = 12
+   Total sum of all windows: 27
+
+2. Chunk Iterator (size 3 over 10 elements):
+  chunk[0] (size 3): sum = 6
+  chunk[1] (size 3): sum = 15
+  chunk[2] (size 3): sum = 24
+  chunk[3] (size 1): sum = 10
+   Number of chunks: 4
+
+3. Flatten Iterator (4 groups):
+  group[0] yielded 1 elements
+  group[1] yielded 3 elements
+  group[2] yielded 5 elements
+  group[3] yielded 7 elements
+   Total elements after flatten: 16
+
+4. Chain Iterator (3 + 4 elements):
+  first iterator: 3 elements, sum = 6
+  second iterator: 4 elements, sum = 406
+   Combined sum: 412
+
+5. Map + Filter Pipeline (8 elements):
+  pipeline: 8 -> map(*2) -> filter(>5) -> 6 elements, sum = 66
+   Pipeline result: 66
+
+6. Enumerate (4 elements):
+  (0, 10)
+  (1, 20)
+  (2, 30)
+  (3, 40)
+   Enumerated 4 items
+
+=== All Iterator Patterns Complete ===

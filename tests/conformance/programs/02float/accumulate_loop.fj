@@ -1,0 +1,14 @@
+// EXPECT: 5
+// EXPECT: 7.59375
+fn main() {
+    let mut s = 0.0
+    let mut i = 0
+    while i < 10 {
+        s = s + 0.5
+        i = i + 1
+    }
+    println(s)
+    let mut p = 1.0
+    for k in 0..5 { p = p * 1.5 }
+    println(p)
+}

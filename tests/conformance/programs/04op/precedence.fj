@@ -1,0 +1,18 @@
+// EXPECT: 13
+// EXPECT: 20
+// EXPECT: 3
+// EXPECT: 2
+// EXPECT: 6
+// EXPECT: true
+// EXPECT: 3
+// EXPECT: 18
+fn main() {
+    println(2 + 3 * 4 - 1)
+    println((2 + 3) * 4)
+    println(10 - 4 - 3)
+    println(100 / 10 / 5)
+    println(7 % 4 * 2)
+    println(1 + 2 == 3 && 4 > 3)
+    println(-2 + 5)
+    println(2 * 3 ** 2)
+}

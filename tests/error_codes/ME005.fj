@@ -1,0 +1,8 @@
+// RUN: check
+fn main() {
+    let mut v = [1, 2]
+    let m = &mut v
+    let r = &v
+    println(m)
+    println(r)
+}

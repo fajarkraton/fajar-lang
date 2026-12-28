@@ -5,7 +5,9 @@
 set -euo pipefail
 
 CARGO_VER=$(grep '^version' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-CLAUDE_VER=$(grep '^*CLAUDE.md Version:' CLAUDE.md | grep -oP 'Version: \K[0-9.]+')
+# sed, not `grep -oP`: the grep of macOS has no -P, and the script ended
+# there without a message.
+CLAUDE_VER=$(sed -n 's/^\*CLAUDE\.md Version: \([0-9.]*\).*/\1/p' CLAUDE.md | head -1)
 
 echo "Cargo.toml version: $CARGO_VER"
 echo "CLAUDE.md version:  $CLAUDE_VER"

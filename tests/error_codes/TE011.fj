@@ -1,0 +1,5 @@
+// RUN: check
+fn dense(x: Tensor<f64>[B, I], w: Tensor<f64>[I, O]) -> Tensor<f64>[B, O] {
+    matmul(x, w)
+}
+let r = dense(zeros(4, 10), zeros(11, 2))

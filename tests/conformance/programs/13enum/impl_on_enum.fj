@@ -1,0 +1,13 @@
+// EXPECT: true
+// EXPECT: false
+enum Light { Red, Green }
+impl Light {
+    fn go(self) -> bool {
+        match self { Light::Green => true, Light::Red => false }
+    }
+}
+fn main() {
+    let l = Light::Green
+    println(l.go())
+    println(Light::Red.go())
+}

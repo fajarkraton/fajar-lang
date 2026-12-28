@@ -1,0 +1,9 @@
+// RUN: check
+// v35.5 affine default: reusing a moved array must be rejected (SE024) by every backend
+fn consume(a: [i64]) -> i64 { len(a) }
+fn main() {
+    let a = [1, 2, 3]
+    let b = a
+    println(consume(a))
+    println(len(b))
+}

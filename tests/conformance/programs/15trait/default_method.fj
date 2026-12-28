@@ -1,0 +1,11 @@
+// EXPECT: default
+trait Named {
+    fn id(self) -> i64
+    fn label(self) -> str { "default" }
+}
+struct T1 { v: i64 }
+impl Named for T1 { fn id(self) -> i64 { self.v } }
+fn main() {
+    let t = T1 { v: 3 }
+    println(t.label())
+}

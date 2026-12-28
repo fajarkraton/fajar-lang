@@ -1,0 +1,8 @@
+// EXPECT: 7
+// spec 7.1: alloc!(4096) / free!(region) are the OS memory primitives
+@kernel fn km() -> i64 {
+    let region = alloc!(4096)
+    free!(region)
+    7
+}
+fn main() { println(km()) }

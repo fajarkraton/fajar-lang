@@ -1,0 +1,14 @@
+// EXPECT: big odd
+// EXPECT: done
+fn main() {
+    let x = 7
+    if x > 5 {
+        if x % 2 == 1 {
+            println("big odd")
+        } else {
+            println("big even")
+        }
+    }
+    if x < 0 { println("neg") }
+    println("done")
+}

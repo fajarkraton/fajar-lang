@@ -1,0 +1,7 @@
+=== Concurrency Primitives Demo ===
+
+Atomic counter after 3 adds: 42
+Mutex-protected value: 200
+Channel received: 42
+
+=== Concurrency Demo Complete ===

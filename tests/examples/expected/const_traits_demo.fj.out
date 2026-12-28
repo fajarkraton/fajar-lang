@@ -1,0 +1,19 @@
+=== const fn in trait body ===
+compiled
+
+=== const_trait_list — registered built-in const traits ===
+[ConstAdd, ConstDefault, ConstEq, ConstMul, ConstOrd]
+count = 5
+
+=== const_trait_implements — query the registry ===
+i64 implements ConstAdd  = true
+f64 implements ConstMul  = true
+u32 implements ConstOrd  = true
+str implements ConstAdd  = false
+bool implements ConstEq  = true
+
+=== const_trait_resolve — get mangled method name ===
+(i64, ConstAdd, const_add)  = ConstAdd_i64_const_add
+(f64, ConstMul, const_mul)  = ConstMul_f64_const_mul
+(str, ConstAdd, const_add)  = null
+(i64, ConstAdd, missing)    = null

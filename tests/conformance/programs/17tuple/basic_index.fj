@@ -1,0 +1,11 @@
+// EXPECT: 1
+// EXPECT: 2.5
+// EXPECT: true
+// EXPECT: (1, 2.5, true)
+fn main() {
+    let t = (1, 2.5, true)
+    println(t.0)
+    println(t.1)
+    println(t.2)
+    println(t)
+}

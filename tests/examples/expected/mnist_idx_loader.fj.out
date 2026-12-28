@@ -1,0 +1,6 @@
+MNIST IDX Loader
+=================
+Images: Error: No such file or directory (os error 2)
+Labels: Error: No such file or directory (os error 2)
+
+Binary I/O verified: read_binary returns byte array

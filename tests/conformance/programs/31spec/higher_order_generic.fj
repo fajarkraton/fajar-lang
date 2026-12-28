@@ -1,0 +1,5 @@
+// EXPECT: 42
+// spec 5.3
+fn apply<T>(f: fn(T) -> T, x: T) -> T { f(x) }
+fn inc(x: i64) -> i64 { x + 1 }
+fn main() { println(apply(inc, 41)) }

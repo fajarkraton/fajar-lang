@@ -1,0 +1,15 @@
+// EXPECT: 3.5
+// EXPECT: 7
+// EXPECT: 6.5
+// EXPECT: 3.25
+fn main() {
+    let mut f = 1.5
+    f += 2.0
+    println(f)
+    f *= 2.0
+    println(f)
+    f -= 0.5
+    println(f)
+    f /= 2.0
+    println(f)
+}

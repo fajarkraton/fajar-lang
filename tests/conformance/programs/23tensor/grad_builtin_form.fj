@@ -1,0 +1,9 @@
+// EXPECT: tensor([2.0000, 4.0000, 6.0000])
+// idiom of tests/autograd_tests.rs (functional tensor_set_requires_grad)
+@device fn run() {
+    let w = tensor_set_requires_grad(from_data([1.0, 2.0, 3.0], [3]), true)
+    let l = tensor_sum(tensor_mul(w, w))
+    tensor_backward(l)
+    println(tensor_grad(w))
+}
+fn main() { run() }

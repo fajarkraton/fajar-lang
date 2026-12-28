@@ -1,0 +1,8 @@
+// EXPECT: 11
+struct Point { x: i64, y: i64 }
+fn main() {
+    let x = 5
+    let y = 6
+    let p = Point { x, y }
+    println(p.x + p.y)
+}

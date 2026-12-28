@@ -1,0 +1,10 @@
+// EXPECT: 42
+async fn compute(x: i64) -> i64 { x * 2 }
+async fn outer() -> i64 {
+    let a = compute(21).await
+    a
+}
+fn main() {
+    let r = outer().await
+    println(r)
+}

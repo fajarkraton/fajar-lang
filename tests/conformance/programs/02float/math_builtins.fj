@@ -1,0 +1,18 @@
+// EXPECT: 4
+// EXPECT: 2.5
+// EXPECT: 2
+// EXPECT: 3
+// EXPECT: 1024
+// EXPECT: 3
+// EXPECT: 2
+// EXPECT: 3
+fn main() {
+    println(sqrt(16.0))
+    println(abs(-2.5))
+    println(floor(2.7))
+    println(ceil(2.1))
+    println(pow(2.0, 10.0))
+    println(round(2.5))
+    println(min(2.0, 3.0))
+    println(max(2.0, 3.0))
+}

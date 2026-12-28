@@ -1,0 +1,7 @@
+// EXPECT: 7
+// EXPECT: 7
+fn sub(a: i64, b: i64) -> i64 { a - b }
+fn main() {
+    println(sub(a: 10, b: 3))
+    println(sub(b: 3, a: 10))
+}

@@ -1,0 +1,9 @@
+// EXPECT: 70
+fn main() {
+    let mut n = 0
+    let r = loop {
+        n += 7
+        if n > 30 { break n * 2 }
+    }
+    println(r)
+}

@@ -1,0 +1,4 @@
+// RUN: check
+effect Alloc { fn alloc(n: i64) -> i64 }
+@kernel fn k() with Alloc { let a = Alloc::alloc(1) }
+fn main() { }

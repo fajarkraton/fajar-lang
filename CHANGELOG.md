@@ -427,6 +427,137 @@ runs the analyzer") has been true since 0.1.
   `fj` binaries over every `.fj` file of any number of repositories. Run it
   before a lexer, parser or analyzer change is merged.
 
+### Phase 1: the gate that would have caught this (branch `feat/v37-phase1`)
+
+- **1.1 Conformance corpus.** `tests/conformance/` holds 249 programs that
+  say at their top what they print or with which error they must stop:
+  the 240 programs of the audit's backend matrix, and nine from the
+  report's five-minute reproduction and from repairs made since.
+  `tests/conformance.rs` runs each on `fj check`, the interpreter, the VM,
+  and, in a build with the features, on `--jit`, `--native`, `--llvm`,
+  `fj build` and `fj build --backend llvm`. What an engine does
+  differently is listed in `tests/conformance/baseline/<engine>.txt` with
+  the audit finding that explains it. A test fails on a difference that
+  is not listed, on a line whose program passes (so a repair removes its
+  line, and a baseline cannot grow unnoticed), and on a difference of
+  another kind than listed. `tests/conformance/README.md` has the rules.
+
+  The first baselines have 957 lines. Of 249 programs an engine treats as
+  expected: interpreter 214, VM 107, `--jit` 161, `--native` 103,
+  `fj build` 82, `--llvm` 74, `fj build --backend llvm` 65; `fj check` 223
+  of the 243 it is judged on. The findings were assigned by rule (engine,
+  kind, group of the program), not by tracing each difference.
+
+  What the corpus shows that Phase 0 had not caught: the VM still prints
+  another result without saying so on 18 programs (a whole float as `4.0`
+  where the interpreter prints `4`, named arguments taken in order,
+  a closure that is returned from its function); LLVM never ends on three
+  programs that loop over an array; an executable built by Cranelift ends
+  with a status that is the length of the last line it printed.
+- **A debug build recursed 64 calls deep, a release build 1,024.** The
+  tests run a debug `fj`, so they did not see what a user runs:
+  `depth(500)` failed there with RE003. The limit is 1,024 in both where
+  the thread knows the size of its stack, and the command line gives a
+  debug build a stack eight times as large (128 MB, reserved, not used
+  until needed), because its frames are eight times as large: 974 nested
+  calls in a debug build, 954 in a release build.
+
+- **1.2 One gate command.** `python3 scripts/gate.py` runs every check
+  of the repository and prints one line for each step: `PASS`, `FAIL` or
+  `SKIP`. A step that could not do its work is a SKIP: LLVM 18 is not
+  installed, or a test printed a `SKIP:` note and returned (18 tests do
+  that when qemu, a cross compiler, valgrind or the kernel sources are
+  missing, and the test runner reports them as passed). A run with a
+  SKIP and no FAIL ends as `INCOMPLETE`, exit status 3; only a run in
+  which every step passed ends as `PASS`. A failed step prints the end
+  of its log. Tiers: `quick` (seven steps, before a commit) and `full`
+  (eleven: formatting, lints, three audit scripts, all tests, the stress
+  run, lints and tests with both code generators, the self-host tests).
+  The gate checks its own rules first, on results that are made up.
+  - The pre-push hook runs the gate's step `selfhost`. Where LLVM 18 is
+    installed that is a release build with both code generators; the
+    hook used to leave `target/release/fj` without LLVM, which is the
+    compiler the FajarOS Makefile builds the kernel with. Install the
+    hooks again: `bash scripts/install-git-hooks.sh`.
+  - The one `#[ignore]`d test, the leak check of the self-hosted
+    compiler under valgrind, was run by nothing; the step `selfhost`
+    runs it.
+  - Thirteen Cranelift unit tests wrote to `/tmp` by name and failed
+    where `/tmp` is not writable; they use the directory for temporary
+    files of the machine.
+  - CI: the job `lint` runs `gate.py --only gate-self-test,fmt,clippy`.
+    The other jobs keep their own commands.
+
+- **1.3 Examples and documentation gate.** `tests/examples_gate.rs`
+  checks and runs every example and every `fajar` code block of the
+  README, the tutorial, `docs/EXAMPLES.md` and the book with the
+  interpreter, as part of `cargo test` on Linux. What fails is listed
+  with the audit finding (`tests/examples/exceptions.txt`,
+  `tests/examples/doc_blocks.txt`); a failure that is not listed fails
+  the test, and so does a line that is no longer needed.
+  - Of 309 examples, 74 do not pass `fj check` and 2 stop with an error;
+    63 are checked and not run (they talk to the network, open a device
+    or name a file by an absolute path such as `/tmp/x`, so that the
+    gate gives the same answer on every machine; two are servers, seven
+    take 8 to 17 seconds in a debug build, one runs for minutes); 42 are
+    run without comparing what they print, because it differs from run
+    to run; 128 must print what was recorded for them in
+    `tests/examples/expected/`.
+  - Of 719 code blocks in 117 documents, 460 do not pass `fj check` or
+    do not run (443, 16, and one that does not end). Many are fragments
+    that use names they do not define; the gate does not tell those from
+    mistakes. A block that calls the network is checked and not run.
+  - A recorded output is what the interpreter printed on 2026-12-28, not
+    a statement that it is right.
+
+- **1.4 Fixtures that must fail.**
+  - *Error codes by real programs.* `tests/error_codes/<CODE>.fj` is a
+    program that makes `fj` print the code it is named after;
+    `tests/error_code_fixtures.rs` runs each with the real binary. Of the
+    143 codes of the catalogue, 69 have such a program. The other 74 are
+    listed in `tests/error_codes/no_program.txt` with the reason: 11 the
+    catalogue marks as not emitted, 5 are declared and never emitted
+    (`SE003`, `SE008`, `SE014`, `SE017`, `SE019`), 13 comptime codes and
+    8 codes for associated types that no program reaches through
+    `fj check`, 12 codes of the code generators without a program yet,
+    and 25 others. `scripts/audit_error_codes.py` now counts programs
+    and reasons; it used to count the names of test functions, most of
+    which built the error value in Rust and formatted it (audit
+    `tests-quality-3`), and reported "133 covered, gap 0".
+  - *The audit scripts.* `tests/audit_scripts.rs` gives each script that
+    the gate runs a tree on which it must fail and one on which it must
+    pass: `audit_unsafe.py` (unsafe outside the allowlist; unsafe without
+    a SAFETY comment), `audit_error_codes.py` (a code with neither a
+    program nor a reason; with both; a program for a code that is not
+    catalogued), `check_version_sync.sh` (another major version, another
+    licence, a website without the version), `check_decision_file.sh` (a
+    decision without its sections), and the gate's own rules.
+  - Not covered: `audit_unwrap.py`, `check_doc_coverage.sh`,
+    `check_stdlib_docs.sh` and `check_publish_ready.sh` have no such
+    test; no hook, gate step or workflow runs them.
+
+- **1.5 Generated numbers.** `python3 scripts/numbers.py` counts, from
+  the repository itself, the library, integration and doc tests, the
+  subcommands of `fj`, the modules at the root of the library, the lines
+  and files of Rust source, the Cargo features, the examples, the
+  programs of the conformance corpus, the error codes and how many of
+  them a program prints, the CI workflows and the documents of `docs/`.
+  `--write` puts the table between `<!-- numbers:begin -->` and
+  `<!-- numbers:end -->` in `README.md` and `CLAUDE.md`; `--check` fails
+  when a document says something else. The gate checks it (steps
+  `numbers` and, without a build, `numbers-static`), and so does the CI
+  job `test` on Linux.
+  - The same counts typed by hand elsewhere in the two documents are
+    gone: the README's test total, source lines, example count and
+    document count; in `CLAUDE.md` the totals of §3, the heading of
+    §9.1, the comments of §16 and the counts of §17. What stays is dated
+    or historical (the binary size measured on 2026-12-28, the totals of
+    earlier releases in the version history).
+  - How far the hand-typed values had moved in one day of work on these
+    two branches: 88 integration test files were 94, and 9,785 tests
+    were 9,846. "19 feature flags" counted `default`; the table counts
+    the 18 others.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias

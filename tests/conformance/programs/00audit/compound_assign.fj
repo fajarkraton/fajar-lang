@@ -1,0 +1,7 @@
+// EXPECT: 15
+// HONEST_AUDIT_V37, reproduction 7: `+=` was compiled as `=` by the LLVM backend.
+fn main() {
+    let mut s: i64 = 10
+    s += 5
+    println(s)
+}

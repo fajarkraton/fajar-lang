@@ -1,0 +1,5 @@
+// EXPECT: 3.75
+fn main() {
+    let a = [1.5, 2.25]
+    println(a[0] + a[1])
+}

@@ -1,0 +1,12 @@
+// EXPECT: 2147483647
+// EXPECT: -2147483648
+// EXPECT: -2
+fn add32(a: i32, b: i32) -> i32 { a + b }
+fn main() {
+    let a: i32 = 2147483000
+    let b: i32 = 647
+    println(add32(a, b))
+    let c: i32 = -2147483648
+    println(c)
+    println(add32(-5, 3))
+}

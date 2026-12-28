@@ -1,0 +1,5 @@
+// EXPECT: [2, 4]
+fn main() {
+    let n = [1, 2, 3, 4, 5]
+    println(n.iter().filter(|x| x % 2 == 0).collect())
+}

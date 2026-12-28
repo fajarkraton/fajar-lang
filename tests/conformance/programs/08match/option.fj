@@ -1,0 +1,12 @@
+// EXPECT: 42
+// EXPECT: -1
+fn show(o: Option<i64>) -> i64 {
+    match o {
+        Some(v) => v * 2,
+        None => -1,
+    }
+}
+fn main() {
+    println(show(Some(21)))
+    println(show(None))
+}

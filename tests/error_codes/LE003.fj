@@ -1,0 +1,3 @@
+// RUN: check
+let x = 1
+/* unclosed

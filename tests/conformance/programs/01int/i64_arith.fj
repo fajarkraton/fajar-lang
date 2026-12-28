@@ -1,0 +1,20 @@
+// EXPECT: 22
+// EXPECT: 12
+// EXPECT: 85
+// EXPECT: 3
+// EXPECT: 2
+// EXPECT: -3
+// EXPECT: -1
+// EXPECT: -17
+fn main() {
+    let a = 17
+    let b = 5
+    println(a + b)
+    println(a - b)
+    println(a * b)
+    println(a / b)
+    println(a % b)
+    println(-7 / 2)
+    println(-7 % 2)
+    println(0 - a)
+}

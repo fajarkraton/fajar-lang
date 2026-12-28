@@ -1,0 +1,10 @@
+// EXPECT: before
+// EXPECT-ERROR: RE010
+// spec 12.4: bounds are checked -> run-time error, never a garbage value
+fn main() {
+    let a = [1, 2, 3]
+    let i = 5
+    println("before")
+    println(a[i])
+    println("after")
+}

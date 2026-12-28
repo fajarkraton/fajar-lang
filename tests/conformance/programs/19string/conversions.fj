@@ -1,0 +1,16 @@
+// EXPECT: 42!
+// EXPECT: 2.5
+// EXPECT: true
+// EXPECT: 43
+// EXPECT: 5
+// EXPECT: Ok(42)
+// EXPECT: Err(parse error: invalid digit found in string)
+fn main() {
+    println(to_string(42) + "!")
+    println(to_string(2.5))
+    println(to_string(true))
+    println(to_int("42") + 1)
+    println(to_float("2.5") * 2.0)
+    println("42".parse_int())
+    println("zz".parse_int())
+}

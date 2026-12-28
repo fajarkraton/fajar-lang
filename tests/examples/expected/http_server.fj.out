@@ -1,0 +1,35 @@
+=== Fajar Lang HTTP Server Demo ===
+
+--- Simulated Request Handling ---
+
+[GET] /
+Response: HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"message": "Welcome to Fajar Lang HTTP Server"}
+
+[GET] /health
+Response: HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"status": "healthy", "version": "3.0.0"}
+
+[POST] /predict
+Response: HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"prediction": "cat", "confidence": 0.95}
+
+[GET] /unknown
+Response: HTTP/1.1 404 Not Found
+Content-Type: application/json
+
+{"error": "Not found: /unknown"}
+
+[GET] /predict
+Response: HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{"error": "POST required"}
+
+=== Server Demo Complete ===

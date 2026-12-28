@@ -1,0 +1,25 @@
+// EXPECT: [LOG] start
+// EXPECT: [LOG] done
+// EXPECT: 1
+effect Logger { fn log(msg: str) -> void }
+effect Counter { fn count() -> i64 }
+effect Telemetry = Logger + Counter
+fn process_data() with Telemetry {
+    Telemetry::log("start")
+    let n = Telemetry::count()
+    Telemetry::log("done")
+}
+fn main() {
+    let mut calls = 0
+    handle { process_data() } with {
+        Logger::log(msg) => {
+            println(f"[LOG] {msg}")
+            resume(null)
+        }
+        Counter::count() => {
+            calls = calls + 1
+            resume(calls)
+        }
+    }
+    println(calls)
+}

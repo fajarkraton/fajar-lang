@@ -1,0 +1,14 @@
+// EXPECT: 10
+// EXPECT: 9
+fn total(a: [i64; 4]) -> i64 {
+    let mut s = 0
+    let mut i = 0
+    while i < 4 { s += a[i]; i += 1 }
+    s
+}
+fn make() -> [i64; 3] { [7, 8, 9] }
+fn main() {
+    println(total([1, 2, 3, 4]))
+    let m = make()
+    println(m[2])
+}

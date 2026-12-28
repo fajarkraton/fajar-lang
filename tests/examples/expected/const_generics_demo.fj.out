@@ -1,0 +1,12 @@
+=== const generic syntax (compile-time only) ===
+42
+99
+256
+
+=== const_eval_nat: evaluate Nat expressions at runtime ===
+5+3 = 8
+10*4 = 40
+100-25 = 75
+N+1 with N=10 = 11
+N*M with N=3, M=4 = 12
+X+1 with no bindings = null

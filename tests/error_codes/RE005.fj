@@ -1,0 +1,5 @@
+// RUN: run
+fn main() { let m = map_new()
+ let m2 = map_insert(m, "k", 1)
+ let h = map_get(m2, "k")
+ println(h(1)) }

@@ -1,0 +1,7 @@
+// EXPECT: tensor([[0.0900, 0.2447, 0.6652],
+// EXPECT:         [0.0900, 0.2447, 0.6652]])
+// HONEST_AUDIT_V37, reproduction 12: softmax of a batch is taken per row.
+fn main() {
+    let t = from_data([1.0, 2.0, 3.0, 1.0, 2.0, 3.0], [2, 3])
+    println(softmax(t))
+}

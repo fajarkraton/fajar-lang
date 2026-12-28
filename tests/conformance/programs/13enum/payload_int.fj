@@ -1,0 +1,16 @@
+// EXPECT: 7
+// EXPECT: 50
+// EXPECT: 0
+enum Cmd { Move(i64, i64), Wait(i64), Stop }
+fn cost(c: Cmd) -> i64 {
+    match c {
+        Cmd::Move(x, y) => x + y,
+        Cmd::Wait(t) => t * 10,
+        Cmd::Stop => 0,
+    }
+}
+fn main() {
+    println(cost(Cmd::Move(3, 4)))
+    println(cost(Cmd::Wait(5)))
+    println(cost(Cmd::Stop))
+}

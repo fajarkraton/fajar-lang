@@ -1,0 +1,8 @@
+// EXPECT: 2
+fn main() {
+    let mut n = 0
+    for c in "hello".chars() {
+        if c == 'l' { n += 1 }
+    }
+    println(n)
+}

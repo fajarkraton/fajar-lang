@@ -1,0 +1,7 @@
+// EXPECT: 4
+// method-call statement form: either mutates (len 4) or is rejected; silently dropping it is wrong
+fn main() {
+    let mut a = [1, 2, 3]
+    a.push(4)
+    println(len(a))
+}

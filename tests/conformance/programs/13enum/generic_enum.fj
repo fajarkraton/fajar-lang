@@ -1,0 +1,9 @@
+// EXPECT: 7
+enum Maybe<T> { Just(T), Nothing }
+fn main() {
+    let m: Maybe<i64> = Maybe::Just(7)
+    match m {
+        Maybe::Just(v) => println(v),
+        Maybe::Nothing => println("nothing"),
+    }
+}

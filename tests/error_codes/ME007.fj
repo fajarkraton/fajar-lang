@@ -1,0 +1,6 @@
+// RUN: run
+@kernel fn k() -> i64 {
+    mem_free(12345)
+    0
+}
+fn main() { println(k()) }

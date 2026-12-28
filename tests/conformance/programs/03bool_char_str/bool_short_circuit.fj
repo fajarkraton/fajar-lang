@@ -1,0 +1,16 @@
+// EXPECT: false
+// EXPECT: true
+// EXPECT: called
+// EXPECT: true
+fn noisy(v: bool) -> bool {
+    println("called")
+    v
+}
+fn main() {
+    let a = false && noisy(true)
+    println(a)
+    let b = true || noisy(false)
+    println(b)
+    let c = true && noisy(true)
+    println(c)
+}

@@ -1,0 +1,8 @@
+// RUN: run
+fn main() {
+    let a = [1, 2, 3]
+    let i = -1
+    println("before")
+    println(a[i])
+    println("after")
+}

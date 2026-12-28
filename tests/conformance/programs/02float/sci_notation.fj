@@ -1,0 +1,8 @@
+// EXPECT: 1
+// EXPECT: 2500
+// EXPECT: 150.5
+fn main() {
+    println(1.0e-4 * 1.0e4)
+    println(2.5e3)
+    println(1.5e2 + 0.5)
+}

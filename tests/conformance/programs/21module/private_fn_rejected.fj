@@ -1,0 +1,8 @@
+// EXPECT-FAIL
+mod math {
+    fn internal() -> i64 { 1 }
+    pub fn open() -> i64 { 2 }
+}
+fn main() {
+    println(math::internal())
+}

@@ -1,0 +1,18 @@
+// EXPECT: 23
+// EXPECT: 12
+effect Counter { fn count() -> i64 }
+fn work() with Counter {
+    let a = Counter::count()
+    let b = Counter::count()
+    println(a + b)
+}
+fn main() {
+    let mut c = 10
+    handle { work() } with {
+        Counter::count() => {
+            c = c + 1
+            resume(c)
+        }
+    }
+    println(c)
+}

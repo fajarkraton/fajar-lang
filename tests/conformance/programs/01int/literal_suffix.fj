@@ -1,0 +1,8 @@
+// EXPECT: 42
+// EXPECT: 2.5
+fn main() {
+    let a = 42i32
+    let b = 2.5f32
+    println(a)
+    println(b)
+}

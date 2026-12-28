@@ -1,0 +1,13 @@
+// EXPECT: -5
+// EXPECT: 5
+// EXPECT: true
+// EXPECT: -2.5
+fn main() {
+    let x = 5
+    println(-x)
+    println(-(-x))
+    let b = false
+    println(!b)
+    let f = 2.5
+    println(-f)
+}

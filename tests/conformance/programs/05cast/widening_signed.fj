@@ -1,0 +1,11 @@
+// EXPECT: -5
+// EXPECT: -10000000000
+// EXPECT: 260
+fn main() {
+    let a: i8 = -5
+    println(a as i64)
+    let b: i32 = -100000
+    println(b as i64 * 100000)
+    let c: u8 = 250
+    println(c as i64 + 10)
+}

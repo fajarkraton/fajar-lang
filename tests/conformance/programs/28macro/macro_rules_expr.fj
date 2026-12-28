@@ -1,0 +1,7 @@
+// EXPECT: 25
+// EXPECT: 9
+macro_rules! square { ($x:expr) => { $x * $x } }
+fn main() {
+    println(square!(5))
+    println(square!(2 + 1))
+}

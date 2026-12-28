@@ -1,6 +1,6 @@
 //! f64 arithmetic, string concat, println, dynamic heap arrays, enum/match.
 
-use super::{compile_and_run, compile_and_run_f64};
+use super::{compile_and_run, compile_and_run_f64, scratch};
 
 // ── Float (f64) arithmetic in native codegen ─────────────────────────
 
@@ -1311,20 +1311,20 @@ fn native_write_file_returns_ok() {
     "#;
     assert_eq!(compile_and_run(src), 0); // 0 = Ok tag
     // Cleanup
-    let _ = std::fs::remove_file("/tmp/fj_native_test.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_native_test.txt"));
 }
 
 #[test]
 fn native_file_exists_true() {
     // Create file first
-    std::fs::write("/tmp/fj_native_exists.txt", "test").unwrap();
+    std::fs::write(scratch("/tmp/fj_native_exists.txt"), "test").unwrap();
     let src = r#"
         fn main() -> i64 {
             file_exists("/tmp/fj_native_exists.txt")
         }
     "#;
     assert_eq!(compile_and_run(src), 1); // 1 = true
-    let _ = std::fs::remove_file("/tmp/fj_native_exists.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_native_exists.txt"));
 }
 
 #[test]
@@ -1347,7 +1347,7 @@ fn native_write_and_file_exists() {
         }
     "#;
     assert_eq!(compile_and_run(src), 1);
-    let _ = std::fs::remove_file("/tmp/fj_native_wfe.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_native_wfe.txt"));
 }
 
 // ═══════════════════════════════════════════════════════════════════════

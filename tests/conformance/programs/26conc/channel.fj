@@ -1,0 +1,9 @@
+// EXPECT: 142
+fn main() {
+    let ch = AsyncChannel::new()
+    ch.send(42)
+    ch.send(100)
+    let a = ch.recv()
+    let b = ch.recv()
+    println(a + b)
+}

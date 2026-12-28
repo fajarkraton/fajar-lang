@@ -1,0 +1,2 @@
+Use 'fj doc examples/doc_comments.fj' to generate HTML docs
+Or 'fj doc examples/doc_comments.fj --open' to open in browser

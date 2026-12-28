@@ -1,0 +1,9 @@
+// EXPECT: 15
+// EXPECT: 15
+// EXPECT: 5
+fn main() {
+    let n = [1, 2, 3, 4, 5]
+    println(n.iter().fold(0, |a, x| a + x))
+    println(n.iter().sum())
+    println(n.iter().count())
+}
