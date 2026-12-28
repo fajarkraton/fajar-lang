@@ -13722,8 +13722,11 @@ impl Interpreter {
                                 let call =
                                     format!("{handler}(\"{method}\", \"{path}\", \"\", \"{{}}\")");
                                 match self.eval_source(&call) {
-                                    Ok(Value::Str(s)) => {
-                                        response_body = s;
+                                    // By reference, as in http_start: a
+                                    // `Value` has a destructor and cannot
+                                    // be taken apart by a pattern.
+                                    Ok(Value::Str(ref s)) => {
+                                        response_body = s.clone();
                                         status = 200;
                                     }
                                     Ok(other) => {
