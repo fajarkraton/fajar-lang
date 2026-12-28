@@ -509,6 +509,12 @@ enum Accepted {
     /// A pass or a wrong output, from one run to the next: the program
     /// prints something whose order the engine does not fix.
     Unstable,
+    /// Anything but a pass, from one run to the next: the program writes
+    /// outside an array on an engine that does not check. What happens
+    /// depends on what the write hits: a crash, or nothing that shows.
+    /// `16array/oob_write` under `fj run --llvm` crashed in 20 of 25 runs
+    /// and ended with status 0 in the other five.
+    Undefined,
 }
 
 /// One line of a baseline.
@@ -542,6 +548,8 @@ fn parse_baseline(text: &str) -> Result<Vec<Entry>, String> {
         };
         let accepted = if kind == "unstable" {
             Accepted::Unstable
+        } else if kind == "undefined" {
+            Accepted::Undefined
         } else {
             match Kind::ALL.iter().find(|known| known.word() == kind) {
                 Some(Kind::Pass) | None => {
@@ -593,11 +601,12 @@ fn compare(results: &BTreeMap<String, Kind>, baseline: &[Entry]) -> Vec<String> 
                 "CHANGED: {program} is listed as unstable and is now {}",
                 kind.word()
             )),
-            (Some(Accepted::Always(_)), Kind::Pass) => {
+            (Some(Accepted::Always(_) | Accepted::Undefined), Kind::Pass) => {
                 problems.push(format!(
                     "NO LONGER NEEDED: {program} passes; remove its line"
                 ));
             }
+            (Some(Accepted::Undefined), _) => {}
             (Some(Accepted::Always(listed)), kind) if listed == *kind => {}
             (Some(Accepted::Always(listed)), kind) => problems.push(format!(
                 "CHANGED: {program} is listed as {} and is now {}",
@@ -613,9 +622,9 @@ fn compare(results: &BTreeMap<String, Kind>, baseline: &[Entry]) -> Vec<String> 
 /// keeps the finding it had; a new one gets `UNASSIGNED`, which no test
 /// accepts.
 fn bless(engine: Engine, results: &BTreeMap<String, Observed>) {
-    let old: BTreeMap<String, String> = read_baseline(engine)
+    let old: BTreeMap<String, (Accepted, String)> = read_baseline(engine)
         .into_iter()
-        .map(|entry| (entry.program, entry.finding))
+        .map(|entry| (entry.program, (entry.accepted, entry.finding)))
         .collect();
     let mut text = format!(
         "# What `{}` does differently from what the programs of the corpus expect,\n\
@@ -626,12 +635,21 @@ fn bless(engine: Engine, results: &BTreeMap<String, Observed>) {
     for (program, observed) in results {
         let kinds: BTreeSet<Kind> = observed.kinds.iter().copied().collect();
         let kinds: Vec<Kind> = kinds.into_iter().collect();
+        let was = old.get(program).map(|(accepted, _)| *accepted);
+        let harmless = |kind: &Kind| matches!(kind, Kind::Pass | Kind::WrongOutput);
         let word = match kinds[..] {
             [Kind::Pass] => continue,
+            // A few runs can all end alike: what the line said before
+            // still holds when none of them contradicts it.
+            _ if was == Some(Accepted::Undefined) && !kinds.contains(&Kind::Pass) => "undefined",
+            _ if was == Some(Accepted::Unstable) && kinds.iter().all(harmless) => "unstable",
             [kind] => kind.word(),
-            _ => "unstable",
+            _ if kinds.iter().all(harmless) => "unstable",
+            _ => "undefined",
         };
-        let finding = old.get(program).map_or(UNASSIGNED, String::as_str);
+        let finding = old
+            .get(program)
+            .map_or(UNASSIGNED, |(_, finding)| finding.as_str());
         text.push_str(&format!("{program} {word} {finding}\n"));
     }
     let file = baseline_file(engine);
@@ -1055,6 +1073,8 @@ fn a_baseline_is_read() {
     assert_eq!(entries[0].accepted, Accepted::Always(Kind::WrongOutput));
     assert_eq!(entries[1].accepted, Accepted::Unstable);
     assert_eq!(entries[1].finding, "interp-vm-12");
+    let undefined = parse_baseline("16array/oob_write undefined llvm-5\n").expect("a baseline");
+    assert_eq!(undefined[0].accepted, Accepted::Undefined);
     for malformed in [
         "01int/a wrong-output\n",
         "01int/a wrong-output types-6 and more\n",
@@ -1108,6 +1128,24 @@ fn a_run_that_is_not_as_the_baseline_says_is_a_failure() {
     let worse = results(&[("g/differs", Kind::Crash)]);
     assert!(one(&worse, "g/differs wrong-output types-6\n").starts_with("CHANGED: g/differs"));
     assert!(one(&worse, "g/differs unstable interp-vm-12\n").starts_with("CHANGED: g/differs"));
+    // A write outside an array on an engine that does not check: a crash in
+    // one run and nothing visible in the next are both what the line says.
+    // The day the engine reports the error, the line must go.
+    let wild = "g/differs undefined llvm-5\n";
+    for kind in [
+        Kind::Crash,
+        Kind::Accepted,
+        Kind::WrongOutput,
+        Kind::Timeout,
+    ] {
+        let run = results(&[("g/differs", kind)]);
+        assert_eq!(
+            compare(&run, &baseline(wild)),
+            Vec::<String>::new(),
+            "{kind:?}"
+        );
+    }
+    assert!(one(&fixed, wild).starts_with("NO LONGER NEEDED: g/differs"));
     // A line for a program that is not there, and a program listed twice.
     assert!(one(&fixed, "g/gone error types-6\n").starts_with("NOT A PROGRAM"));
     let twice = "g/differs wrong-output types-6\ng/differs wrong-output types-6\ng/flickers unstable interp-vm-12\n";

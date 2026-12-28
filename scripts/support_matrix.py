@@ -34,7 +34,7 @@ ENGINES = [
 TIERS = {"tier-1": "tier 1", "experimental": "experimental"}
 
 # The kinds of difference of a baseline, by what the user of the engine sees.
-SILENT = {"wrong-output", "accepted", "exit-status", "unstable"}
+SILENT = {"wrong-output", "accepted", "exit-status", "unstable", "undefined"}
 LOUD = {"error", "refused", "wrong-error"}
 BROKEN = {"crash", "timeout"}
 
@@ -166,7 +166,9 @@ def generate():
         "",
         "- **Wrong without saying so**: the engine ended with status 0 and printed something",
         "  else, ran a program that must fail, or printed the right output and ended with a",
-        "  failing status and no message. This is the column that matters most.",
+        "  failing status and no message. This is the column that matters most. A write",
+        "  outside an array on an engine that does not check (`undefined` below) is counted",
+        "  here: it crashes in one run and shows nothing in the next.",
         "- **Says no**: the engine stopped with an error on a valid program, refused a construct",
         "  it does not implement, or stopped a program that must fail with another error than",
         "  the one named.",

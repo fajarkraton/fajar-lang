@@ -84,7 +84,7 @@
 16array/nested_2d crash backend-matrix-2
 16array/oob_negative accepted backend-matrix-4
 16array/oob_read accepted backend-matrix-4
-16array/oob_write crash cranelift-9
+16array/oob_write undefined cranelift-9
 16array/print_array error cranelift-8
 16array/push_functional error cranelift-8
 16array/push_statement error cranelift-8

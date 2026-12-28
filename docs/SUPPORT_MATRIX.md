@@ -21,15 +21,17 @@ is not a rejection.
 | `check` | `fj check` | tier 1 | 213 of 232 | 10 of 11 | 1 | 19 | 0 |
 | `interpreter` | `fj run` | tier 1 | 190 of 222 | 20 of 21 | 8 | 27 | 0 |
 | `vm` | `fj run --vm` | experimental | 96 of 222 | 19 of 21 | 4 | 128 | 0 |
-| `jit` | `fj run --jit` | experimental | 150 of 222 | 10 of 21 | 48 | 24 | 16 |
-| `native` | `fj run --native` | experimental | 92 of 222 | 10 of 21 | 46 | 84 | 16 |
-| `build` | `fj build`, then the executable | experimental | 71 of 222 | 10 of 21 | 38 | 114 | 15 |
-| `llvm` | `fj run --llvm` | experimental | 61 of 222 | 10 of 21 | 19 | 129 | 27 |
-| `build-llvm` | `fj build --backend llvm`, then the executable | experimental | 51 of 222 | 10 of 21 | 32 | 135 | 17 |
+| `jit` | `fj run --jit` | experimental | 150 of 222 | 10 of 21 | 49 | 24 | 15 |
+| `native` | `fj run --native` | experimental | 92 of 222 | 10 of 21 | 47 | 84 | 15 |
+| `build` | `fj build`, then the executable | experimental | 71 of 222 | 10 of 21 | 39 | 114 | 14 |
+| `llvm` | `fj run --llvm` | experimental | 61 of 222 | 10 of 21 | 20 | 129 | 26 |
+| `build-llvm` | `fj build --backend llvm`, then the executable | experimental | 51 of 222 | 10 of 21 | 33 | 135 | 16 |
 
 - **Wrong without saying so**: the engine ended with status 0 and printed something
   else, ran a program that must fail, or printed the right output and ended with a
-  failing status and no message. This is the column that matters most.
+  failing status and no message. This is the column that matters most. A write
+  outside an array on an engine that does not check (`undefined` below) is counted
+  here: it crashes in one run and shows nothing in the next.
 - **Says no**: the engine stopped with an error on a valid program, refused a construct
   it does not implement, or stopped a program that must fail with another error than
   the one named.
@@ -113,7 +115,7 @@ running program has, or on an error that the program does not name).
 | `10fn/panic_exits_nonzero` | an error | - | ok | ok | crash | crash | crash | ok | ok |
 | `16array/oob_negative` | RE010 | - | ok | ok | accepted | accepted | accepted | accepted | accepted |
 | `16array/oob_read` | RE010 | - | ok | ok | accepted | accepted | accepted | accepted | accepted |
-| `16array/oob_write` | RE010 | - | ok | refused | crash | crash | crash | crash | crash |
+| `16array/oob_write` | RE010 | - | ok | refused | undefined | undefined | undefined | undefined | undefined |
 | `16array/use_after_move_rejected` | SE024 | ok | ok | ok | ok | ok | ok | ok | ok |
 | `20optres/unwrap_none_fails` | an error | - | ok | refused | ok | ok | ok | ok | ok |
 | `21module/private_fn_rejected` | an error | - | accepted | refused | accepted | accepted | accepted | ok | ok |
