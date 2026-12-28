@@ -120,7 +120,9 @@ the interpreter is right. The engines below it are **experimental** for
 hosted programs: each says so when it runs, compiles a subset of the
 language, and still gives wrong results for some programs that the
 interpreter runs correctly. [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md)
-has the counts per engine, generated from the conformance corpus. The LLVM
+has the counts per engine, generated from the conformance corpus, and
+[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) says what does
+not work yet, the reference included. The LLVM
 backend is tier 1 for one use: the kernel build (`--no-std`) that produces
 FajarOS.
 
@@ -402,7 +404,7 @@ The counts below come from the repository itself (`python3 scripts/numbers.py`);
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
 | Error codes | 143, of which a program prints 69 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
 | CI workflows | 6 | `.github/workflows/*.yml` |
-| Documents at the top level of `docs/` | 289 | `docs/*.md` |
+| Documents at the top level of `docs/` | 290 | `docs/*.md` |
 
 <!-- numbers:end -->
 | Desktop | Compositor + animations + virtual desktops + 5 apps |

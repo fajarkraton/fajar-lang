@@ -638,6 +638,15 @@ runs the analyzer") has been true since 0.1.
     the errors of a running program (overflow, division by zero, an index
     out of bounds) is reported by generated code.
 
+- **3.3 Known limitations.** `docs/KNOWN_LIMITATIONS.md` is the short
+  list of what does not work yet: the defects of the reference itself
+  (integer widths, unchecked assignments to a field, `null` as any type,
+  references, context checks by name), the experimental engines, the
+  commands without an implementation, hardware and acceleration, and the
+  state of the examples and documents. Each line names its finding; the
+  statements about the language were each reproduced with a small
+  program on the day the page was written.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias

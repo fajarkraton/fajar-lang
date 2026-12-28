@@ -61,6 +61,7 @@ detailed entries.
 - **`docs/FAJAROS_100PCT_FJ_PLAN.md`** — 9-phase plan, **TERMINAL COMPLETE 2026-05-05**. ZERO non-fj LOC in fajaros kernel; 9/9 compiler gaps closed.
 - **`docs/FAJAROS_100PCT_FJ_PHASE_{0..7,4D,6_6}_FINDINGS.md` series** — per-phase findings docs (closure proofs)
 - **`docs/HONEST_AUDIT_V37.md`** — deep audit with nvdriver as reference (2026-12-28): 225 verified findings, root causes RC1-RC9, repair order Phase 0-5; appendix in `docs/audit_v37/`
+- **`docs/KNOWN_LIMITATIONS.md`** — the short list of what does not work yet, each line with its finding; **`docs/SUPPORT_MATRIX.md`** — what each engine does with the conformance corpus (generated)
 - **`docs/HONEST_AUDIT_V36.md`** — re-audit at v36.0.0+3 (2026-06-12, predecessor): it reproduced the headline numbers as written, without checking what they counted
 - **`docs/HONEST_AUDIT_V33.md`** — perfection-plan exit scorecard (2026-05-03, predecessor)
 - **`docs/FAJAR_LANG_PERFECTION_PLAN.md`** — 25-item / 10-phase plan (CLOSED engineering-side)
@@ -104,7 +105,7 @@ them.
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
 | Error codes | 143, of which a program prints 69 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
 | CI workflows | 6 | `.github/workflows/*.yml` |
-| Documents at the top level of `docs/` | 289 | `docs/*.md` |
+| Documents at the top level of `docs/` | 290 | `docs/*.md` |
 
 <!-- numbers:end -->
 
