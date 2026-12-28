@@ -523,7 +523,7 @@ fajar-lang/
     parser/             AST (Pratt + recursive descent, macros)
     analyzer/           Types, scope, borrow checker, NLL CFG
     interpreter/        Tree-walking evaluator + async runtime (tokio bridge)
-    vm/                 Bytecode compiler + VM (45 opcodes)
+    vm/                 Bytecode compiler + VM (44 opcodes, experimental)
     codegen/
       cranelift/        Cranelift JIT/AOT (150+ runtime fns, security canary)
       llvm/             LLVM backend (inkwell, O0-O3)

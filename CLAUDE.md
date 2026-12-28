@@ -170,7 +170,7 @@ Labels: [x]=production · [sim]=simulation (src/runtime/os where fj reaches it, 
 - **Lexer** (`src/lexer/`): `&str → Vec<Token>` (LE001-LE008)
 - **Parser** (`src/parser/`): `Vec<Token> → Program` (recursive descent + Pratt, 19 levels)
 - **Analyzer** (`src/analyzer/`): `&Program → Result<(), Vec<SemanticError>>` (types, scope, @kernel/@device contexts)
-- **Backends:** tree-walking interpreter (the reference, tier 1), LLVM (tier 1 for the kernel build of FajarOS; experimental for hosted programs), Cranelift and a bytecode VM of 45 opcodes (both experimental; the VM runs a subset and refuses the rest). `docs/SUPPORT_MATRIX.md` has the counts per engine
+- **Backends:** tree-walking interpreter (the reference, tier 1), LLVM (tier 1 for the kernel build of FajarOS; experimental for hosted programs), Cranelift and a bytecode VM of 44 opcodes (both experimental; the VM runs a subset and refuses the rest). `docs/SUPPORT_MATRIX.md` has the counts per engine
 
 ### 4.2 Top-Level Types
 
@@ -794,4 +794,5 @@ cargo run -- new <name> | build | fmt | lsp | doc | demo | watch
 
 *CLAUDE.md Version: 36.0 (Compass §5 closure release) — base release v35.6.0 (Compass §4.4 context-dimension closure). EOS-29..40 session arc (2026-05-12..13, engineering-only) executed Compass §5.1 freeze closures (dep-types + GPU non-PTX + SMT-verification, -15.6K LOC across 14 modules at EOS-37) and Compass §5 Path E + F extraction (wasi_p2 + distributed re-homed to standalone crates, -29.6K LOC across 28 modules at EOS-29..40). Quality gates @ HEAD post-Path-E+F: **6,591 lib** + 91/91 stage1_full + 4/4 phase17 byte-equality + 9,516 integ (80 files; 12 new smoke tests) + 149/149 context_safety + clippy/fmt clean. Source of truth: `docs/archive/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md` + `docs/decisions/2026-05-12-*.md` + B0 audits `docs/archive/{TENSOR_SHAPES,ARRAYS_PATTERNS,DEVICE_PROOFS,VERIFY_PATH_C,PATH_E_WASI_P2,PATH_F_DISTRIBUTED}_*_B0_FINDINGS.md` + v35.6.0 base docs. Detail → `CHANGELOG.md` + `MEMORY.md`. Active rules: §6.1–§6.11. Re-audit 2026-06-12 (`docs/HONEST_AUDIT_V36.md`): all headline gates reproduced at HEAD; §6.4 rewritten + `scripts/audit_unsafe.py` gate added; 10 stale doc items synced (F2-F6, F8, G1-G3); benches clippy fixed (F1).*
 *Corrected 2026-12-28 (HONEST_AUDIT_V37 Phase 0.11): module status, test totals, toolchain, GPU and hardware statements, the §5.3 context table, §7 error-code ranges, §9.1, §12 status, §13 measurements. Statements in §2, §3 "Version History" and the paragraph above describe earlier releases as they were reported at the time.*
+*Phase 3 (2026-12-28): tiers for the engines, `docs/SUPPORT_MATRIX.md`, `docs/KNOWN_LIMITATIONS.md`; the dated plan and findings documents are in `docs/archive/`, and the paths in this file were changed with them.*
 *Last Updated: 2026-12-28*
