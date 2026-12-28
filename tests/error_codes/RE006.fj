@@ -1,0 +1,3 @@
+// RUN: run
+let f = abs
+println(f(1, 2))

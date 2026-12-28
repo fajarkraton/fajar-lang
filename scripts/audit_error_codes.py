@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""Audit error-code coverage: every code in docs/ERROR_CODES.md must
-have a coverage test in tests/error_code_coverage.rs.
+"""Every error code of docs/ERROR_CODES.md has a program that makes fj print
+it, or a line that says why it has none.
 
-This is the mechanical decision gate for FAJAR_LANG_PERFECTION_PLAN P4.C2
-per CLAUDE.md §6.8 R3 (prevention layer per phase).
+    tests/error_codes/<CODE>.fj        a program; its first line says how to run it
+    tests/error_codes/no_program.txt   <CODE> <reason>, for a code without one
+
+This script does the bookkeeping. tests/error_code_fixtures.rs runs each
+program and fails when fj does not print the code.
 
 Usage:
     python3 scripts/audit_error_codes.py             # report
-    python3 scripts/audit_error_codes.py --strict    # exit 1 on any gap
+    python3 scripts/audit_error_codes.py --strict    # exit 1 when the books are wrong
 
-Output (stdout):
-    cataloged: N
-    covered:   M
-    gap:       K (codes cataloged but not covered)
-    bonus:     P (codes covered but not in catalog — possible drift)
+The books are wrong when a catalogued code has neither a program nor a
+line (a gap), when it has both, and when a program or a line names a code
+that the catalogue does not have.
 
-Forward-compat codes (catalog-only, no source emission) are listed in the
-"forward-compat" tracking and do NOT count as gaps in --strict mode if
-they appear in catalog with the literal substring "forward-compat" in
-the same row.
+Until HONEST_AUDIT_V37 (tests-quality-3) the coverage was read from the
+names of the functions in tests/error_code_coverage.rs: a function called
+coverage_se003_... counted for SE003 whatever it did, and most of them
+built the error value in Rust and formatted it.
 """
 import argparse
 import re
@@ -27,36 +28,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "docs" / "ERROR_CODES.md"
-TESTS = ROOT / "tests" / "error_code_coverage.rs"
+FIXTURES = ROOT / "tests" / "error_codes"
 
 CODE_RE = re.compile(r"\b(LE|PE|SE|KE|DE|TE|RE|ME|CE|EE|GE|LN|CT|NS)\d{3,4}\b")
-TEST_FN_RE = re.compile(r"^\s*fn coverage_([a-z]{2})(\d{3,4})_", re.MULTILINE)
-BATCH_TUPLE_RE = re.compile(r'"((?:LE|PE|SE|KE|DE|TE|RE|ME|CE|EE|GE|LN|CT|NS)\d{3,4})"')
 
 
 def extract_catalog(path: Path) -> tuple[set[str], set[str]]:
-    """Return (all_cataloged, forward_compat_only)."""
+    """The codes in the tables of the catalogue, and those of them whose
+    row says that the code is not emitted (forward-compat)."""
     text = path.read_text(encoding="utf-8")
     all_codes: set[str] = set()
     forward_compat: set[str] = set()
     for line in text.splitlines():
         if not line.startswith("|"):
             continue
-        codes_in_line = set(CODE_RE.findall_iter(line) if hasattr(CODE_RE, "findall_iter") else [])
         codes_in_line = {m.group(0) for m in CODE_RE.finditer(line)}
         if not codes_in_line:
             continue
         all_codes |= codes_in_line
         if "forward-compat" in line.lower() or "metadata only" in line.lower():
             forward_compat |= codes_in_line
-    # Also tag the LN section's forward-compat status: codes only inside the
-    # LN forward-compat table.
     ln_block_match = re.search(
         r"## 11\. Linear Type Errors.*?(?=\n## )", text, flags=re.DOTALL
     )
     if ln_block_match and "forward-compat" in ln_block_match.group(0).lower():
         forward_compat |= {c for c in all_codes if c.startswith("LN")}
-    # Codes with "(forward-compat" inline in the row description.
     for m in re.finditer(r"\|\s*(\w+)\s*\|.*forward-compat", text, re.IGNORECASE):
         c = m.group(1)
         if CODE_RE.fullmatch(c):
@@ -64,56 +60,69 @@ def extract_catalog(path: Path) -> tuple[set[str], set[str]]:
     return all_codes, forward_compat
 
 
-def extract_covered(path: Path) -> set[str]:
-    """Return set of codes covered by individual `coverage_<code>_*` tests
-    plus codes referenced inside batch tuples (e.g., `("CE001", ...)`)."""
-    text = path.read_text(encoding="utf-8")
-    covered: set[str] = set()
-    # Per-test fn names: coverage_le001_unexpected_char → LE001
-    for prefix, num in TEST_FN_RE.findall(text):
-        covered.add(prefix.upper() + num)
-    # Batch tests use `("CE001", CodegenError::...)` tuples — also count.
-    for m in BATCH_TUPLE_RE.finditer(text):
-        covered.add(m.group(1))
-    return covered
+def programs(directory: Path) -> set[str]:
+    """The codes that have a program."""
+    return {path.stem for path in directory.glob("*.fj")}
+
+
+def without_program(directory: Path) -> dict[str, str]:
+    """The codes that are listed as having no program, with the reason."""
+    listed: dict[str, str] = {}
+    path = directory / "no_program.txt"
+    if not path.exists():
+        return listed
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        code, _, reason = line.partition(" ")
+        if not reason.strip():
+            raise SystemExit(f"{path}:{number}: a line is `<code> <reason>`: {line}")
+        if code in listed:
+            raise SystemExit(f"{path}:{number}: {code} is listed twice")
+        listed[code] = reason.strip()
+    return listed
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--strict", action="store_true", help="exit 1 on gap")
-    parser.add_argument("--verbose", action="store_true", help="list codes")
+    parser.add_argument("--strict", action="store_true", help="exit 1 when the books are wrong")
+    parser.add_argument("--verbose", action="store_true", help="list the codes without a program")
     args = parser.parse_args()
 
-    cataloged, forward_compat = extract_catalog(CATALOG)
-    covered = extract_covered(TESTS)
+    cataloged, _ = extract_catalog(CATALOG)
+    with_program = programs(FIXTURES)
+    listed = without_program(FIXTURES)
 
-    gap = cataloged - covered - forward_compat
-    bonus = covered - cataloged
+    gap = cataloged - with_program - set(listed)
+    both = with_program & set(listed)
+    unknown = (with_program | set(listed)) - cataloged
 
-    print(f"cataloged: {len(cataloged)}")
-    print(f"forward-compat: {len(forward_compat)} (skipped from gap check)")
-    print(f"covered:   {len(covered)}")
-    print(f"gap:       {len(gap)}")
-    print(f"bonus:     {len(bonus)} (covered but not cataloged — possible new code)")
+    print(f"cataloged:         {len(cataloged)}")
+    print(f"with a program:    {len(with_program & cataloged)}")
+    print(f"without a program: {len(set(listed) & cataloged)} (tests/error_codes/no_program.txt)")
+    print(f"gap:               {len(gap)}")
+    if args.verbose:
+        for code in sorted(listed):
+            print(f"  {code}: {listed[code]}")
+    for title, codes in (
+        ("Gap (neither a program nor a line)", gap),
+        ("Both a program and a line (remove the line)", both),
+        ("Not in the catalogue", unknown),
+    ):
+        if codes:
+            print(f"\n{title}:")
+            for code in sorted(codes):
+                print(f"  - {code}")
 
-    if args.verbose or gap or bonus:
-        if forward_compat:
-            print(f"\nForward-compat: {sorted(forward_compat)}")
-        if gap:
-            print(f"\nGap (cataloged, not covered, not forward-compat):")
-            for c in sorted(gap):
-                print(f"  - {c}")
-        if bonus:
-            print(f"\nBonus (covered, not cataloged):")
-            for c in sorted(bonus):
-                print(f"  - {c}")
-
-    if args.strict and gap:
-        print(f"\nFAIL: {len(gap)} codes lack coverage. Add tests to "
-              f"tests/error_code_coverage.rs (one `coverage_<code>_*` fn per code).",
-              file=sys.stderr)
+    if args.strict and (gap or both or unknown):
+        print(
+            "\nFAIL: write tests/error_codes/<CODE>.fj, or say in "
+            "tests/error_codes/no_program.txt why there is none.",
+            file=sys.stderr,
+        )
         return 1
-
+    if not (gap or both or unknown):
+        print("PASS")
     return 0
 
 

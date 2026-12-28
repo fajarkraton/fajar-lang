@@ -1,0 +1,4 @@
+// RUN: check
+effect Log { fn log(m: str) -> void }
+fn f() { Log::log("x") }
+fn main() { f() }

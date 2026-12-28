@@ -1,0 +1,3 @@
+// RUN: check
+trait Dup { fn foo(self) -> i64
+fn foo(self) -> i64 }

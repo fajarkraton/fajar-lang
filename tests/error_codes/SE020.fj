@@ -1,0 +1,3 @@
+// RUN: check
+fn main() { let x = port_inb(96)
+ println(x) }

@@ -1,0 +1,2 @@
+// RUN: check
+fn main() { let _ = match true { true => 1 } }

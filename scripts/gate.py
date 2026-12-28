@@ -219,7 +219,7 @@ STEPS = [
     ("fmt", "cargo fmt -- --check", step_fmt),
     ("clippy", "cargo clippy --all-targets -- -D warnings", step_clippy),
     ("audit-unsafe", "every `unsafe` is on the allowlist and has a SAFETY comment", step_audit_unsafe),
-    ("audit-error-codes", "every error code of the catalogue has a test", step_audit_error_codes),
+    ("audit-error-codes", "every error code has a program that prints it, or a stated reason", step_audit_error_codes),
     ("version-sync", "one version and one licence in every file that states them", step_version_sync),
     ("test-lib", "cargo test --lib", step_test_lib),
     ("test", "cargo test: library, integration and doc tests, the conformance corpus, the examples", step_test),

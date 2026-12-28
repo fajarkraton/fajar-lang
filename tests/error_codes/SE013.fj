@@ -1,0 +1,2 @@
+// RUN: check
+extern fn bad(s: String) -> i64

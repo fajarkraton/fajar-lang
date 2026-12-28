@@ -1,0 +1,240 @@
+//! Each script that the gate runs must fail on a tree that is wrong, and
+//! pass on one that is right.
+//!
+//! A checker that cannot fail checks nothing, and none of the audit
+//! scripts had an input on which it was shown to fail (HONEST_AUDIT_V37,
+//! "Every checker has must-fail fixtures: none for the five audit
+//! scripts"). Each test here builds a small tree in a scratch directory,
+//! copies the script into it where the script looks for the tree beside
+//! itself, and runs it.
+//!
+//! Unix only: the scripts are Python and bash, which this test starts as
+//! `python3` and `bash`. Without them the tests fail; they do not skip.
+
+#![cfg(unix)]
+
+mod common;
+
+use common::Scratch;
+use std::path::Path;
+use std::process::Command;
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+/// A scratch tree with the given files.
+fn tree(label: &str, files: &[(&str, &str)]) -> Scratch {
+    let dir = Scratch::new(label);
+    for (path, text) in files {
+        let file = dir.0.join(path);
+        std::fs::create_dir_all(file.parent().expect("a directory")).expect("a directory");
+        std::fs::write(file, text).expect("write a file of the tree");
+    }
+    dir
+}
+
+/// Copies `scripts/<name>` of the repository into `dir/scripts/`.
+fn with_script(dir: &Scratch, name: &str) {
+    let target = dir.0.join("scripts").join(name);
+    std::fs::create_dir_all(target.parent().expect("a directory")).expect("a directory");
+    std::fs::copy(Path::new(ROOT).join("scripts").join(name), target).expect("copy the script");
+}
+
+/// Runs `program` with `arguments` in `cwd`: the exit status and what it
+/// printed.
+fn run(program: &str, arguments: &[&str], cwd: &Path) -> (Option<i32>, String) {
+    let done = Command::new(program)
+        .args(arguments)
+        .current_dir(cwd)
+        .output()
+        .unwrap_or_else(|error| panic!("`{program}` is needed for this test: {error}"));
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&done.stdout),
+        String::from_utf8_lossy(&done.stderr)
+    );
+    (done.status.code(), printed)
+}
+
+// ── scripts/audit_unsafe.py ───────────────────────────────────────────────
+
+fn audit_unsafe(label: &str, file: &str, text: &str) -> (Option<i32>, String) {
+    let dir = tree(label, &[(file, text)]);
+    with_script(&dir, "audit_unsafe.py");
+    run("python3", &["scripts/audit_unsafe.py", "--strict"], &dir.0)
+}
+
+#[test]
+fn audit_unsafe_fails_on_unsafe_outside_the_allowlist_and_without_a_comment() {
+    let block = "pub fn f(p: *const u8) -> u8 {\n    unsafe { *p }\n}\n";
+    let (status, printed) = audit_unsafe("unsafe_outside", "src/lexer/mod.rs", block);
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(printed.contains("outside the §6.4 allowlist"), "{printed}");
+
+    // src/main.rs is on the allowlist; the comment is still required.
+    let (status, printed) = audit_unsafe("unsafe_uncommented", "src/main.rs", block);
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(printed.contains("no SAFETY comment"), "{printed}");
+
+    let commented = "pub fn f(p: *const u8) -> u8 {\n    // SAFETY: the caller gives a valid pointer.\n    unsafe { *p }\n}\n";
+    let (status, printed) = audit_unsafe("unsafe_commented", "src/main.rs", commented);
+    assert_eq!(status, Some(0), "{printed}");
+    assert!(printed.contains("PASS"), "{printed}");
+}
+
+// ── scripts/audit_error_codes.py ──────────────────────────────────────────
+
+const CATALOGUE: &str = "# Codes\n\n| Code | Name | Meaning |\n|---|---|---|\n\
+                         | SE001 | UndefinedVariable | a name that is not defined |\n\
+                         | SE002 | UndefinedFunction | a function that is not defined |\n";
+
+fn audit_error_codes(label: &str, files: &[(&str, &str)]) -> (Option<i32>, String) {
+    let mut all = vec![("docs/ERROR_CODES.md", CATALOGUE)];
+    all.extend_from_slice(files);
+    let dir = tree(label, &all);
+    with_script(&dir, "audit_error_codes.py");
+    run(
+        "python3",
+        &["scripts/audit_error_codes.py", "--strict"],
+        &dir.0,
+    )
+}
+
+#[test]
+fn audit_error_codes_fails_on_a_code_without_a_program_or_a_reason() {
+    let program = (
+        "tests/error_codes/SE001.fj",
+        "// RUN: check\nfn main() { x }\n",
+    );
+    let reason = (
+        "tests/error_codes/no_program.txt",
+        "SE002 no program found\n",
+    );
+
+    let (status, printed) = audit_error_codes("codes_gap", &[program]);
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(
+        printed.contains("Gap") && printed.contains("SE002"),
+        "{printed}"
+    );
+
+    let (status, printed) = audit_error_codes("codes_complete", &[program, reason]);
+    assert_eq!(status, Some(0), "{printed}");
+    assert!(printed.contains("PASS"), "{printed}");
+
+    // A code with a program and a line: the line is no longer needed.
+    let both = (
+        "tests/error_codes/no_program.txt",
+        "SE001 x\nSE002 no program found\n",
+    );
+    let (status, printed) = audit_error_codes("codes_both", &[program, both]);
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(printed.contains("Both"), "{printed}");
+
+    // A program for a code that the catalogue does not have.
+    let stray = ("tests/error_codes/SE777.fj", "// RUN: check\n");
+    let (status, printed) = audit_error_codes("codes_stray", &[program, reason, stray]);
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(printed.contains("Not in the catalogue"), "{printed}");
+}
+
+// ── scripts/check_version_sync.sh ─────────────────────────────────────────
+
+fn check_version_sync(label: &str, change: (&str, &str)) -> (Option<i32>, String) {
+    let mut files = vec![
+        (
+            "Cargo.toml",
+            "[package]\nname = \"x\"\nversion = \"36.0.0\"\nlicense = \"Apache-2.0\"\n",
+        ),
+        (
+            "CLAUDE.md",
+            "# x\n\n*CLAUDE.md Version: 36.0 (a release)*\n",
+        ),
+        ("website/index.html", "<p>Fajar Lang v36.0.0</p>\n"),
+        ("packaging/fj.rb", "license \"Apache-2.0\"\n"),
+    ];
+    files.retain(|(path, _)| *path != change.0);
+    files.push(change);
+    let dir = tree(label, &files);
+    let script = Path::new(ROOT).join("scripts/check_version_sync.sh");
+    run("bash", &[script.to_str().expect("a utf-8 path")], &dir.0)
+}
+
+#[test]
+fn check_version_sync_fails_on_another_version_or_licence() {
+    let (status, printed) =
+        check_version_sync("sync_good", ("packaging/fj.rb", "license \"Apache-2.0\"\n"));
+    assert_eq!(status, Some(0), "{printed}");
+
+    for (label, change, says) in [
+        (
+            "sync_major",
+            ("CLAUDE.md", "*CLAUDE.md Version: 35.0 (a release)*\n"),
+            "major",
+        ),
+        (
+            "sync_licence",
+            ("packaging/fj.rb", "license \"MIT\"\n"),
+            "licence",
+        ),
+        (
+            "sync_website",
+            ("website/index.html", "<p>Fajar Lang v21</p>\n"),
+            "does not mention",
+        ),
+    ] {
+        let (status, printed) = check_version_sync(label, change);
+        assert_eq!(status, Some(1), "{label}: {printed}");
+        assert!(
+            printed.contains("FAIL") && printed.contains(says),
+            "{label}: {printed}"
+        );
+    }
+}
+
+// ── scripts/check_decision_file.sh ────────────────────────────────────────
+
+#[test]
+fn check_decision_file_fails_on_a_decision_without_its_sections() {
+    let script = Path::new(ROOT).join("scripts/check_decision_file.sh");
+    let script = script.to_str().expect("a utf-8 path");
+    let complete = Path::new(ROOT).join("docs/decisions/2026-05-07-fjarr-leak-strategy.md");
+    let (status, printed) = run(
+        "bash",
+        &[script, complete.to_str().expect("utf-8")],
+        Path::new(ROOT),
+    );
+    assert_eq!(status, Some(0), "{printed}");
+
+    let dir = tree(
+        "decision_incomplete",
+        &[(
+            "decision.md",
+            "# A decision\n\n## Choice\n\nA.\n\n## Rationale\n\nBecause.\n",
+        )],
+    );
+    let (status, printed) = run("bash", &[script, "decision.md"], &dir.0);
+    assert_eq!(status, Some(1), "{printed}");
+    let (status, _) = run("bash", &[script, "no_such_file.md"], &dir.0);
+    assert_eq!(status, Some(1));
+}
+
+// ── scripts/gate.py ───────────────────────────────────────────────────────
+
+#[test]
+fn the_gate_checks_its_own_rules() {
+    let (status, printed) = run(
+        "python3",
+        &["scripts/gate.py", "--self-test"],
+        Path::new(ROOT),
+    );
+    assert_eq!(status, Some(0), "{printed}");
+    assert!(printed.contains("checks passed"), "{printed}");
+
+    // A step that does not exist is a mistake in the arguments, not a pass.
+    let (status, _) = run(
+        "python3",
+        &["scripts/gate.py", "--only", "no-such-step"],
+        Path::new(ROOT),
+    );
+    assert_eq!(status, Some(2));
+}

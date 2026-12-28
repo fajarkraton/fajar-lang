@@ -1,0 +1,3 @@
+// RUN: check
+@device fn f() { asm!("nop") }
+fn main() { f() }

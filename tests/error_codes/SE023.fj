@@ -1,0 +1,4 @@
+// RUN: check
+fn main() { let t = from_data([1.0, -0.5], [2])
+let q = quantize(t, 4)
+let _ = matmul(q, q) }

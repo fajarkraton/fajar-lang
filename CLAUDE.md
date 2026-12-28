@@ -536,7 +536,9 @@ RE001-RE012 (RE011=ValueTooLarge, RE012=MemoryLimitExceeded)
 ME001-ME013 (ME006-ME008 reserved for runtime/OS)
 CE001-CE010 · IPC001-2 · EE001-4
 
-Canonical: docs/ERROR_CODES.md (133 codes with a test each, 2026-12-28).
+Canonical: docs/ERROR_CODES.md: 143 codes. A real program makes `fj` print 69 of
+them (tests/error_codes/<CODE>.fj); the other 74 are listed with the reason in
+tests/error_codes/no_program.txt (2026-12-28).
 ```
 
 Key: **SE024** UseAfterMoveArray (always-on for `[T]`) | **ME001** UseAfterMove (non-Copy types; on by default, `--strict-ownership` changes nothing) | **SE004** TypeMismatch | **KE001** HeapAllocInKernel | **DE001** RawPointerInDevice | **RE003** StackOverflow (call depth, or the stack of the host)

@@ -1,0 +1,3 @@
+// RUN: run
+let f = tensor_div
+println(f(ones(2, 2), zeros(2, 2)))

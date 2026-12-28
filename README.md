@@ -565,7 +565,7 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 | Compiler LOC | ~408,500 Rust across 375 files in src/ (`cat $(find src -name '*.rs') \| wc -l`, 2026-12-28) |
 | Tests | **6,689 lib + 3,081 integration (88 files) + 15 doc = 9,785** with default features, 0 failures (`cargo test`, 2026-12-28, Rust 1.98.1); 8,027 library tests with `--features native,llvm`. Earlier versions of this page said 16,121: that sum counted the library tests twice (audit `build-ci-release-11`). |
 | Doc coverage | **95.93% pub-item** + **100% stdlib_v3** — strict-mode rustdoc passes; `scripts/check_doc_coverage.sh` + `scripts/check_stdlib_docs.sh` enforce |
-| Error-code coverage | 133 codes in `docs/ERROR_CODES.md`, each with a test named after it — `python3 scripts/audit_error_codes.py --strict` enforces |
+| Error codes | 143 codes in `docs/ERROR_CODES.md`. A real program makes `fj` print 69 of them (`tests/error_codes/`); the other 74 are listed with the reason, among them codes that are declared and never emitted — `python3 scripts/audit_error_codes.py --strict` |
 | Tutorial | `docs/TUTORIAL.md` 10 chapters, basics → robot control loop |
 | Examples | 309 `.fj` files under `examples/` (`find examples -name '*.fj' \| wc -l`), including 4 forward-looking ones in `examples/aspirational/` and 6 multi-file project folders (`calculator-cli`, `tcp-echo-server`, `embedded-mnist`, `package_demo`, `nova`, `surya`). Not all of them pass `fj check`: see the audit, `examples-docs` findings. |
 | Benchmarks | 5 vs C/Rust/Go (fibonacci, bubble_sort, sum_loop, matrix_multiply, mandelbrot) — `bash benches/baselines/run_baselines.sh` |

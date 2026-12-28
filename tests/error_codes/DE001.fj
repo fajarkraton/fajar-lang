@@ -1,0 +1,6 @@
+// RUN: check
+@device fn bad() -> i64 {
+    let p = mem_alloc(4096, 8)
+    1
+}
+fn main() { println(bad()) }

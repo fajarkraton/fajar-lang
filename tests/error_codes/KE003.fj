@@ -1,0 +1,4 @@
+// RUN: check
+@device fn inf(x: f64) -> f64 { x * 2.0 }
+@kernel fn bad() -> f64 { inf(1.0) }
+fn main() { println(bad()) }

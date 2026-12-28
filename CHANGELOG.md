@@ -497,6 +497,32 @@ runs the analyzer") has been true since 0.1.
   - A recorded output is what the interpreter printed on 2026-12-28, not
     a statement that it is right.
 
+- **1.4 Fixtures that must fail.**
+  - *Error codes by real programs.* `tests/error_codes/<CODE>.fj` is a
+    program that makes `fj` print the code it is named after;
+    `tests/error_code_fixtures.rs` runs each with the real binary. Of the
+    143 codes of the catalogue, 69 have such a program. The other 74 are
+    listed in `tests/error_codes/no_program.txt` with the reason: 11 the
+    catalogue marks as not emitted, 5 are declared and never emitted
+    (`SE003`, `SE008`, `SE014`, `SE017`, `SE019`), 13 comptime codes and
+    8 codes for associated types that no program reaches through
+    `fj check`, 12 codes of the code generators without a program yet,
+    and 25 others. `scripts/audit_error_codes.py` now counts programs
+    and reasons; it used to count the names of test functions, most of
+    which built the error value in Rust and formatted it (audit
+    `tests-quality-3`), and reported "133 covered, gap 0".
+  - *The audit scripts.* `tests/audit_scripts.rs` gives each script that
+    the gate runs a tree on which it must fail and one on which it must
+    pass: `audit_unsafe.py` (unsafe outside the allowlist; unsafe without
+    a SAFETY comment), `audit_error_codes.py` (a code with neither a
+    program nor a reason; with both; a program for a code that is not
+    catalogued), `check_version_sync.sh` (another major version, another
+    licence, a website without the version), `check_decision_file.sh` (a
+    decision without its sections), and the gate's own rules.
+  - Not covered: `audit_unwrap.py`, `check_doc_coverage.sh`,
+    `check_stdlib_docs.sh` and `check_publish_ready.sh` have no such
+    test; no hook, gate step or workflow runs them.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias
