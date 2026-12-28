@@ -405,6 +405,17 @@ runs the analyzer") has been true since 0.1.
   kB for one error in a generated line of 60,000 characters. It now shows
   160 characters around the error, marks the cuts with `…`, and says at
   which column of the full line the error is.
+- **What the first CI run of this branch found** (2026-12-28; CI had not
+  run on any of these commits before).
+  - A build with `--features https` did not compile: the https server
+    (`http_start_tls`) still took a string out of a `Value` by a pattern,
+    which the destructor added for deeply nested values forbids. The
+    feature could not be built on the machine where that change was made.
+    It takes the string by reference now, as the plain http server does.
+  - The unit test `l1_target_config_native_detects_cpu` required the host
+    CPU to have a name. LLVM calls a CPU that it does not know `generic`,
+    which is what it called the CPU of one CI runner; the test now accepts
+    any name that is not empty.
 
 ### Added
 
