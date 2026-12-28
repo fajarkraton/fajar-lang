@@ -29,7 +29,7 @@
 pub mod runtime;
 pub mod types;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use inkwell::OptimizationLevel;
@@ -45,11 +45,33 @@ use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, PointerValue};
 
 use crate::codegen::CodegenError;
 use crate::parser::ast::{
-    BinOp, CallArg, ConstDef, EnumDef, Expr, FStringExprPart, FnDef, Item, LiteralKind, MatchArm,
-    Pattern, Program, StaticDef, Stmt, StructDef, TypeExpr, UnaryOp,
+    AssignOp, BinOp, CallArg, ConstDef, EnumDef, Expr, FStringExprPart, FnDef, Item, LiteralKind,
+    MatchArm, Pattern, Program, StaticDef, Stmt, StructDef, TypeExpr, UnaryOp,
 };
 
 use self::types::{fj_type_to_llvm, fj_type_to_metadata};
+
+/// Whether a Fajar Lang type name is a signed integer narrower than 64 bits.
+fn is_signed_narrow(type_name: &str) -> bool {
+    matches!(type_name, "i8" | "i16" | "i32")
+}
+
+/// The binary operator a compound assignment applies, or `None` for plain `=`.
+fn compound_binop(op: &AssignOp) -> Option<BinOp> {
+    Some(match op {
+        AssignOp::Assign => return None,
+        AssignOp::AddAssign => BinOp::Add,
+        AssignOp::SubAssign => BinOp::Sub,
+        AssignOp::MulAssign => BinOp::Mul,
+        AssignOp::DivAssign => BinOp::Div,
+        AssignOp::RemAssign => BinOp::Rem,
+        AssignOp::BitAndAssign => BinOp::BitAnd,
+        AssignOp::BitOrAssign => BinOp::BitOr,
+        AssignOp::BitXorAssign => BinOp::BitXor,
+        AssignOp::ShlAssign => BinOp::Shl,
+        AssignOp::ShrAssign => BinOp::Shr,
+    })
+}
 
 // ═══════════════════════════════════════════════════════════════════════
 // V12 Sprint L1: Target Configuration
@@ -475,6 +497,14 @@ pub struct LlvmCompiler<'ctx> {
     variables: HashMap<String, PointerValue<'ctx>>,
     /// Maps variable name → LLVM type (for loads).
     var_types: HashMap<String, BasicTypeEnum<'ctx>>,
+    /// Locals and parameters declared with a signed integer type narrower
+    /// than 64 bits (`i8`, `i16`, `i32`). Their loads are sign-extended to
+    /// i64; every other narrow integer is zero-extended.
+    signed_narrow_vars: HashSet<String>,
+    /// Functions whose declared return type is a signed narrow integer.
+    signed_narrow_fns: HashSet<String>,
+    /// Per struct name: for each field, whether it is a signed narrow integer.
+    struct_field_signed: HashMap<String, Vec<bool>>,
     /// Optimization level.
     opt_level: LlvmOptLevel,
     /// Target configuration (CPU, features, reloc, code model).
@@ -512,6 +542,20 @@ pub struct LlvmCompiler<'ctx> {
     string_globals: HashMap<String, inkwell::values::GlobalValue<'ctx>>,
 }
 
+/// The bindings visible at one point of a function body.
+///
+/// Fajar Lang blocks, loop bodies and match arms open a scope. The backend
+/// keeps one flat name table per function, so it saves the table on entry and
+/// restores it on exit; without that an inner `let x` replaced the outer `x`
+/// for the rest of the function (HONEST_AUDIT_V37, llvm verifier item 1).
+#[derive(Clone)]
+struct ScopeSnapshot<'ctx> {
+    variables: HashMap<String, PointerValue<'ctx>>,
+    var_types: HashMap<String, BasicTypeEnum<'ctx>>,
+    signed_narrow_vars: HashSet<String>,
+    constants: HashMap<String, BasicValueEnum<'ctx>>,
+}
+
 impl<'ctx> LlvmCompiler<'ctx> {
     /// Creates a new LLVM compiler with the given context and module name.
     pub fn new(context: &'ctx Context, module_name: &str) -> Self {
@@ -525,6 +569,9 @@ impl<'ctx> LlvmCompiler<'ctx> {
             functions: HashMap::new(),
             variables: HashMap::new(),
             var_types: HashMap::new(),
+            signed_narrow_vars: HashSet::new(),
+            signed_narrow_fns: HashSet::new(),
+            struct_field_signed: HashMap::new(),
             opt_level: LlvmOptLevel::O0,
             target_config: TargetConfig::default(),
             lto_mode: LtoMode::None,
@@ -568,15 +615,107 @@ impl<'ctx> LlvmCompiler<'ctx> {
         global
     }
 
+    /// Saves the bindings visible here, so that a nested scope can be left.
+    fn scope_snapshot(&self) -> ScopeSnapshot<'ctx> {
+        ScopeSnapshot {
+            variables: self.variables.clone(),
+            var_types: self.var_types.clone(),
+            signed_narrow_vars: self.signed_narrow_vars.clone(),
+            constants: self.constants.clone(),
+        }
+    }
+
+    /// Leaves a nested scope: names bound inside it disappear and outer
+    /// bindings that it shadowed are visible again.
+    fn scope_restore(&mut self, outer: ScopeSnapshot<'ctx>) {
+        self.variables = outer.variables;
+        self.var_types = outer.var_types;
+        self.signed_narrow_vars = outer.signed_narrow_vars;
+        self.constants = outer.constants;
+    }
+
+    /// Brings an integer value to the width of an integer slot before a store.
+    ///
+    /// Integer rvalues are 64 bits wide in this backend, while a slot has the
+    /// width of its declared type. Storing the rvalue unchanged wrote 8 bytes
+    /// into a 1-, 2- or 4-byte slot and overwrote its neighbours
+    /// (HONEST_AUDIT_V37 llvm-3). Values that are not integers, and slots that
+    /// are not integers, pass through.
+    fn fit_to_slot(
+        &self,
+        val: BasicValueEnum<'ctx>,
+        slot_ty: BasicTypeEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        if !(val.is_int_value() && slot_ty.is_int_type()) {
+            return Ok(val);
+        }
+        let int_val = val.into_int_value();
+        let slot_int = slot_ty.into_int_type();
+        let from = int_val.get_type().get_bit_width();
+        let to = slot_int.get_bit_width();
+        let fitted = match from.cmp(&to) {
+            std::cmp::Ordering::Equal => return Ok(val),
+            std::cmp::Ordering::Greater => self
+                .builder
+                .build_int_truncate(int_val, slot_int, "fit_trunc")
+                .map_err(|e| CodegenError::Internal(e.to_string()))?,
+            std::cmp::Ordering::Less => self
+                .builder
+                .build_int_z_extend(int_val, slot_int, "fit_zext")
+                .map_err(|e| CodegenError::Internal(e.to_string()))?,
+        };
+        Ok(fitted.into())
+    }
+
+    /// Widens an 8-, 16- or 32-bit integer that was just read from a slot (or
+    /// returned by a call, or produced by a cast) to the 64-bit rvalue form,
+    /// sign-extending when the declared type is signed. `i1`, 64-bit and wider
+    /// integers and non-integers pass through.
+    fn widen_narrow(
+        &self,
+        val: BasicValueEnum<'ctx>,
+        signed: bool,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        if !val.is_int_value() {
+            return Ok(val);
+        }
+        let int_val = val.into_int_value();
+        let width = int_val.get_type().get_bit_width();
+        if width == 1 || width >= 64 {
+            return Ok(val);
+        }
+        let i64_ty = self.context.i64_type();
+        let wide = if signed {
+            self.builder
+                .build_int_s_extend(int_val, i64_ty, "narrow_sext")
+        } else {
+            self.builder
+                .build_int_z_extend(int_val, i64_ty, "narrow_zext")
+        }
+        .map_err(|e| CodegenError::Internal(e.to_string()))?;
+        Ok(wide.into())
+    }
+
+    /// Whether field `idx` of the struct type `st` is a signed narrow integer.
+    fn struct_field_is_signed(&self, st: inkwell::types::StructType<'ctx>, idx: usize) -> bool {
+        self.struct_types
+            .iter()
+            .find(|(_, (ty, _))| *ty == st)
+            .and_then(|(name, _)| self.struct_field_signed.get(name))
+            .and_then(|flags| flags.get(idx))
+            .copied()
+            .unwrap_or(false)
+    }
+
     /// Creates an alloca in the current function's entry block.
     /// Entry-block allocas have fixed stack frame offsets and survive
     /// LLVM's optimization passes (mem2reg, SROA). This is critical for
     /// stack arrays that are accessed through ptr_to_int/int_to_ptr.
     ///
     /// Uses a separate builder to avoid disturbing the main builder's position.
-    fn build_entry_block_alloca(
+    fn build_entry_block_alloca<T: BasicType<'ctx>>(
         &self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
+        ty: T,
         name: &str,
     ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
         let current_block = self
@@ -2594,10 +2733,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
             let param_val = function
                 .get_nth_param(i as u32)
                 .ok_or_else(|| CodegenError::Internal(format!("missing closure param {i}")))?;
-            let alloca = self
-                .builder
-                .build_alloca(i64_type, &cparam.name)
-                .map_err(|e| CodegenError::Internal(e.to_string()))?;
+            let alloca = self.build_entry_block_alloca(i64_type, &cparam.name)?;
             self.builder
                 .build_store(alloca, param_val)
                 .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -2615,10 +2751,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                 if let Some(var_ty) = prev_types.get(var_name) {
                     if var_ty.is_int_type() || var_ty.is_float_type() {
                         // Create alloca in closure and copy value
-                        let cap_alloca = self
-                            .builder
-                            .build_alloca(*var_ty, &format!("cap_{var_name}"))
-                            .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                        let cap_alloca =
+                            self.build_entry_block_alloca(*var_ty, &format!("cap_{var_name}"))?;
                         // Use the outer alloca value directly (constant fold)
                         self.variables.insert(var_name.clone(), cap_alloca);
                         self.var_types.insert(var_name.clone(), *var_ty);
@@ -2755,16 +2889,13 @@ impl<'ctx> LlvmCompiler<'ctx> {
             };
         }
 
-        // F3: Method not found — error instead of silent 0
-        // In bare-metal mode, tolerate unresolved methods (may be provided at link time).
-        // In hosted mode, report the error clearly.
-        if self.no_std {
-            Ok(Some(self.context.i64_type().const_int(0, false).into()))
-        } else {
-            Err(CodegenError::UndefinedFunction(format!(
-                "unresolved method call: .{method}()"
-            )))
-        }
+        // F3: Method not found — an error in every mode. Bare-metal builds
+        // used to compile the call to the constant 0, so `a.len()` or
+        // `x.wrapping_add(y)` in kernel code silently returned 0
+        // (HONEST_AUDIT_V37 baremetal-1).
+        Err(CodegenError::UndefinedFunction(format!(
+            "unresolved method call: .{method}()"
+        )))
     }
 
     // ── V12 Sprint L6: String & Array Runtime Declarations ────────────
@@ -3308,6 +3439,13 @@ impl<'ctx> LlvmCompiler<'ctx> {
         let struct_type = self.context.opaque_struct_type(&sdef.name);
         struct_type.set_body(&field_types, false);
 
+        let field_signed: Vec<bool> = sdef
+            .fields
+            .iter()
+            .map(|f| is_signed_narrow(&type_expr_to_string(&f.ty)))
+            .collect();
+        self.struct_field_signed
+            .insert(sdef.name.clone(), field_signed);
         self.struct_types
             .insert(sdef.name.clone(), (struct_type, field_names));
         Ok(())
@@ -3358,6 +3496,14 @@ impl<'ctx> LlvmCompiler<'ctx> {
 
         // Apply LLVM function attributes based on Fajar annotations
         self.apply_function_attributes(function, fndef);
+
+        let returns_signed_narrow = fndef
+            .return_type
+            .as_ref()
+            .is_some_and(|ty| is_signed_narrow(&type_expr_to_string(ty)));
+        if returns_signed_narrow {
+            self.signed_narrow_fns.insert(fndef.name.clone());
+        }
 
         self.functions.insert(fndef.name.clone(), function);
         Ok(function)
@@ -3791,6 +3937,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
         // Save previous variable scope and create new one
         let prev_vars = self.variables.clone();
         let prev_types = self.var_types.clone();
+        let prev_signed = self.signed_narrow_vars.clone();
 
         // Map function parameters to alloca variables
         for (i, param) in fndef.params.iter().enumerate() {
@@ -3800,16 +3947,18 @@ impl<'ctx> LlvmCompiler<'ctx> {
 
             let type_name = type_expr_to_string(&param.ty);
             let llvm_type = fj_type_to_llvm(self.context, &type_name);
-            let alloca = self
-                .builder
-                .build_alloca(llvm_type, &param.name)
-                .map_err(|e| CodegenError::Internal(e.to_string()))?;
+            let alloca = self.build_entry_block_alloca(llvm_type, &param.name)?;
             self.builder
                 .build_store(alloca, param_val)
                 .map_err(|e| CodegenError::Internal(e.to_string()))?;
 
             self.variables.insert(param.name.clone(), alloca);
             self.var_types.insert(param.name.clone(), llvm_type);
+            if is_signed_narrow(&type_name) {
+                self.signed_narrow_vars.insert(param.name.clone());
+            } else {
+                self.signed_narrow_vars.remove(&param.name);
+            }
         }
 
         // Compile function body
@@ -3919,6 +4068,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
         // Restore previous scope
         self.variables = prev_vars;
         self.var_types = prev_types;
+        self.signed_narrow_vars = prev_signed;
 
         Ok(())
     }
@@ -3945,6 +4095,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
                     .builder
                     .build_load(*ty, *ptr, name)
                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                let val = self.widen_narrow(val, self.signed_narrow_vars.contains(name))?;
                 Ok(Some(val))
             }
 
@@ -4083,6 +4234,14 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                     return Ok(ptr_int.into());
                                 }
                             }
+                            // Integer rvalues are 64 bits wide; a narrower
+                            // parameter takes the low bits.
+                            let val = match param_types.get(i) {
+                                Some(param_ty) if param_ty.is_int_type() => {
+                                    self.fit_to_slot(val, param_ty.into_int_type().into())?
+                                }
+                                _ => val,
+                            };
                             Ok(val.into())
                         })
                         .collect::<Result<Vec<_>, CodegenError>>()?;
@@ -4094,7 +4253,11 @@ impl<'ctx> LlvmCompiler<'ctx> {
 
                     match call_val.try_as_basic_value() {
                         inkwell::values::ValueKind::Basic(val) => {
-                            // E4: Coerce i1 return values to i64 for uniform ABI
+                            // A narrow integer result is widened with the sign
+                            // of the declared return type; E4: an i1 result is
+                            // zero-extended to i64 for a uniform ABI.
+                            let val =
+                                self.widen_narrow(val, self.signed_narrow_fns.contains(name))?;
                             let coerced = self.coerce_int_to_i64(val)?;
                             Ok(Some(coerced))
                         }
@@ -4184,18 +4347,27 @@ impl<'ctx> LlvmCompiler<'ctx> {
                 }
             }
 
-            Expr::Assign { target, value, .. } => {
+            Expr::Assign {
+                target, op, value, ..
+            } => {
                 let val = self.compile_expr(value)?.ok_or_else(|| {
                     CodegenError::Internal("assign value produced no value".into())
                 })?;
                 match target.as_ref() {
                     Expr::Ident { name, .. } => {
-                        let ptr = self
+                        let ptr = *self
                             .variables
                             .get(name)
                             .ok_or_else(|| CodegenError::UndefinedVariable(name.clone()))?;
+                        let slot_ty = self
+                            .var_types
+                            .get(name)
+                            .copied()
+                            .unwrap_or_else(|| val.get_type());
+                        let signed = self.signed_narrow_vars.contains(name);
+                        let val = self.assigned_value(op, ptr, slot_ty, signed, val)?;
                         self.builder
-                            .build_store(*ptr, val)
+                            .build_store(ptr, val)
                             .map_err(|e| CodegenError::Internal(e.to_string()))?;
                         Ok(None)
                     }
@@ -4228,6 +4400,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                 .build_in_bounds_gep(i64_ty, ptr, &[idx], "idx_ptr")
                                 .map_err(|e| CodegenError::Internal(e.to_string()))?
                         };
+                        let val = self.assigned_value(op, elem_ptr, i64_ty.into(), false, val)?;
                         self.builder
                             .build_store(elem_ptr, val)
                             .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -4252,6 +4425,13 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                                     .map_err(|e| {
                                                         CodegenError::Internal(e.to_string())
                                                     })?;
+                                                let slot_ty = st
+                                                    .get_field_type_at_index(idx as u32)
+                                                    .unwrap_or_else(|| val.get_type());
+                                                let signed = self.struct_field_is_signed(st, idx);
+                                                let val = self.assigned_value(
+                                                    op, field_ptr, slot_ty, signed, val,
+                                                )?;
                                                 self.builder.build_store(field_ptr, val).map_err(
                                                     |e| CodegenError::Internal(e.to_string()),
                                                 )?;
@@ -4325,6 +4505,21 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                                                                 e.to_string(),
                                                                             )
                                                                         })?;
+                                                                    let slot_ty = inner_st
+                                                                        .get_field_type_at_index(
+                                                                            field_idx as u32,
+                                                                        )
+                                                                        .unwrap_or_else(|| {
+                                                                            val.get_type()
+                                                                        });
+                                                                    let signed = self
+                                                                        .struct_field_is_signed(
+                                                                            inner_st, field_idx,
+                                                                        );
+                                                                    let val = self.assigned_value(
+                                                                        op, field_ptr, slot_ty,
+                                                                        signed, val,
+                                                                    )?;
                                                                     self.builder
                                                                         .build_store(field_ptr, val)
                                                                         .map_err(|e| {
@@ -4344,26 +4539,20 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                 }
                             }
                         }
-                        // Fallback: in bare-metal mode, treat as no-op;
-                        // in hosted mode, report the issue.
-                        if self.no_std {
-                            Ok(None)
-                        } else {
-                            Err(CodegenError::Internal(format!(
-                                "cannot assign to field '{field}' — target is not a known struct variable"
-                            )))
-                        }
+                        // No lowering for this target: an error in every mode.
+                        // Bare-metal builds used to emit no code for it, so a
+                        // store to a field of a static struct vanished
+                        // (HONEST_AUDIT_V37 baremetal-1).
+                        Err(CodegenError::Internal(format!(
+                            "cannot assign to field '{field}' — target is not a known struct variable"
+                        )))
                     }
                     _ => {
-                        // E3: Unknown assign target — report instead of silently ignoring.
-                        // In bare-metal mode, tolerate exotic targets (pointer casts, etc.).
-                        if self.no_std {
-                            Ok(None)
-                        } else {
-                            Err(CodegenError::NotImplemented(
-                                "assignment to complex target expression in LLVM backend".into(),
-                            ))
-                        }
+                        // E3: Unknown assign target — an error in every mode
+                        // (bare-metal builds used to drop the assignment).
+                        Err(CodegenError::NotImplemented(
+                            "assignment to complex target expression in LLVM backend".into(),
+                        ))
                     }
                 }
             }
@@ -4376,6 +4565,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
             } => self.compile_if(condition, then_branch, else_branch.as_deref()),
 
             Expr::Block { stmts, expr, .. } => {
+                let outer = self.scope_snapshot();
                 let mut last_val = None;
                 for s in stmts {
                     last_val = self.compile_stmt(s)?;
@@ -4383,6 +4573,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
                 if let Some(final_expr) = expr {
                     last_val = self.compile_expr(final_expr)?;
                 }
+                self.scope_restore(outer);
                 Ok(last_val)
             }
 
@@ -4712,14 +4903,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
 
                 // For int/float/bool, call the appropriate to_string runtime function.
                 // All use the same pattern: alloca two out-params, call fn, load results.
-                let out_ptr_alloca = self
-                    .builder
-                    .build_alloca(ptr_ty, "fstr_out_ptr")
-                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
-                let out_len_alloca = self
-                    .builder
-                    .build_alloca(i64_ty, "fstr_out_len")
-                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                let out_ptr_alloca = self.build_entry_block_alloca(ptr_ty, "fstr_out_ptr")?;
+                let out_len_alloca = self.build_entry_block_alloca(i64_ty, "fstr_out_len")?;
 
                 let is_bool = infer_type_from_expr(expr) == "bool"
                     || (val.is_int_value() && val.into_int_value().get_type().get_bit_width() == 1);
@@ -4855,6 +5040,34 @@ impl<'ctx> LlvmCompiler<'ctx> {
     }
 
     /// Compiles a binary operation.
+    /// The value to store for `slot <op> rhs`, already at the slot's width.
+    ///
+    /// Plain `=` stores `rhs`. A compound operator (`+=`, `<<=`, ...) loads the
+    /// current content of the slot (`signed` says how a narrow slot widens)
+    /// and combines it with `rhs`. Until V37 the operator was ignored and
+    /// every compound assignment stored `rhs` (HONEST_AUDIT_V37 llvm-1).
+    fn assigned_value(
+        &self,
+        op: &AssignOp,
+        slot: PointerValue<'ctx>,
+        slot_ty: BasicTypeEnum<'ctx>,
+        signed: bool,
+        rhs: BasicValueEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let value = match compound_binop(op) {
+            None => rhs,
+            Some(binop) => {
+                let current = self
+                    .builder
+                    .build_load(slot_ty, slot, "compound_cur")
+                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                let current = self.widen_narrow(current, signed)?;
+                self.compile_binop(&binop, current, rhs)?
+            }
+        };
+        self.fit_to_slot(value, slot_ty)
+    }
+
     fn compile_binop(
         &self,
         op: &BinOp,
@@ -5239,14 +5452,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                     .and_then(|b| b.get_parent())
                     .ok_or_else(|| CodegenError::Internal("no current function for ipow".into()))?;
                 let i64_ty = self.context.i64_type();
-                let result_alloca = self
-                    .builder
-                    .build_alloca(i64_ty, "pow_result")
-                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
-                let counter_alloca = self
-                    .builder
-                    .build_alloca(i64_ty, "pow_counter")
-                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                let result_alloca = self.build_entry_block_alloca(i64_ty, "pow_result")?;
+                let counter_alloca = self.build_entry_block_alloca(i64_ty, "pow_counter")?;
                 self.builder
                     .build_store(result_alloca, i64_ty.const_int(1, false))
                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -5337,11 +5544,29 @@ impl<'ctx> LlvmCompiler<'ctx> {
                         .into())
                 }
             }
-            UnaryOp::Not => Ok(self
-                .builder
-                .build_not(val.into_int_value(), "not")
-                .map_err(|e| CodegenError::Internal(e.to_string()))?
-                .into()),
+            // Logical not. A bool is an i1 straight after a comparison but an
+            // i64 holding 0 or 1 after a call or a load, so `x == 0` is the
+            // only form that is right for both. A bitwise not of the i64 `1`
+            // is -2, which every later truth test reads as true
+            // (HONEST_AUDIT_V37 llvm-2).
+            UnaryOp::Not => {
+                if !val.is_int_value() {
+                    return Err(CodegenError::NotImplemented(
+                        "`!` on a non-integer value in LLVM backend".into(),
+                    ));
+                }
+                let int_val = val.into_int_value();
+                Ok(self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        int_val,
+                        int_val.get_type().const_int(0, false),
+                        "not",
+                    )
+                    .map_err(|e| CodegenError::Internal(e.to_string()))?
+                    .into())
+            }
             UnaryOp::BitNot => Ok(self
                 .builder
                 .build_not(val.into_int_value(), "bitnot")
@@ -5597,10 +5822,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
                             CodegenError::Internal(format!("undefined struct: {struct_name}"))
                         })?;
 
-                    let alloca = self
-                        .builder
-                        .build_alloca(struct_type, name)
-                        .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                    let alloca = self.build_entry_block_alloca(struct_type, name)?;
 
                     for fi in field_inits {
                         let field_idx =
@@ -5625,6 +5847,10 @@ impl<'ctx> LlvmCompiler<'ctx> {
                             .builder
                             .build_struct_gep(struct_type, alloca, field_idx as u32, &fi.name)
                             .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                        let val = match struct_type.get_field_type_at_index(field_idx as u32) {
+                            Some(field_ty) => self.fit_to_slot(val, field_ty)?,
+                            None => val,
+                        };
                         self.builder
                             .build_store(field_ptr, val)
                             .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -5646,16 +5872,22 @@ impl<'ctx> LlvmCompiler<'ctx> {
                     init_val.get_type()
                 };
 
-                let alloca = self
-                    .builder
-                    .build_alloca(llvm_type, name)
-                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                let alloca = self.build_entry_block_alloca(llvm_type, name)?;
+                let init_val = self.fit_to_slot(init_val, llvm_type)?;
                 self.builder
                     .build_store(alloca, init_val)
                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
 
                 self.variables.insert(name.clone(), alloca);
                 self.var_types.insert(name.clone(), llvm_type);
+                let signed = ty
+                    .as_ref()
+                    .is_some_and(|t| is_signed_narrow(&type_expr_to_string(t)));
+                if signed {
+                    self.signed_narrow_vars.insert(name.clone());
+                } else {
+                    self.signed_narrow_vars.remove(name);
+                }
                 Ok(None)
             }
 
@@ -5836,7 +6068,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
 
         // Allocate array in the function's entry block so it survives
         // LLVM optimization passes (prevents dangling stack pointer).
-        let alloca = self.build_entry_block_alloca(array_type.into(), "arr")?;
+        let alloca = self.build_entry_block_alloca(array_type, "arr")?;
 
         // Store each element via GEP
         for (i, val) in compiled.iter().enumerate() {
@@ -5901,10 +6133,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
             .cloned()
             .ok_or_else(|| CodegenError::Internal(format!("undefined struct: {name}")))?;
 
-        let alloca = self
-            .builder
-            .build_alloca(struct_type, name)
-            .map_err(|e| CodegenError::Internal(e.to_string()))?;
+        let alloca = self.build_entry_block_alloca(struct_type, name)?;
 
         for fi in fields {
             let field_idx = field_names
@@ -5922,6 +6151,10 @@ impl<'ctx> LlvmCompiler<'ctx> {
                 .builder
                 .build_struct_gep(struct_type, alloca, field_idx as u32, &fi.name)
                 .map_err(|e| CodegenError::Internal(e.to_string()))?;
+            let val = match struct_type.get_field_type_at_index(field_idx as u32) {
+                Some(field_ty) => self.fit_to_slot(val, field_ty)?,
+                None => val,
+            };
             self.builder
                 .build_store(field_ptr, val)
                 .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -5985,6 +6218,13 @@ impl<'ctx> LlvmCompiler<'ctx> {
                             .builder
                             .build_load(field_type_idx, field_ptr, field)
                             .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                        let signed = self
+                            .struct_field_signed
+                            .get(struct_name)
+                            .and_then(|flags| flags.get(field_idx))
+                            .copied()
+                            .unwrap_or(false);
+                        let val = self.widen_narrow(val, signed)?;
                         return Ok(Some(val));
                     }
                 }
@@ -6029,6 +6269,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                     .builder
                                     .build_extract_value(sv, idx as u32, field)
                                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                                let fval =
+                                    self.widen_narrow(fval, self.struct_field_is_signed(st, idx))?;
                                 return Ok(Some(fval));
                             }
                         }
@@ -6050,6 +6292,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                 .builder
                                 .build_extract_value(sv, idx as u32, field)
                                 .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                            let fval =
+                                self.widen_narrow(fval, self.struct_field_is_signed(st, idx))?;
                             return Ok(Some(fval));
                         }
                     }
@@ -6132,7 +6376,11 @@ impl<'ctx> LlvmCompiler<'ctx> {
             } else {
                 iv
             };
-            return Ok(Some(result.into()));
+            // The value wraps to the target width and is widened again with
+            // the target's sign, so that the rvalue stays 64 bits wide
+            // (`200 as i8` is -56, `300 as u8` is 44).
+            let result = self.widen_narrow(result.into(), is_signed_narrow(&target_name))?;
+            return Ok(Some(result));
         }
 
         // Float → Float
@@ -6345,13 +6593,13 @@ impl<'ctx> LlvmCompiler<'ctx> {
         let i64_type = self.context.i64_type();
 
         // Alloca for loop variable
-        let var_alloca = self
-            .builder
-            .build_alloca(i64_type, variable)
-            .map_err(|e| CodegenError::Internal(e.to_string()))?;
+        let var_alloca = self.build_entry_block_alloca(i64_type, variable)?;
         self.builder
             .build_store(var_alloca, start_val)
             .map_err(|e| CodegenError::Internal(e.to_string()))?;
+        // The loop variable lives only for the loop: it must not replace an
+        // outer binding of the same name after the loop.
+        let outer_scope = self.scope_snapshot();
         self.variables.insert(variable.to_string(), var_alloca);
         self.var_types.insert(variable.to_string(), i64_type.into());
 
@@ -6427,6 +6675,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
 
         // After
         self.builder.position_at_end(after_bb);
+        self.scope_restore(outer_scope);
         Ok(None)
     }
 
@@ -6442,10 +6691,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
         let after_bb = self.context.append_basic_block(function, "loop_after");
 
         // Alloca for break value
-        let break_alloca = self
-            .builder
-            .build_alloca(self.context.i64_type(), "loop_break_val")
-            .map_err(|e| CodegenError::Internal(e.to_string()))?;
+        let break_alloca =
+            self.build_entry_block_alloca(self.context.i64_type(), "loop_break_val")?;
         self.builder
             .build_store(break_alloca, self.context.i64_type().const_int(0, false))
             .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -6502,25 +6749,26 @@ impl<'ctx> LlvmCompiler<'ctx> {
         let merge_bb = self.context.append_basic_block(function, "match_merge");
 
         // Result alloca
-        let result_alloca = self
-            .builder
-            .build_alloca(self.context.i64_type(), "match_result")
-            .map_err(|e| CodegenError::Internal(e.to_string()))?;
+        let result_alloca =
+            self.build_entry_block_alloca(self.context.i64_type(), "match_result")?;
 
         let mut incoming: Vec<(BasicValueEnum<'ctx>, BasicBlock<'ctx>)> = Vec::new();
 
+        // Each arm is a scope of its own: a name bound by one arm's pattern is
+        // not visible in the next arm or after the match.
+        let outer_scope = self.scope_snapshot();
+
         for (i, arm) in arms.iter().enumerate() {
             let is_last = i == arms.len() - 1;
+            self.scope_restore(outer_scope.clone());
 
             match &arm.pattern {
                 Pattern::Wildcard { .. } | Pattern::Ident { .. } => {
                     // Wildcard/ident always matches — bind variable if ident
                     if let Pattern::Ident { name, .. } = &arm.pattern {
                         if subject_val.is_int_value() {
-                            let alloca = self
-                                .builder
-                                .build_alloca(self.context.i64_type(), name)
-                                .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                            let alloca =
+                                self.build_entry_block_alloca(self.context.i64_type(), name)?;
                             self.builder
                                 .build_store(alloca, subject_val)
                                 .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -6529,6 +6777,33 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                 .insert(name.clone(), self.context.i64_type().into());
                         }
                     }
+
+                    // A guard turns the catch-all into a conditional arm: when
+                    // it is false, matching goes on with the next arm. Until
+                    // V37 the guard was never read and the first binding arm
+                    // always won (HONEST_AUDIT_V37 llvm-2).
+                    let guarded_next = if let Some(ref guard) = arm.guard {
+                        let guard_val = self.compile_expr(guard)?.ok_or_else(|| {
+                            CodegenError::Internal("guard produced no value".into())
+                        })?;
+                        let guard_bool = self.to_i1(guard_val)?;
+                        let arm_bb = self
+                            .context
+                            .append_basic_block(function, &format!("match_bind_{i}"));
+                        let next_bb = if is_last {
+                            merge_bb
+                        } else {
+                            self.context
+                                .append_basic_block(function, &format!("match_next_{i}"))
+                        };
+                        self.builder
+                            .build_conditional_branch(guard_bool, arm_bb, next_bb)
+                            .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                        self.builder.position_at_end(arm_bb);
+                        Some(next_bb)
+                    } else {
+                        None
+                    };
 
                     let body_val = self.compile_expr(&arm.body)?;
                     if let Some(val) = body_val {
@@ -6550,7 +6825,16 @@ impl<'ctx> LlvmCompiler<'ctx> {
                             .build_unconditional_branch(merge_bb)
                             .map_err(|e| CodegenError::Internal(e.to_string()))?;
                     }
-                    break; // Wildcard is last reachable arm
+                    match guarded_next {
+                        // Guard failed at run time: try the next arm.
+                        Some(next_bb) => {
+                            if !is_last {
+                                self.builder.position_at_end(next_bb);
+                            }
+                        }
+                        // An unguarded catch-all is the last reachable arm.
+                        None => break,
+                    }
                 }
 
                 Pattern::Literal { kind, .. } => {
@@ -6761,10 +7045,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                     // extraction (requires tagged-union ABI in future).
                     for (fi, field_pat) in fields.iter().enumerate() {
                         if let Pattern::Ident { name, .. } = field_pat {
-                            let alloca = self
-                                .builder
-                                .build_alloca(self.context.i64_type(), name)
-                                .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                            let alloca =
+                                self.build_entry_block_alloca(self.context.i64_type(), name)?;
                             // For single-field enums (e.g., Some(v), Ok(v), Err(e)),
                             // the subject IS the payload. For multi-field, we extract
                             // via bit-shift (field 0 = low bits, field 1 = high bits).
@@ -7004,10 +7286,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                     .builder
                                     .build_extract_value(sv, ei as u32, name)
                                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
-                                let alloca = self
-                                    .builder
-                                    .build_alloca(self.context.i64_type(), name)
-                                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                                let alloca =
+                                    self.build_entry_block_alloca(self.context.i64_type(), name)?;
                                 self.builder
                                     .build_store(alloca, extracted)
                                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -7020,10 +7300,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                     } else if subject_val.is_int_value() {
                         // Single-element: bind first ident to subject
                         if let Some(Pattern::Ident { name, .. }) = elements.first() {
-                            let alloca = self
-                                .builder
-                                .build_alloca(self.context.i64_type(), name)
-                                .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                            let alloca =
+                                self.build_entry_block_alloca(self.context.i64_type(), name)?;
                             self.builder
                                 .build_store(alloca, subject_val)
                                 .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -7089,15 +7367,12 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                         } else {
                                             fp.name.clone()
                                         };
-                                    let alloca = self
-                                        .builder
-                                        .build_alloca(
-                                            stype
-                                                .get_field_type_at_index(idx as u32)
-                                                .unwrap_or(self.context.i64_type().into()),
-                                            &bind_name,
-                                        )
-                                        .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                                    let alloca = self.build_entry_block_alloca(
+                                        stype
+                                            .get_field_type_at_index(idx as u32)
+                                            .unwrap_or(self.context.i64_type().into()),
+                                        &bind_name,
+                                    )?;
                                     self.builder
                                         .build_store(alloca, extracted)
                                         .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -7143,10 +7418,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                 } => {
                     // Bind subject to variable first
                     if subject_val.is_int_value() {
-                        let alloca = self
-                            .builder
-                            .build_alloca(self.context.i64_type(), name)
-                            .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                        let alloca =
+                            self.build_entry_block_alloca(self.context.i64_type(), name)?;
                         self.builder
                             .build_store(alloca, subject_val)
                             .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -7279,10 +7552,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                     .builder
                                     .build_load(i64_ty, elem_ptr, name)
                                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
-                                let alloca = self
-                                    .builder
-                                    .build_alloca(i64_ty, name)
-                                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                                let alloca = self.build_entry_block_alloca(i64_ty, name)?;
                                 self.builder
                                     .build_store(alloca, val)
                                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -7299,10 +7569,8 @@ impl<'ctx> LlvmCompiler<'ctx> {
                                     .builder
                                     .build_extract_value(sv, ei as u32, name)
                                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
-                                let alloca = self
-                                    .builder
-                                    .build_alloca(self.context.i64_type(), name)
-                                    .map_err(|e| CodegenError::Internal(e.to_string()))?;
+                                let alloca =
+                                    self.build_entry_block_alloca(self.context.i64_type(), name)?;
                                 self.builder
                                     .build_store(alloca, extracted)
                                     .map_err(|e| CodegenError::Internal(e.to_string()))?;
@@ -7338,6 +7606,7 @@ impl<'ctx> LlvmCompiler<'ctx> {
         }
 
         // Ensure merge block has a predecessor for unreachable case
+        self.scope_restore(outer_scope);
         self.builder.position_at_end(merge_bb);
 
         if incoming.is_empty() {
@@ -11131,7 +11400,9 @@ mod tests {
         let program = make_program(vec![Item::FnDef(make_simple_fn("main", body))]);
         compiler.compile_program(&program).unwrap();
 
-        let path = std::path::Path::new("/tmp/fj_test_bitcode.bc");
+        let path_buf = std::env::temp_dir().join("fj_test_bitcode.bc");
+
+        let path = path_buf.as_path();
         assert!(compiler.emit_bitcode(path));
         assert!(path.exists());
         let metadata = std::fs::metadata(path).unwrap();
@@ -11159,7 +11430,8 @@ mod tests {
         assert!(compiler.verify().is_ok());
 
         // Emit object file for aarch64
-        let path = std::path::Path::new("/tmp/fj_test_aarch64.o");
+        let path_buf = std::env::temp_dir().join("fj_test_aarch64.o");
+        let path = path_buf.as_path();
         let result = tm.write_to_file(&compiler.module, inkwell::targets::FileType::Object, path);
         assert!(result.is_ok(), "aarch64 object emission failed: {result:?}");
         let size = std::fs::metadata(path).unwrap().len();
@@ -11691,7 +11963,8 @@ mod tests {
         compiler.compile_program(&program).unwrap();
 
         // Emit bitcode
-        let bc_path = std::path::Path::new("/tmp/fj_test_l3.bc");
+        let bc_path_buf = std::env::temp_dir().join("fj_test_l3.bc");
+        let bc_path = bc_path_buf.as_path();
         assert!(compiler.emit_bitcode(bc_path));
         let meta = std::fs::metadata(bc_path).unwrap();
         assert!(meta.len() > 0, "bitcode file should not be empty");
@@ -11719,7 +11992,9 @@ mod tests {
             .build_return(Some(&i64_type.const_int(99, false)))
             .unwrap();
 
-        let bc_path = std::path::Path::new("/tmp/fj_test_l3_helper.bc");
+        let bc_path_buf = std::env::temp_dir().join("fj_test_l3_helper.bc");
+
+        let bc_path = bc_path_buf.as_path();
         helper.write_bitcode_to_path(bc_path);
 
         // Link helper into compiler's module
@@ -13886,7 +14161,9 @@ mod tests {
             })
             .unwrap();
 
-        let path = std::path::Path::new("/tmp/fj_l10.o");
+        let path_buf = std::env::temp_dir().join("fj_l10.o");
+
+        let path = path_buf.as_path();
         assert!(compiler.emit_object(path).is_ok());
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         assert!(size > 0, "object file should not be empty ({size} bytes)");
@@ -13907,7 +14184,9 @@ mod tests {
             })
             .unwrap();
 
-        let path = std::path::Path::new("/tmp/fj_l10.s");
+        let path_buf = std::env::temp_dir().join("fj_l10.s");
+
+        let path = path_buf.as_path();
         assert!(compiler.emit_assembly(path).is_ok());
         let asm = std::fs::read_to_string(path).unwrap_or_default();
         assert!(!asm.is_empty(), "assembly should not be empty");
@@ -13929,7 +14208,9 @@ mod tests {
             })
             .unwrap();
 
-        let path = std::path::Path::new("/tmp/fj_l10.bc");
+        let path_buf = std::env::temp_dir().join("fj_l10.bc");
+
+        let path = path_buf.as_path();
         assert!(compiler.emit_bitcode(path));
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         assert!(size > 0, "bitcode should not be empty");
@@ -14571,5 +14852,63 @@ mod tests {
                  group, found: {grp}\n--- full IR ---\n{ir}",
             );
         }
+    }
+
+    /// Compiles Fajar Lang source text (lex, parse, LLVM codegen) and returns
+    /// the textual IR.
+    fn ir_of_source(source: &str) -> String {
+        let tokens = crate::lexer::tokenize(source).expect("lex");
+        let program = crate::parser::parse(tokens).expect("parse");
+        let ctx = Context::create();
+        let mut compiler = LlvmCompiler::new(&ctx, "ir_of_source");
+        compiler.compile_program(&program).expect("LLVM codegen");
+        compiler.print_ir()
+    }
+
+    /// The `store` instructions of `ir` that write to the stack slot `%name`.
+    fn stores_to<'a>(ir: &'a str, name: &str) -> Vec<&'a str> {
+        let slot = format!("ptr %{name},");
+        ir.lines()
+            .map(str::trim_start)
+            .filter(|l| l.starts_with("store ") && l.contains(&slot))
+            .collect()
+    }
+
+    // HONEST_AUDIT_V37 llvm-3: a `let` with a declared type narrower than 64
+    // bits must store a value of that width. Storing the 64-bit rvalue wrote
+    // 8 bytes into a 4- or 1-byte slot and overwrote the neighbouring locals.
+    #[test]
+    fn let_with_a_narrow_type_stores_a_value_of_that_width() {
+        let ir = ir_of_source(
+            "fn main() -> i64 {\n    let b: i32 = -1\n    let d: u8 = 200\n    0\n}\n",
+        );
+        assert_eq!(
+            stores_to(&ir, "b"),
+            vec!["store i32 -1, ptr %b, align 4"],
+            "stores to b in:\n{ir}"
+        );
+        assert_eq!(
+            stores_to(&ir, "d"),
+            vec!["store i8 -56, ptr %d, align 1"],
+            "stores to d in:\n{ir}"
+        );
+    }
+
+    // A signed narrow local is sign-extended when read, an unsigned one is
+    // zero-extended (HONEST_AUDIT_V37 llvm-3: every narrow load was
+    // zero-extended, so `let b: i32 = -1` compared as 4294967295).
+    #[test]
+    fn narrow_locals_are_widened_with_the_sign_of_their_type() {
+        let ir = ir_of_source(
+            "fn main() -> i64 {\n    let b: i32 = -1\n    let d: u8 = 200\n    let x: i64 = b\n    let y: i64 = d\n    x + y\n}\n",
+        );
+        assert!(
+            ir.contains("sext i32 %b"),
+            "an i32 local must be sign-extended:\n{ir}"
+        );
+        assert!(
+            ir.contains("zext i8 %d"),
+            "a u8 local must be zero-extended:\n{ir}"
+        );
     }
 }
