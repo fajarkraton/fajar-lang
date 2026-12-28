@@ -558,6 +558,30 @@ runs the analyzer") has been true since 0.1.
     were 9,846. "19 feature flags" counted `default`; the table counts
     the 18 others.
 
+### Phase 3: shrink to what is true (branch `feat/v37-phase3`)
+
+- **3.3 Support matrix.** `docs/SUPPORT_MATRIX.md` says what each of the
+  eight engines does with the 249 programs of the conformance corpus:
+  valid programs that pass, programs that must fail and stop with the
+  error they name (stopping with another error, or crashing, does not
+  count), differences that the engine does not announce, differences that
+  it does, and crashes; then the same by group of programs, and one row
+  for each program that must fail. `python3 scripts/support_matrix.py`
+  generates it from the programs, the baselines and
+  `tests/conformance/tiers.txt`, without a build; `--check` is a step of
+  the gate and of the CI job `lint`, so the file cannot fall behind the
+  baselines.
+  - Tiers: `fj check` and the interpreter are tier 1. LLVM is tier 1 for
+    kernel builds (`--no-std`), which the corpus of hosted programs does
+    not measure. The VM, Cranelift and LLVM for hosted programs are
+    experimental.
+  - What it shows today: the interpreter passes 190 of 222 valid programs
+    and stops 20 of 21 must-fail programs with the named error; it is
+    wrong without saying so on 8. The engines behind a feature stop 10 of
+    21 must-fail programs correctly, all ten in the front end: none of
+    the errors of a running program (overflow, division by zero, an index
+    out of bounds) is reported by generated code.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias

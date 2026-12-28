@@ -1,0 +1,17 @@
+# The engines of the conformance corpus and what is promised of each.
+# <engine> <tier>
+#
+#   tier-1        the reference: a difference from the corpus is a defect
+#   experimental  may refuse a program or differ from the reference, and
+#                 says that it is experimental when it runs
+#
+# The LLVM backend is tier 1 for kernel builds (--no-std), which this corpus
+# of hosted programs does not measure; for hosted programs it is experimental.
+check tier-1
+interpreter tier-1
+vm experimental
+jit experimental
+native experimental
+build experimental
+llvm experimental
+build-llvm experimental

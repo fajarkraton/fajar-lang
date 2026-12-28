@@ -771,6 +771,35 @@ fn every_line_of_a_baseline_names_a_program_and_a_finding() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// The tier of each engine, from `tests/conformance/tiers.txt`.
+fn tiers() -> BTreeMap<String, String> {
+    let text = std::fs::read_to_string(Path::new(CORPUS).join("tiers.txt")).expect("tiers.txt");
+    text.lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let (engine, tier) = line.split_once(' ').expect("`<engine> <tier>`");
+            (engine.to_string(), tier.trim().to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn every_engine_has_a_tier() {
+    let tiers = tiers();
+    for engine in Engine::ALL {
+        let tier = tiers.get(engine.name()).map(String::as_str);
+        assert!(
+            matches!(tier, Some("tier-1" | "experimental")),
+            "{}: tiers.txt says {tier:?}",
+            engine.name()
+        );
+    }
+    assert_eq!(tiers.len(), Engine::ALL.len(), "{tiers:?}");
+    // The reference is tier 1; an engine that needs a feature is not.
+    assert_eq!(tiers["interpreter"], "tier-1");
+    assert_eq!(tiers["check"], "tier-1");
+}
+
 // ── the mechanism itself ──────────────────────────────────────────────────
 
 fn expect(head: &str) -> Expectation {

@@ -50,8 +50,10 @@ jobs:
       #   fmt:    cargo fmt -- --check
       #   clippy: cargo clippy --all-targets -- -D warnings (the library,
       #           the binary, tests/*.rs, #[cfg(test)] modules and benches/)
-      - name: The gate checks its own rules, the formatting and the lints
-        run: python3 scripts/gate.py --only gate-self-test,fmt,clippy
+      #   support-matrix: docs/SUPPORT_MATRIX.md is what the baselines of
+      #           the conformance corpus say (python3 scripts/support_matrix.py)
+      - name: The gate checks its own rules, the formatting, the lints and the support matrix
+        run: python3 scripts/gate.py --only gate-self-test,fmt,clippy,support-matrix
 
   test:
     name: Test (${{ matrix.os }})

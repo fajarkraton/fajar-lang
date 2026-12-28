@@ -287,6 +287,77 @@ fn numbers_fails_on_a_document_that_states_another_count() {
     assert!(printed.contains("no table"), "{printed}");
 }
 
+// ── scripts/support_matrix.py ─────────────────────────────────────────────
+
+/// A corpus of two programs and eight engines, of which the VM differs on
+/// one program, with `document` as `docs/SUPPORT_MATRIX.md`.
+fn support_matrix(label: &str, argument: &str, document: &str) -> (Option<i32>, String) {
+    let tiers = "check tier-1\ninterpreter tier-1\nvm experimental\njit experimental\n\
+                 native experimental\nbuild experimental\nllvm experimental\n\
+                 build-llvm experimental\n";
+    let mut files = vec![
+        (
+            "tests/conformance/programs/g/prints.fj",
+            "// EXPECT: 1\nprintln(1)\n",
+        ),
+        (
+            "tests/conformance/programs/g/stops.fj",
+            "// EXPECT-ERROR: RE001\nprintln(1 / 0)\n",
+        ),
+        ("tests/conformance/tiers.txt", tiers),
+        (
+            "tests/conformance/baseline/vm.txt",
+            "g/prints wrong-output interp-vm-6\n",
+        ),
+        ("docs/SUPPORT_MATRIX.md", document),
+    ];
+    for engine in [
+        "check",
+        "interpreter",
+        "jit",
+        "native",
+        "build",
+        "llvm",
+        "build-llvm",
+    ] {
+        let path: &'static str =
+            Box::leak(format!("tests/conformance/baseline/{engine}.txt").into_boxed_str());
+        files.push((path, "# nothing differs\n"));
+    }
+    let dir = tree(label, &files);
+    with_script(&dir, "support_matrix.py");
+    let result = run("python3", &["scripts/support_matrix.py", argument], &dir.0);
+    if argument == "--write" {
+        let written = std::fs::read_to_string(dir.0.join("docs/SUPPORT_MATRIX.md")).expect("it");
+        return (result.0, written);
+    }
+    result
+}
+
+#[test]
+fn support_matrix_fails_on_a_document_that_the_corpus_does_not_back() {
+    let (status, written) = support_matrix("matrix_write", "--write", "");
+    assert_eq!(status, Some(0), "{written}");
+    // The VM passes none of the one valid program, and says nothing.
+    assert!(
+        written.contains("| `vm` | `fj run --vm` | experimental | 0 of 1 | 1 of 1 | 1 | 0 | 0 |"),
+        "{written}"
+    );
+    assert!(
+        written.contains("| `interpreter` | `fj run` | tier 1 | 1 of 1 | 1 of 1 | 0 | 0 | 0 |"),
+        "{written}"
+    );
+    let (status, printed) = support_matrix("matrix_good", "--check", &written);
+    assert_eq!(status, Some(0), "{printed}");
+
+    // A count typed by hand, and a document that was never generated.
+    let stale = written.replace("| 0 of 1 | 1 of 1 | 1 |", "| 1 of 1 | 1 of 1 | 0 |");
+    let (status, printed) = support_matrix("matrix_stale", "--check", &stale);
+    assert_eq!(status, Some(1), "{printed}");
+    let (status, _) = support_matrix("matrix_empty", "--check", "");
+    assert_eq!(status, Some(1));
+}
+
 // ── scripts/gate.py ───────────────────────────────────────────────────────
 
 #[test]

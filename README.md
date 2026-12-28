@@ -382,9 +382,9 @@ The counts below come from the repository itself (`python3 scripts/numbers.py`);
 | What | Count | How it is counted |
 |---|---|---|
 | Library tests | 6,708 | `cargo test --lib -- --list` |
-| Integration tests | 3,122 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Integration tests | 3,124 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
 | Doc tests | 16 | `cargo test --doc -- --list` |
-| Tests in all | 9,846 | default features, on Linux |
+| Tests in all | 9,848 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
 | Modules at the root of the library | 40 | `pub mod` in `src/lib.rs` |
 | Rust source | about 410,000 lines in 376 files | `src/**/*.rs`, to the nearest thousand |
@@ -393,7 +393,7 @@ The counts below come from the repository itself (`python3 scripts/numbers.py`);
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
 | Error codes | 143, of which a program prints 69 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
 | CI workflows | 6 | `.github/workflows/*.yml` |
-| Documents at the top level of `docs/` | 288 | `docs/*.md` |
+| Documents at the top level of `docs/` | 289 | `docs/*.md` |
 
 <!-- numbers:end -->
 | Desktop | Compositor + animations + virtual desktops + 5 apps |
@@ -597,7 +597,7 @@ Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were me
 | Error codes | 133 across 12 prefixes (LE, PE, SE, KE, DE, NE, TE, RE, ME, CE, IPC, EE) |
 | Standard packages | 37 (math, nn, hal, http, json, crypto, mqtt, db, ...) — `ls packages/` |
 | Built-in macros | 14 (`vec!`, `format!`, `matches!`, `println!`, `assert_eq!`, `cfg!`, `dbg!`, `todo!`, `env!`, `stringify!`, `concat!`, `assert!`, `include_str!`, `line!`) |
-| Codegen backends | 2 native (Cranelift JIT/AOT, LLVM O0-O3), behind feature flags; plus the interpreter and an experimental bytecode VM |
+| Engines | The interpreter is the reference (tier 1). LLVM is tier 1 for the kernel build that produces FajarOS. The bytecode VM, Cranelift (JIT, AOT, `fj build`) and LLVM for hosted programs are experimental. What each engine does with the conformance corpus is in [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md), which is generated from it |
 | LLVM optimizations | O0-O3, Os, Oz, native CPU targeting, whole-program optimization (`--lto`), PGO generate/use |
 | Cross-compile targets | ARM64, RISC-V, x86_64, bare-metal (no_std) |
 | Package manager | `fj add/update/tree/audit/publish/install`, git/path deps, workspaces, features |

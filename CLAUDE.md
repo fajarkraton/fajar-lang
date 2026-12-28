@@ -93,9 +93,9 @@ them.
 | What | Count | How it is counted |
 |---|---|---|
 | Library tests | 6,708 | `cargo test --lib -- --list` |
-| Integration tests | 3,122 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Integration tests | 3,124 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
 | Doc tests | 16 | `cargo test --doc -- --list` |
-| Tests in all | 9,846 | default features, on Linux |
+| Tests in all | 9,848 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
 | Modules at the root of the library | 40 | `pub mod` in `src/lib.rs` |
 | Rust source | about 410,000 lines in 376 files | `src/**/*.rs`, to the nearest thousand |
@@ -104,7 +104,7 @@ them.
 | Programs of the conformance corpus | 249 | `tests/conformance/programs/**/*.fj` |
 | Error codes | 143, of which a program prints 69 | `docs/ERROR_CODES.md`, `tests/error_codes/*.fj` |
 | CI workflows | 6 | `.github/workflows/*.yml` |
-| Documents at the top level of `docs/` | 288 | `docs/*.md` |
+| Documents at the top level of `docs/` | 289 | `docs/*.md` |
 
 <!-- numbers:end -->
 
@@ -123,9 +123,11 @@ CLI:       run-cluster removed at F.4 per Compass §5.1 Option α; the smt featu
            Commands that have no implementation say so and exit with status 4
            (verify, bootstrap, audit, update, sbom, --security, the wasm target).
 Quality:   clippy --all-targets and fmt clean on the pinned toolchain
-           Engines: the interpreter is the reference; LLVM builds FajarOS;
-           Cranelift and the bytecode VM are experimental (the VM refuses what
-           it cannot run).
+           Engines: `fj check` and the interpreter are tier 1 (the reference);
+           LLVM is tier 1 for the kernel build (--no-std) that produces FajarOS;
+           the bytecode VM, Cranelift and LLVM for hosted programs are
+           experimental. docs/SUPPORT_MATRIX.md, generated from the conformance
+           corpus, says what each engine does with it.
 GPU:       CUDA code exists behind the `cuda` feature, which no released binary
            enables; the gpu_* builtins run on the CPU. The "3× speedup" has no
            reproducible measurement (gpu-accel-2, gpu-accel-6).
@@ -166,7 +168,7 @@ Labels: [x]=production · [sim]=simulation (src/runtime/os where fj reaches it, 
 - **Lexer** (`src/lexer/`): `&str → Vec<Token>` (LE001-LE008)
 - **Parser** (`src/parser/`): `Vec<Token> → Program` (recursive descent + Pratt, 19 levels)
 - **Analyzer** (`src/analyzer/`): `&Program → Result<(), Vec<SemanticError>>` (types, scope, @kernel/@device contexts)
-- **Backends:** tree-walking interpreter (the reference), LLVM (builds FajarOS), Cranelift and a bytecode VM of 45 opcodes (both experimental; the VM runs a subset and refuses the rest)
+- **Backends:** tree-walking interpreter (the reference, tier 1), LLVM (tier 1 for the kernel build of FajarOS; experimental for hosted programs), Cranelift and a bytecode VM of 45 opcodes (both experimental; the VM runs a subset and refuses the rest). `docs/SUPPORT_MATRIX.md` has the counts per engine
 
 ### 4.2 Top-Level Types
 
