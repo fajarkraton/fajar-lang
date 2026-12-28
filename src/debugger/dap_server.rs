@@ -78,12 +78,115 @@ pub enum DebugResponse {
     EvalError(String),
 }
 
+/// The largest DAP message accepted, in bytes.
+pub const MAX_DAP_MESSAGE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The longest header line accepted, in bytes.
+const MAX_DAP_HEADER_BYTES: usize = 4096;
+
+/// Passes a DAP stream through and refuses a message that announces more
+/// than [`MAX_DAP_MESSAGE_BYTES`].
+///
+/// The protocol library allocates the announced length before it reads the
+/// body, so `Content-Length: 99999999999999` ended the process in the
+/// allocator.
+struct FramedInput<R> {
+    inner: R,
+    /// The header line read so far.
+    line: Vec<u8>,
+    /// The length that the headers of the current message announce.
+    announced: u64,
+    /// Bytes of the current body still to pass through.
+    body_left: u64,
+    /// The announced length of a refused message; 0 when none was refused.
+    refused: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl<R: Read> FramedInput<R> {
+    /// Wraps `inner`; a refused length is stored in `refused`.
+    fn new(inner: R, refused: Arc<std::sync::atomic::AtomicU64>) -> Self {
+        Self {
+            inner,
+            line: Vec::new(),
+            announced: 0,
+            body_left: 0,
+            refused,
+        }
+    }
+
+    /// Refuses the stream: records `length` and returns the error to give
+    /// to the reader.
+    fn refuse(&mut self, length: u64) -> std::io::Error {
+        self.refused
+            .store(length.max(1), std::sync::atomic::Ordering::Relaxed);
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "DAP message larger than the limit",
+        )
+    }
+
+    /// Looks at one byte of the headers.
+    fn header_byte(&mut self, byte: u8) -> std::io::Result<()> {
+        if byte != b'\n' {
+            if self.line.len() >= MAX_DAP_HEADER_BYTES {
+                return Err(self.refuse(u64::MAX));
+            }
+            self.line.push(byte);
+            return Ok(());
+        }
+        let line = String::from_utf8_lossy(&self.line)
+            .trim()
+            .to_ascii_lowercase();
+        self.line.clear();
+        if line.is_empty() {
+            // The blank line that ends the headers: the body follows.
+            self.body_left = std::mem::take(&mut self.announced);
+        } else if let Some(value) = line.strip_prefix("content-length:") {
+            let length = value.trim().parse::<u64>().unwrap_or(u64::MAX);
+            if length > MAX_DAP_MESSAGE_BYTES {
+                return Err(self.refuse(length));
+            }
+            self.announced = length;
+        }
+        Ok(())
+    }
+}
+
+impl<R: Read> Read for FramedInput<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.body_left > 0 {
+            let want = buf
+                .len()
+                .min(usize::try_from(self.body_left).unwrap_or(usize::MAX));
+            let got = self.inner.read(&mut buf[..want])?;
+            self.body_left -= got as u64;
+            return Ok(got);
+        }
+        // Headers are read a byte at a time, so that no byte of a body is
+        // taken before its length is known.
+        let got = self.inner.read(&mut buf[..1])?;
+        if got == 1 {
+            self.header_byte(buf[0])?;
+        }
+        Ok(got)
+    }
+}
+
 /// Runs the DAP server loop on the given I/O streams.
 ///
 /// This is the main entry point for `fj debug --dap`. It reads DAP requests
 /// from `input`, processes them, and writes responses/events to `output`.
-pub fn run_dap_server<R: Read, W: Write>(input: R, output: W) {
-    let reader = BufReader::new(input);
+///
+/// # Errors
+///
+/// Returns a message when the client announced a message larger than
+/// [`MAX_DAP_MESSAGE_BYTES`]; the session ends there.
+pub fn run_dap_server<R: Read, W: Write>(input: R, output: W) -> Result<(), String> {
+    let refused = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let reader = BufReader::new(FramedInput::new(input, Arc::clone(&refused)));
     let writer = BufWriter::new(output);
     let mut server = Server::new(reader, writer);
 
@@ -123,6 +226,22 @@ pub fn run_dap_server<R: Read, W: Write>(input: R, output: W) {
                 let _ = server.respond(resp);
             }
         }
+    }
+
+    refusal(refused.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The result of a session, from what [`FramedInput`] recorded: 0 when no
+/// message was refused, else the length that the refused message announced.
+fn refusal(length: u64) -> Result<(), String> {
+    match length {
+        0 => Ok(()),
+        u64::MAX => Err(format!(
+            "a DAP header is malformed or longer than {MAX_DAP_HEADER_BYTES} bytes"
+        )),
+        length => Err(format!(
+            "a DAP message of {length} bytes is larger than the limit of {MAX_DAP_MESSAGE_BYTES} bytes"
+        )),
     }
 }
 
@@ -555,6 +674,54 @@ mod tests {
         let mut msg = header.into_bytes();
         msg.extend_from_slice(content);
         msg
+    }
+
+    // ── V37 Phase 0.9: message size (robustness-security-9) ──────────────
+
+    #[test]
+    fn a_message_larger_than_the_limit_ends_the_session_with_an_error() {
+        // The length is refused when its header line ends: no allocation of
+        // that size is attempted (it used to end the process).
+        let input = Cursor::new(b"Content-Length: 99999999999999\r\n\r\n{}".to_vec());
+        let error = run_dap_server(input, Vec::new()).expect_err("must be refused");
+        assert!(error.contains("99999999999999"), "{error}");
+        assert!(error.contains("larger than the limit"), "{error}");
+    }
+
+    #[test]
+    fn a_header_that_never_ends_is_refused() {
+        let input = Cursor::new(vec![b'x'; 3 * MAX_DAP_HEADER_BYTES]);
+        let error = run_dap_server(input, Vec::new()).expect_err("must be refused");
+        assert!(error.contains("header"), "{error}");
+    }
+
+    #[test]
+    fn an_ordinary_session_passes_through_the_size_check() {
+        let mut input = initialize_msg(1);
+        input.extend(disconnect_msg(2));
+        let mut output = Vec::new();
+        run_dap_server(Cursor::new(input), &mut output).expect("session");
+        let text = String::from_utf8_lossy(&output);
+        // Both requests were read and answered.
+        assert!(text.contains("\"command\":\"initialize\""), "{text}");
+        assert!(text.contains("\"command\":\"disconnect\""), "{text}");
+    }
+
+    #[test]
+    fn the_size_check_follows_the_framing_across_messages() {
+        // A body that itself contains a header-like line must not be read
+        // as a header: the second message's real length is what counts.
+        let tricky = make_dap_message(
+            r#"{"seq":1,"type":"request","command":"evaluate","arguments":{"expression":"Content-Length: 99999999999999\r\n"}}"#,
+        );
+        let mut input = tricky;
+        input.extend(disconnect_msg(2));
+        let mut output = Vec::new();
+        run_dap_server(Cursor::new(input), &mut output).expect("session");
+        assert!(
+            String::from_utf8_lossy(&output).contains("\"command\":\"disconnect\""),
+            "the session must reach the second message"
+        );
     }
 
     /// Helper: creates an Initialize request.

@@ -293,6 +293,7 @@ impl FjDiagnostic {
             ParseError::TrailingSeparator { span, .. } => ("PE009", Some(*span)),
             ParseError::InvalidAnnotation { span, .. } => ("PE010", Some(*span)),
             ParseError::ModuleFileNotFound { span, .. } => ("PE011", Some(*span)),
+            ParseError::TooDeeplyNested { span, .. } => ("PE012", Some(*span)),
         };
         FjDiagnostic {
             message: e.to_string(),
@@ -362,6 +363,9 @@ impl FjDiagnostic {
             SemanticError::IndexOutOfBounds { .. } => "SE022",
             SemanticError::QuantizedNotDequantized { .. } => "SE023",
             SemanticError::UseAfterMoveArray { .. } => "SE024",
+            SemanticError::UndefinedMacro { .. } => "SE025",
+            SemanticError::ImportedFileError { .. } => "SE026",
+            SemanticError::ReferencesNotImplemented { .. } => "SE027",
         };
         let severity = if e.is_warning() {
             miette::Severity::Warning
@@ -412,7 +416,277 @@ impl FjDiagnostic {
         use miette::GraphicalReportHandler;
         let handler = GraphicalReportHandler::new();
         let mut output = String::new();
-        let _ = handler.render_report(&mut output, self);
+        let _ = match self.clipped() {
+            Some(clipped) => handler.render_report(&mut output, &clipped),
+            None => handler.render_report(&mut output, self),
+        };
         eprint!("{output}");
+    }
+
+    /// A copy of this diagnostic in which no source line is longer than
+    /// [`MAX_DIAGNOSTIC_LINE`]: of the line with the error, the part around
+    /// the error; of the others, the beginning. `None` when no line is that
+    /// long.
+    ///
+    /// A generated line of tens of thousands of characters used to be
+    /// echoed whole, twice (the line, and the line that underlines the
+    /// error in it).
+    pub fn clipped(&self) -> Option<Self> {
+        let source: &str = self.source_code.inner();
+        if source.lines().all(|line| line.len() <= MAX_DIAGNOSTIC_LINE) {
+            return None;
+        }
+        let (text, span) = clip_long_lines(source, self.span);
+        // The position printed with the excerpt is a position in the
+        // excerpt. Say where the error is in the line as written.
+        let column = self.span.and_then(|span| {
+            let before = source.get(..span.start)?;
+            let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+            Some(before[line_start..].chars().count() + 1)
+        });
+        let note = column.map(|column| {
+            format!("long lines are shown in part; the error is at column {column} of its line")
+        });
+        let help = match (&self.help, note) {
+            (Some(help), Some(note)) => Some(format!("{help}\n{note}")),
+            (Some(help), None) => Some(help.clone()),
+            (None, note) => note,
+        };
+        Some(Self {
+            message: self.message.clone(),
+            code: self.code.clone(),
+            severity: self.severity,
+            span,
+            help,
+            source_code: miette::NamedSource::new(self.source_code.name(), text),
+        })
+    }
+}
+
+/// The most bytes of one source line that a diagnostic shows.
+pub const MAX_DIAGNOSTIC_LINE: usize = 160;
+
+/// Shortens every line of `source` that is longer than
+/// [`MAX_DIAGNOSTIC_LINE`] and moves `span` to where its text is in the
+/// result. Cut ends are marked with `…`.
+fn clip_long_lines(source: &str, span: Option<Span>) -> (String, Option<Span>) {
+    const MARK: &str = "…";
+    let mut out = String::new();
+    let (mut new_start, mut new_end) = (None, None);
+    let mut line_start = 0;
+    for line in source.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let line_end = line_start + line.len();
+        // An error at the end of a file that does not end with a newline
+        // belongs to the last line.
+        let at_open_end = line_end == source.len() && body.len() == line.len();
+        // Where in this line the error starts, if it starts here.
+        let error_at = span
+            .map(|span| span.start)
+            .filter(|&start| start >= line_start)
+            .filter(|&start| start < line_end || (start == line_end && at_open_end))
+            .map(|start| (start - line_start).min(body.len()));
+        let (from, to) = shown_part(body, error_at);
+        if from > 0 {
+            out.push_str(MARK);
+        }
+        // Where a position of this line is in the result.
+        let shown_at = out.len();
+        let moved = |position: usize| shown_at + position.clamp(from, to) - from;
+        if let Some(span) = span {
+            if error_at.is_some() {
+                new_start = Some(moved(span.start - line_start));
+            }
+            if new_end.is_none() && (line_start..=line_end).contains(&span.end) {
+                new_end = Some(moved(span.end - line_start));
+            }
+        }
+        out.push_str(&body[from..to]);
+        if to < body.len() {
+            out.push_str(MARK);
+        }
+        out.push_str(&line[body.len()..]);
+        line_start = line_end;
+    }
+    let span = span.map(|span| place_span(&out, span, new_start, new_end));
+    (out, span)
+}
+
+/// The part `from..to` of one line that a diagnostic shows: all of a short
+/// line; of a long one the beginning, or, when the error starts at byte
+/// `error_at` of it, the part around the error. Both ends are on character
+/// boundaries.
+fn shown_part(body: &str, error_at: Option<usize>) -> (usize, usize) {
+    if body.len() <= MAX_DIAGNOSTIC_LINE {
+        return (0, body.len());
+    }
+    let from = error_at.map_or(0, |at| at.saturating_sub(MAX_DIAGNOSTIC_LINE / 2));
+    let to = (from + MAX_DIAGNOSTIC_LINE).min(body.len());
+    let from = (0..=from)
+        .rev()
+        .find(|&i| body.is_char_boundary(i))
+        .unwrap_or(0);
+    let to = (to..=body.len())
+        .find(|&i| body.is_char_boundary(i))
+        .unwrap_or(body.len());
+    (from, to)
+}
+
+/// The span of an error in the shortened text `out`, from where its two
+/// ends were found there. An end that was not found (the end of the file, a
+/// span that is not in the source) is the end of the text.
+fn place_span(out: &str, span: Span, start: Option<usize>, end: Option<usize>) -> Span {
+    // On a character boundary inside the text, whatever the span was.
+    let snap = |at: usize| {
+        let mut at = at.min(out.len());
+        while !out.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    };
+    let start = snap(start.unwrap_or(out.len()));
+    let mut end = snap(end.unwrap_or(out.len())).max(start);
+    if end == start && span.end > span.start {
+        // The cut left nothing of it: mark one character.
+        end += out[start..].chars().next().map_or(0, char::len_utf8);
+    }
+    Span::new(start, end)
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+
+    /// The text that `span` covers.
+    fn under(text: &str, span: Span) -> &str {
+        &text[span.start..span.end]
+    }
+
+    #[test]
+    fn short_lines_are_left_alone() {
+        let source = "let a = 1\nlet b = oops\n";
+        let span = Span::new(18, 22);
+        let (text, moved) = clip_long_lines(source, Some(span));
+        assert_eq!(text, source);
+        assert_eq!(moved, Some(span));
+    }
+
+    #[test]
+    fn the_window_of_a_long_line_holds_the_error() {
+        let source = format!("let a = [{}oops, 2]\nlet b = 1\n", "1, ".repeat(5_000));
+        let at = source.find("oops").expect("the word");
+        let (text, moved) = clip_long_lines(&source, Some(Span::new(at, at + 4)));
+        let moved = moved.expect("a span");
+        assert_eq!(under(&text, moved), "oops");
+        let first = text.lines().next().expect("a line");
+        // Cut at the front; the error is near the end of the line, so the
+        // window reaches it.
+        assert!(
+            first.starts_with('…') && first.ends_with("oops, 2]"),
+            "{first}"
+        );
+        assert!(first.len() <= MAX_DIAGNOSTIC_LINE + 2 * '…'.len_utf8());
+        assert!(text.ends_with("\nlet b = 1\n"));
+    }
+
+    #[test]
+    fn an_error_after_a_long_line_keeps_its_place() {
+        let source = format!("let a = [{}2]\nlet b = oops\n", "1, ".repeat(5_000));
+        let at = source.find("oops").expect("the word");
+        let (text, moved) = clip_long_lines(&source, Some(Span::new(at, at + 4)));
+        assert_eq!(under(&text, moved.expect("a span")), "oops");
+        // The long line is cut at its beginning and marked.
+        let first = text.lines().next().expect("a line");
+        assert!(
+            first.starts_with("let a = [1, ") && first.ends_with('…'),
+            "{first}"
+        );
+    }
+
+    #[test]
+    fn a_cut_never_splits_a_character() {
+        let source = format!("let s = \"{}\" + oops\n", "é".repeat(4_000));
+        let at = source.find("oops").expect("the word");
+        let (text, moved) = clip_long_lines(&source, Some(Span::new(at, at + 4)));
+        assert_eq!(under(&text, moved.expect("a span")), "oops");
+    }
+
+    #[test]
+    fn a_span_longer_than_the_window_is_cut_to_it() {
+        let source = format!("let a = [{}2]\n", "1, ".repeat(5_000));
+        let (text, moved) = clip_long_lines(&source, Some(Span::new(8, source.len() - 1)));
+        let moved = moved.expect("a span");
+        assert!(moved.start < moved.end && moved.end <= text.len());
+        assert!(under(&text, moved).starts_with("[1, 1, "));
+    }
+
+    #[test]
+    fn a_clipped_diagnostic_says_where_the_error_is_in_the_full_line() {
+        let source = format!("let a = [{}oops, 2]\n", "1, ".repeat(5_000));
+        let at = source.find("oops").expect("the word");
+        let diagnostic = FjDiagnostic {
+            message: "m".into(),
+            code: None,
+            severity: miette::Severity::Error,
+            span: Some(Span::new(at, at + 4)),
+            help: Some("did you mean 'pop'?".into()),
+            source_code: miette::NamedSource::new("f.fj", source),
+        };
+        let clipped = diagnostic.clipped().expect("a long line");
+        let help = clipped.help.expect("help");
+        assert!(help.starts_with("did you mean 'pop'?\n"), "{help}");
+        assert!(
+            help.ends_with(&format!("column {} of its line", at + 1)),
+            "{help}"
+        );
+    }
+
+    #[test]
+    fn an_error_at_the_end_of_the_file_keeps_its_label() {
+        let source = format!("let a = [{}2]\nlet b = (", "1, ".repeat(5_000));
+        let end = source.len();
+        let (text, moved) = clip_long_lines(&source, Some(Span::new(end, end)));
+        assert_eq!(moved, Some(Span::new(text.len(), text.len())));
+    }
+
+    #[test]
+    fn an_empty_span_stays_empty() {
+        let source = format!("let a = [{}2]\nlet b = oops\n", "1, ".repeat(5_000));
+        let at = source.find("oops").expect("the word");
+        let (text, moved) = clip_long_lines(&source, Some(Span::new(at, at)));
+        let moved = moved.expect("a span");
+        assert_eq!(moved.start, moved.end);
+        assert!(text[moved.start..].starts_with("oops"));
+    }
+
+    #[test]
+    fn a_span_outside_the_source_is_not_a_panic() {
+        let source = format!("let a = [{}2]\n", "1, ".repeat(5_000));
+        let outside = source.len() + 40;
+        let diagnostic = FjDiagnostic {
+            message: "m".into(),
+            code: None,
+            severity: miette::Severity::Error,
+            span: Some(Span::new(outside, outside + 3)),
+            help: None,
+            source_code: miette::NamedSource::new("f.fj", source),
+        };
+        let clipped = diagnostic.clipped().expect("a long line");
+        let span = clipped.span.expect("a span");
+        assert!(span.end <= clipped.source_code.inner().len());
+        assert!(clipped.help.is_none(), "no column can be named");
+    }
+
+    #[test]
+    fn a_diagnostic_without_long_lines_is_not_copied() {
+        let diagnostic = FjDiagnostic {
+            message: "m".into(),
+            code: None,
+            severity: miette::Severity::Error,
+            span: Some(Span::new(0, 1)),
+            help: None,
+            source_code: miette::NamedSource::new("f.fj", "let a = 1\n".to_string()),
+        };
+        assert!(diagnostic.clipped().is_none());
     }
 }

@@ -1625,7 +1625,7 @@ fn immutable_borrow_returns_ref_type() {
             let r = &x
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1637,7 +1637,7 @@ fn multiple_immutable_borrows_ok() {
             let r2 = &x
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1674,7 +1674,7 @@ fn nll_move_after_borrow_last_use_ok() {
             consume(s)
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1689,7 +1689,7 @@ fn move_after_borrow_scope_ends_ok() {
             consume(s)
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 // ── S10.2: Mutable borrows ─────────────────────────────────────────
@@ -1726,7 +1726,7 @@ fn nll_mut_reborrow_after_last_use_ok() {
             println(r2)
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1781,7 +1781,7 @@ fn nll_imm_then_mut_after_last_use_ok() {
             println(r2)
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1795,7 +1795,7 @@ fn nll_unused_borrow_immediately_dead() {
             println(r2)
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 // ── S10.3: Borrow scoping ──────────────────────────────────────────
@@ -1811,7 +1811,7 @@ fn mut_borrow_after_imm_scope_ends_ok() {
             let r2 = &mut x
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1825,7 +1825,7 @@ fn imm_borrow_after_mut_scope_ends_ok() {
             let r2 = &x
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 // ── S10.4: NLL borrow checker ────────────────────────────────────────
@@ -1844,7 +1844,7 @@ fn nll_borrow_live_across_if_branch() {
             x = 10
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1864,7 +1864,7 @@ fn nll_borrow_still_live_in_loop() {
     "#;
     // After the loop, r's uses were extended to loop end.
     // x = 10 is after the loop, so r should be dead → OK
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -1879,7 +1879,7 @@ fn nll_reassign_after_last_use_same_scope() {
             println(x)
         }
     "#;
-    assert!(check(src).is_ok());
+    assert_borrows_ok(check(src));
 }
 
 #[test]
@@ -3288,6 +3288,26 @@ fn lifetime_no_annotations_passes() {
 // ═══════════════════════════════════════════════════════════════════════
 
 /// Runs analysis in strict ownership mode, returns errors.
+/// Asserts that the borrow rules accept a program.
+///
+/// References are not implemented in any engine, so every `&x`, `&mut x`
+/// and `*r` is reported as SE027. The borrow rules are still applied, and
+/// they are what the tests using this helper are about: the program must
+/// have no error other than SE027.
+fn assert_borrows_ok(result: Result<(), Vec<SemanticError>>) {
+    let other: Vec<SemanticError> = result
+        .err()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !e.is_warning())
+        .filter(|e| !matches!(e, SemanticError::ReferencesNotImplemented { .. }))
+        .collect();
+    assert!(
+        other.is_empty(),
+        "the borrow rules rejected the program: {other:?}"
+    );
+}
+
 fn check_strict(source: &str) -> Result<(), Vec<SemanticError>> {
     let tokens = tokenize(source).expect("lex error");
     let program = parse(tokens).expect("parse error");
@@ -3365,7 +3385,7 @@ fn strict_ref_is_copy() {
             let r3 = r
         }
     "#;
-    assert!(check_strict(src).is_ok());
+    assert_borrows_ok(check_strict(src));
 }
 
 #[test]
@@ -3415,7 +3435,7 @@ fn strict_nll_sequential_borrows() {
         }
     "#;
     // This should pass: r is dead after println(r), so s can be moved
-    assert!(check_strict(src).is_ok());
+    assert_borrows_ok(check_strict(src));
 }
 
 #[test]
@@ -3636,7 +3656,7 @@ fn strict_drop_order_ref_after_target_ok() {
             println(r)
         }
     "#;
-    assert!(check_strict(src).is_ok());
+    assert_borrows_ok(check_strict(src));
 }
 
 // ── Phase D: Edge-case unit tests (D4) ──────────────────────────────

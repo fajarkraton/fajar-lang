@@ -1108,7 +1108,12 @@ impl TypeChecker {
                 }
                 target
             }
-            Expr::Try { .. } => Type::Unknown,
+            // The operand is checked like any other expression: `f()?` used
+            // to hide `f()`, its arguments and its context from the analyzer.
+            Expr::Try { expr, .. } => {
+                self.check_expr(expr);
+                Type::Unknown
+            }
             Expr::Await { expr, span: _ } => {
                 // v0.7 "Illumination": allow .await in any context (cooperative eval)
                 // Previously this was an error; now it's allowed for flexibility
@@ -1262,12 +1267,8 @@ impl TypeChecker {
                 val_type
             }
             Expr::Comptime { body, .. } => self.check_expr(body),
-            Expr::MacroInvocation { name, span, .. } => {
-                // Check context restrictions for heap/memory macros.
-                if matches!(name.as_str(), "alloc" | "vec" | "format" | "box") {
-                    self.check_context_call(name, *span);
-                }
-                Type::Unknown
+            Expr::MacroInvocation { name, args, span } => {
+                self.check_macro_invocation(name, args, *span)
             }
             Expr::Yield { value, .. } => {
                 if let Some(v) = value {
@@ -1588,10 +1589,21 @@ impl TypeChecker {
                     Type::Unknown
                 }
             }
-            UnaryOp::Ref => self.check_borrow_ref(operand, &ty, false),
-            UnaryOp::RefMut => self.check_borrow_ref(operand, &ty, true),
+            // The borrow rules are still applied, so that a program gets
+            // every diagnostic at once; but no engine can run a reference.
+            UnaryOp::Ref => {
+                self.reject_reference("&", operand.span());
+                self.check_borrow_ref(operand, &ty, false)
+            }
+            UnaryOp::RefMut => {
+                self.reject_reference("&mut", operand.span());
+                self.check_borrow_ref(operand, &ty, true)
+            }
             UnaryOp::Deref => match &ty {
-                Type::Ref(inner, _) | Type::RefMut(inner, _) => *inner.clone(),
+                Type::Ref(inner, _) | Type::RefMut(inner, _) => {
+                    self.reject_reference("*", operand.span());
+                    *inner.clone()
+                }
                 Type::Unknown => Type::Unknown,
                 _ => {
                     self.errors.push(SemanticError::TypeMismatch {
@@ -1604,6 +1616,12 @@ impl TypeChecker {
                 }
             },
         }
+    }
+
+    /// Reports that references are not implemented (SE027).
+    fn reject_reference(&mut self, construct: &'static str, span: Span) {
+        self.errors
+            .push(SemanticError::ReferencesNotImplemented { construct, span });
     }
 
     /// Checks a borrow expression (`&x` or `&mut x`).
@@ -2397,6 +2415,10 @@ impl TypeChecker {
                 self.release_dead_borrows_nll(e.span().start);
                 self.check_expr(e)
             }
+            // A block that ends in `return`, `break` or `continue` never
+            // yields a value: `match x { 0 => { return 1 } _ => 7 }` has the
+            // type of its other arm.
+            None if diverged => Type::Never,
             None => Type::Void,
         };
         // C4: Drop order validation — in strict mode, check that borrow
@@ -2530,7 +2552,12 @@ impl TypeChecker {
                     hint: None,
                 });
             }
-            then_ty
+            // A branch that never completes does not decide the type.
+            if matches!(then_ty, Type::Never) {
+                else_ty
+            } else {
+                then_ty
+            }
         } else {
             // No else branch — implicit else is no-op (pre_snap state)
             if then_terminates {
@@ -2542,6 +2569,40 @@ impl TypeChecker {
                 self.moves.merge_snapshots(&then_snap, &pre_snap);
             }
             Type::Void
+        }
+    }
+
+    /// Checks a macro call: the macro must exist, and its arguments are
+    /// expressions like any other.
+    ///
+    /// A macro call used to be skipped whole. An unknown macro, an undefined
+    /// name or a type error in an argument failed only at run time, and a
+    /// call that the context forbids (`zeros` in `@kernel`) went through when
+    /// it stood inside `dbg!(..)` or `assert!(..)`.
+    fn check_macro_invocation(&mut self, name: &str, args: &[Box<Expr>], span: Span) -> Type {
+        // Context restrictions for the macros that allocate.
+        if matches!(name, "alloc" | "vec" | "format" | "box") {
+            self.check_context_call(name, span);
+        }
+        let known = self.user_macros.contains(name) || crate::macros::is_builtin_macro(name);
+        if !known {
+            self.errors.push(SemanticError::UndefinedMacro {
+                name: name.to_string(),
+                span,
+            });
+        }
+        let arg_types: Vec<Type> = args.iter().map(|arg| self.check_expr(arg)).collect();
+        if self.user_macros.contains(name) {
+            return Type::Unknown; // decided by the macro body
+        }
+        match name {
+            "concat" | "format" | "stringify" | "env" | "include_str" | "file" => Type::Str,
+            "matches" | "cfg" => Type::Bool,
+            "line" | "column" => Type::IntLiteral,
+            "assert" | "assert_eq" | "println" => Type::Void,
+            "todo" => Type::Never,
+            "dbg" => arg_types.into_iter().next().unwrap_or(Type::Void),
+            _ => Type::Unknown,
         }
     }
 
@@ -2709,7 +2770,9 @@ impl TypeChecker {
                 self.check_expr(guard);
             }
             let arm_ty = self.check_expr(&arm.body);
-            if result_ty.is_none() {
+            // An arm that never completes (`=> return v`, `=> break`) does
+            // not decide the type of the match.
+            if matches!(result_ty, None | Some(Type::Never)) {
                 result_ty = Some(arm_ty);
             }
             self.symbols.pop_scope();

@@ -8,6 +8,10 @@ use crate::parser::ast::*;
 use super::chunk::{Chunk, FunctionEntry};
 use super::instruction::Op;
 
+/// The largest literal count compiled for `[value; count]`: the elements
+/// are compiled one by one.
+const MAX_REPEAT_LITERAL: i64 = 4096;
+
 /// Scope for tracking local variables during compilation.
 #[derive(Debug)]
 struct Local {
@@ -18,12 +22,18 @@ struct Local {
 /// Break/continue target for loop compilation.
 #[derive(Debug, Clone)]
 struct LoopContext {
-    /// Where to jump for `continue`.
-    continue_target: usize,
+    /// Where to jump for `continue`, when that is already known: the start
+    /// of a `while` or `loop`. A `for` loop continues at its increment,
+    /// which is compiled after the body.
+    continue_target: Option<usize>,
+    /// Placeholder offsets for `continue` in a `for` loop, patched to the
+    /// increment once it is compiled.
+    continue_patches: Vec<usize>,
     /// Placeholder offsets for `break` that need patching.
     break_patches: Vec<usize>,
-    /// Scope depth at loop entry (for cleanup).
-    scope_depth: u32,
+    /// Whether `break value` gives the loop its value (`loop`), or the loop
+    /// is `null` whatever it was left with (`while`, `for`).
+    yields_break_value: bool,
 }
 
 /// Compiles an AST into bytecode.
@@ -42,6 +52,13 @@ pub struct Compiler {
     struct_defs: HashMap<String, Vec<String>>,
     /// Whether we are currently compiling inside a function body.
     in_function: bool,
+    /// Constructs met in the program that this compiler cannot compile.
+    /// They used to be skipped or compiled into code that runs away.
+    unsupported: std::collections::BTreeSet<&'static str>,
+    /// The most local variables alive at once in the function (or the
+    /// top-level code) being compiled. The VM reserves that many slots at
+    /// the bottom of the frame; values under computation live above them.
+    max_locals: usize,
 }
 
 impl Default for Compiler {
@@ -61,14 +78,52 @@ impl Compiler {
             function_map: HashMap::new(),
             struct_defs: HashMap::new(),
             in_function: false,
+            unsupported: std::collections::BTreeSet::new(),
+            max_locals: 0,
+        }
+    }
+
+    /// Compiles a program, or returns the constructs in it that the
+    /// bytecode VM does not support.
+    ///
+    /// [`Self::compile`] skips such constructs: a loop label is ignored, a
+    /// macro call compiles to nothing. Code that runs a program for a user
+    /// calls this function instead.
+    pub fn compile_checked(mut self, program: &Program) -> Result<Chunk, Vec<&'static str>> {
+        self.compile_program(program);
+        if self.unsupported.is_empty() {
+            Ok(self.chunk)
+        } else {
+            Err(self.unsupported.into_iter().collect())
         }
     }
 
     /// Compiles a program and returns the bytecode chunk.
     pub fn compile(mut self, program: &Program) -> Chunk {
+        self.compile_program(program);
+        self.chunk
+    }
+
+    /// Compiles `program` into `self.chunk`.
+    fn compile_program(&mut self, program: &Program) {
         // First pass: register all function and struct definitions
         for item in &program.items {
             match item {
+                // The functions of an impl block are called as `Type::name`.
+                Item::ImplBlock(imp) => {
+                    for method in &imp.methods {
+                        let full_name = format!("{}::{}", imp.target_type, method.name);
+                        let idx = self.chunk.functions.len();
+                        self.function_map.insert(full_name.clone(), idx);
+                        self.chunk.functions.push(FunctionEntry {
+                            name: full_name,
+                            arity: method.params.len() as u8,
+                            local_count: 0,
+                            code_start: 0,
+                            code_end: 0,
+                        });
+                    }
+                }
                 Item::FnDef(f) => {
                     let idx = self.chunk.functions.len();
                     self.function_map.insert(f.name.clone(), idx);
@@ -95,7 +150,7 @@ impl Compiler {
         }
 
         self.emit(Op::Halt, 0);
-        self.chunk
+        self.chunk.top_level_locals = self.max_locals as u32;
     }
 
     // ── Item compilation ────────────────────────────────────────────
@@ -127,53 +182,67 @@ impl Compiler {
             Item::Stmt(stmt) => self.compile_stmt(stmt),
             Item::ImplBlock(imp) => {
                 for method in &imp.methods {
-                    // Register as TypeName::method_name
+                    // Registered in the first pass as TypeName::method_name.
+                    // The body used to be looked up under the bare name, not
+                    // found and never compiled: a call jumped to offset 0.
                     let full_name = format!("{}::{}", imp.target_type, method.name);
-                    let idx = self.chunk.functions.len();
-                    self.function_map.insert(full_name.clone(), idx);
-                    self.chunk.functions.push(FunctionEntry {
-                        name: full_name,
-                        arity: method.params.len() as u8,
-                        local_count: 0,
-                        code_start: 0,
-                        code_end: 0,
-                    });
-                    self.compile_fn_def(method);
+                    self.compile_fn_def_as(method, &full_name);
                 }
             }
+            Item::ModDecl(module) => {
+                // The items of a module are not compiled; a call to one of
+                // them would find no function.
+                if module.body.as_ref().is_some_and(|items| !items.is_empty()) {
+                    self.unsupported
+                        .insert("a module with items (`mod name { ... }`)");
+                }
+            }
+            Item::GlobalAsm(_) => {
+                self.unsupported.insert("`global_asm!`");
+            }
+            Item::MacroRulesDef(_) => {
+                self.unsupported.insert("a macro definition");
+            }
             Item::UseDecl(_)
-            | Item::ModDecl(_)
             | Item::TraitDef(_)
             | Item::ExternFn(_)
             | Item::TypeAlias(_)
-            | Item::GlobalAsm(_)
             | Item::EffectDecl(_)
-            | Item::EffectComposition(_)
-            | Item::MacroRulesDef(_) => {
-                // Module/use/trait/extern/type-alias/global_asm/effect/macros handled by pre-processing
+            | Item::EffectComposition(_) => {
+                // Declarations without code of their own. What they name is
+                // unknown to the VM, which says so when it is used.
             }
         }
     }
 
     fn compile_fn_def(&mut self, f: &FnDef) {
-        let func_idx = match self.function_map.get(&f.name) {
+        self.compile_fn_def_as(f, &f.name);
+    }
+
+    /// Compiles the body of `f` into the function registered as `name`.
+    fn compile_fn_def_as(&mut self, f: &FnDef, name: &str) {
+        let func_idx = match self.function_map.get(name) {
             Some(&idx) => idx,
-            None => return, // impl method already registered with full name
+            None => {
+                // Only the functions at the top level and in `impl` blocks
+                // are registered. This one used to be dropped.
+                self.unsupported
+                    .insert("a function declared inside another function");
+                return;
+            }
         };
 
         let saved_locals = std::mem::take(&mut self.locals);
         let saved_depth = self.scope_depth;
         let saved_in_fn = self.in_function;
+        let saved_max = std::mem::take(&mut self.max_locals);
 
         self.scope_depth = 1;
         self.in_function = true;
 
         // Parameters become local variables
         for param in &f.params {
-            self.locals.push(Local {
-                name: param.name.clone(),
-                depth: 1,
-            });
+            self.add_local(&param.name);
         }
 
         let code_start = self.chunk.current_offset();
@@ -183,7 +252,7 @@ impl Compiler {
         self.emit(Op::Return, 0);
 
         let code_end = self.chunk.current_offset();
-        let local_count = self.locals.len() as u32;
+        let local_count = self.max_locals as u32;
 
         // Update function entry
         self.chunk.functions[func_idx].code_start = code_start;
@@ -193,6 +262,7 @@ impl Compiler {
         self.locals = saved_locals;
         self.scope_depth = saved_depth;
         self.in_function = saved_in_fn;
+        self.max_locals = saved_max;
     }
 
     fn compile_enum_def(&mut self, e: &crate::parser::ast::EnumDef) {
@@ -223,13 +293,11 @@ impl Compiler {
             Stmt::Let { name, value, .. } => {
                 self.compile_expr(value);
                 if self.scope_depth > 0 && self.in_function {
-                    // Local variable
-                    self.locals.push(Local {
-                        name: name.clone(),
-                        depth: self.scope_depth,
-                    });
-                    let slot = (self.locals.len() - 1) as u32;
-                    self.emit(Op::SetLocal(slot), 0);
+                    // Local variable: the value goes into its slot and off
+                    // the operand stack. It used to stay there, one more
+                    // each time the `let` ran.
+                    let slot = self.add_local(name);
+                    self.store_local(slot);
                 } else {
                     // Global variable
                     let name_idx = self.chunk.add_name(name);
@@ -254,46 +322,49 @@ impl Compiler {
                 }
                 self.emit(Op::Return, 0);
             }
-            Stmt::Break { value, .. } => {
+            Stmt::Break { value, label, .. } => {
+                if label.is_some() {
+                    self.unsupported.insert("a loop label (`break 'name`)");
+                }
                 if let Some(val) = value {
                     self.compile_expr(val);
                 } else {
                     let idx = self.chunk.add_constant(Value::Null);
                     self.emit(Op::Const(idx), 0);
                 }
-                // Pop locals declared inside loop body before jumping out
-                if let Some(ctx) = self.loop_stack.last() {
-                    let loop_depth = ctx.scope_depth;
-                    let locals_to_pop = self
-                        .locals
-                        .iter()
-                        .rev()
-                        .take_while(|l| l.depth > loop_depth)
-                        .count();
-                    for _ in 0..locals_to_pop {
-                        self.emit(Op::Pop, 0);
-                    }
+                // Only `loop` takes its value from `break`; after a `while`
+                // or `for` the value would stay on the stack.
+                if !self
+                    .loop_stack
+                    .last()
+                    .is_some_and(|ctx| ctx.yields_break_value)
+                {
+                    self.emit(Op::Pop, 0);
                 }
                 let jump_offset = self.emit(Op::Jump(0), 0);
                 if let Some(ctx) = self.loop_stack.last_mut() {
                     ctx.break_patches.push(jump_offset);
                 }
             }
-            Stmt::Continue { .. } => {
-                // Pop locals declared inside loop body before jumping to continue
-                if let Some(ctx) = self.loop_stack.last() {
-                    let loop_depth = ctx.scope_depth;
-                    let target = ctx.continue_target;
-                    let locals_to_pop = self
-                        .locals
-                        .iter()
-                        .rev()
-                        .take_while(|l| l.depth > loop_depth)
-                        .count();
-                    for _ in 0..locals_to_pop {
-                        self.emit(Op::Pop, 0);
+            Stmt::Continue { label, .. } => {
+                if label.is_some() {
+                    self.unsupported.insert("a loop label (`continue 'name`)");
+                }
+                let target = self.loop_stack.last().map(|ctx| ctx.continue_target);
+                match target {
+                    Some(Some(target)) => {
+                        self.emit(Op::Jump(target as u32), 0);
                     }
-                    self.emit(Op::Jump(target as u32), 0);
+                    // A `for` loop: the increment is not compiled yet.
+                    // Jumping to the loop start skipped it, and the loop
+                    // never ended.
+                    Some(None) => {
+                        let jump = self.emit(Op::Jump(0), 0);
+                        if let Some(ctx) = self.loop_stack.last_mut() {
+                            ctx.continue_patches.push(jump);
+                        }
+                    }
+                    None => {}
                 }
             }
             Stmt::Item(item) => self.compile_item(item),
@@ -344,7 +415,7 @@ impl Compiler {
                     UnaryOp::Not => self.emit(Op::Not, 0),
                     UnaryOp::BitNot => self.emit(Op::BitNot, 0),
                     _ => {
-                        // Ref, RefMut, Deref — not supported in VM yet
+                        self.unsupported.insert("a reference (`&`, `&mut`, `*`)");
                         0
                     }
                 };
@@ -405,16 +476,18 @@ impl Compiler {
                 self.chunk.patch_jump(jump_end, end);
             }
             Expr::While {
-                label: _,
+                label,
                 condition,
                 body,
                 ..
             } => {
+                self.note_label(label);
                 let loop_start = self.chunk.current_offset();
                 self.loop_stack.push(LoopContext {
-                    continue_target: loop_start,
+                    continue_target: Some(loop_start),
+                    continue_patches: Vec::new(),
                     break_patches: Vec::new(),
-                    scope_depth: self.scope_depth,
+                    yields_break_value: false,
                 });
 
                 self.compile_expr(condition);
@@ -440,12 +513,14 @@ impl Compiler {
                     self.chunk.patch_jump(patch, after);
                 }
             }
-            Expr::Loop { label: _, body, .. } => {
+            Expr::Loop { label, body, .. } => {
+                self.note_label(label);
                 let loop_start = self.chunk.current_offset();
                 self.loop_stack.push(LoopContext {
-                    continue_target: loop_start,
+                    continue_target: Some(loop_start),
+                    continue_patches: Vec::new(),
                     break_patches: Vec::new(),
-                    scope_depth: self.scope_depth,
+                    yields_break_value: true,
                 });
 
                 self.compile_expr(body);
@@ -463,12 +538,13 @@ impl Compiler {
                 }
             }
             Expr::For {
-                label: _,
+                label,
                 variable,
                 iterable,
                 body,
                 ..
             } => {
+                self.note_label(label);
                 self.compile_for(variable, iterable, body);
             }
             Expr::Match { subject, arms, .. } => {
@@ -493,16 +569,18 @@ impl Compiler {
                 self.emit(Op::NewArray(elements.len() as u32), 0);
             }
             Expr::ArrayRepeat { value, count, .. } => {
-                // Evaluate count at compile time if it's an int literal;
-                // otherwise fall back to emitting a single-element array.
-                let n = if let Expr::Literal {
-                    kind: LiteralKind::Int(n),
-                    ..
-                } = count.as_ref()
-                {
-                    *n as usize
-                } else {
-                    1
+                // The elements are compiled one by one, so the count has
+                // to be a small literal. Any other count gave one element.
+                let n = match count.as_ref() {
+                    Expr::Literal {
+                        kind: LiteralKind::Int(n),
+                        ..
+                    } if (0..=MAX_REPEAT_LITERAL).contains(n) => *n as usize,
+                    _ => {
+                        self.unsupported
+                            .insert("`[value; count]` with a count that is not a small literal");
+                        0
+                    }
                 };
                 for _ in 0..n {
                     self.compile_expr(value);
@@ -521,17 +599,23 @@ impl Compiler {
                 inclusive,
                 ..
             } => {
-                // Compile range as an array for now (for-in will consume it)
-                self.compile_range(start.as_deref(), end.as_deref(), *inclusive);
+                // Only `for` over a range is compiled (in `compile_for`). A
+                // range as a value was an array of its two bounds.
+                let _ = (start, end, inclusive);
+                self.unsupported
+                    .insert("a range used as a value (outside `for ... in a..b`)");
+                let idx = self.chunk.add_constant(Value::Null);
+                self.emit(Op::Const(idx), 0);
             }
-            Expr::Cast { expr, ty, .. } => {
+            Expr::Cast { expr, .. } => {
+                // A cast did nothing: `3.7 as i64` stayed 3.7.
                 self.compile_expr(expr);
-                // Cast is a no-op in the VM for now (runtime types handle it)
-                self.compile_cast(ty);
+                self.unsupported.insert("a cast (`value as Type`)");
             }
             Expr::Try { expr, .. } => {
-                // ? operator — compile expr, let VM handle unwrapping
+                // `?` did nothing: an `Err` went on as a value.
                 self.compile_expr(expr);
+                self.unsupported.insert("the `?` operator");
             }
             Expr::Closure { params, body, .. } => {
                 self.compile_closure(params, body);
@@ -557,34 +641,32 @@ impl Compiler {
                 self.compile_ident(&full);
             }
             Expr::Await { expr, .. } => {
-                // Await is not supported in VM mode; compile inner expr
                 self.compile_expr(expr);
+                self.unsupported.insert("`await`");
             }
             Expr::AsyncBlock { body, .. } => {
-                // Async block not supported in VM mode; compile body
                 self.compile_expr(body);
+                self.unsupported.insert("an `async` block");
             }
             Expr::InlineAsm { .. } => {
-                // Inline assembly is not supported in VM mode
+                self.unsupported.insert("inline assembly (`asm!`)");
             }
             Expr::FString { .. } => {
-                // F-strings are not supported in VM mode
+                self.unsupported.insert("an f-string");
             }
             Expr::HandleEffect { .. } | Expr::ResumeExpr { .. } => {
-                // Effect system is not supported in VM mode
+                self.unsupported
+                    .insert("an effect handler (`handle`, `resume`)");
             }
             Expr::Comptime { body, .. } => {
                 // In VM mode, comptime blocks are compiled normally.
                 self.compile_expr(body);
             }
-            Expr::MacroInvocation { .. } => {
-                // Macro invocations should be expanded before compilation.
+            Expr::MacroInvocation { .. } | Expr::MacroVar { .. } => {
+                self.unsupported.insert("a macro call");
             }
             Expr::Yield { .. } => {
-                // Yield is not supported in VM mode.
-            }
-            Expr::MacroVar { .. } => {
-                // Macro vars are resolved at expansion time, not in VM.
+                self.unsupported.insert("`yield`");
             }
         }
     }
@@ -636,7 +718,10 @@ impl Compiler {
             BinOp::BitXor => Op::BitXor,
             BinOp::Shl => Op::Shl,
             BinOp::Shr => Op::Shr,
-            BinOp::MatMul => Op::Mul, // placeholder
+            BinOp::MatMul => {
+                self.unsupported.insert("the matrix product (`@`)");
+                Op::Mul
+            }
         };
         self.emit(instruction, 0);
     }
@@ -646,6 +731,12 @@ impl Compiler {
         if let Expr::Ident { name, .. } = callee {
             // Check for builtins: print, println
             if name == "print" {
+                if args.len() != 1 {
+                    // The instruction prints one value; the others stayed
+                    // on the stack.
+                    self.unsupported
+                        .insert("`print` or `println` with other than one argument");
+                }
                 for arg in args {
                     self.compile_expr(&arg.value);
                 }
@@ -655,6 +746,12 @@ impl Compiler {
                 return;
             }
             if name == "println" {
+                if args.len() != 1 {
+                    // The instruction prints one value; the others stayed
+                    // on the stack.
+                    self.unsupported
+                        .insert("`print` or `println` with other than one argument");
+                }
                 for arg in args {
                     self.compile_expr(&arg.value);
                 }
@@ -673,16 +770,16 @@ impl Compiler {
         self.emit(Op::Call(args.len() as u8), 0);
     }
 
-    fn compile_method_call(&mut self, receiver: &Expr, method: &str, args: &[CallArg]) {
-        // Compile as: TypeName::method(receiver, args...)
-        // For now, compile receiver + args and use a dynamic dispatch
+    fn compile_method_call(&mut self, receiver: &Expr, _method: &str, args: &[CallArg]) {
+        // There is no instruction for a method call. The code emitted here
+        // read a field with the name of the method, which failed.
+        self.unsupported
+            .insert("a method call (`value.method(...)`)");
         self.compile_expr(receiver);
         for arg in args {
             self.compile_expr(&arg.value);
+            self.emit(Op::Pop, 0);
         }
-        // Push method name and use Call with receiver
-        let name_idx = self.chunk.add_name(method);
-        self.emit(Op::GetField(name_idx), 0); // Will be handled by VM
     }
 
     fn compile_assign(&mut self, target: &Expr, op: &AssignOp, value: &Expr) {
@@ -713,36 +810,44 @@ impl Compiler {
         // Store to target
         match target {
             Expr::Ident { name, .. } => {
+                // The stored value stays on the stack as the value of the
+                // assignment. (Loading it again left a copy behind on every
+                // assignment.)
                 for (i, local) in self.locals.iter().enumerate().rev() {
                     if local.name == *name {
                         self.emit(Op::SetLocal(i as u32), 0);
-                        // Push the value back as the expression result
-                        self.emit(Op::GetLocal(i as u32), 0);
                         return;
                     }
                 }
                 let name_idx = self.chunk.add_name(name);
                 self.emit(Op::SetGlobal(name_idx), 0);
-                self.emit(Op::GetGlobal(name_idx), 0);
-            }
-            Expr::Index { object, index, .. } => {
-                self.compile_expr(object);
-                self.compile_expr(index);
-                self.emit(Op::SetIndex, 0);
-                let idx = self.chunk.add_constant(Value::Null);
-                self.emit(Op::Const(idx), 0);
-            }
-            Expr::Field { object, field, .. } => {
-                self.compile_expr(object);
-                let name_idx = self.chunk.add_name(field);
-                self.emit(Op::SetField(name_idx), 0);
-                let idx = self.chunk.add_constant(Value::Null);
-                self.emit(Op::Const(idx), 0);
             }
             _ => {
-                let idx = self.chunk.add_constant(Value::Null);
-                self.emit(Op::Const(idx), 0);
+                // An element, a field or anything else: the code for these
+                // changed a copy, or failed with a type error.
+                self.unsupported
+                    .insert("an assignment to an element or a field (`a[i] = v`, `p.x = v`)");
             }
+        }
+    }
+
+    /// Records a loop label: the VM has no way to leave an outer loop.
+    fn note_label(&mut self, label: &Option<String>) {
+        if label.is_some() {
+            self.unsupported.insert("a loop label (`'name: while ...`)");
+        }
+    }
+
+    /// Points the `continue` jumps of the innermost loop at the instruction
+    /// that is compiled next.
+    fn patch_continues(&mut self) {
+        let here = self.chunk.current_offset();
+        let patches = match self.loop_stack.last_mut() {
+            Some(ctx) => std::mem::take(&mut ctx.continue_patches),
+            None => return,
+        };
+        for patch in patches {
+            self.chunk.patch_jump(patch, here);
         }
     }
 
@@ -764,23 +869,21 @@ impl Compiler {
 
         self.begin_scope();
         let iter_slot = self.add_local("__iter__");
-        self.emit(Op::SetLocal(iter_slot), 0);
+        self.store_local(iter_slot);
 
         let zero = self.chunk.add_constant(Value::Int(0));
         self.emit(Op::Const(zero), 0);
         let idx_slot = self.add_local("__idx__");
-        self.emit(Op::SetLocal(idx_slot), 0);
+        self.store_local(idx_slot);
 
-        let null = self.chunk.add_constant(Value::Null);
-        self.emit(Op::Const(null), 0);
         let var_slot = self.add_local(variable);
-        self.emit(Op::SetLocal(var_slot), 0);
 
         let loop_start = self.chunk.current_offset();
         self.loop_stack.push(LoopContext {
-            continue_target: loop_start,
+            continue_target: None,
+            continue_patches: Vec::new(),
             break_patches: Vec::new(),
-            scope_depth: self.scope_depth,
+            yields_break_value: false,
         });
 
         // Check: idx < len(iterable)
@@ -795,17 +898,18 @@ impl Compiler {
         self.emit(Op::GetLocal(iter_slot), 0);
         self.emit(Op::GetLocal(idx_slot), 0);
         self.emit(Op::GetIndex, 0);
-        self.emit(Op::SetLocal(var_slot), 0);
+        self.store_local(var_slot);
 
         self.compile_expr(body);
         self.emit(Op::Pop, 0);
 
-        // idx += 1
+        // idx += 1: where `continue` goes on
+        self.patch_continues();
         self.emit(Op::GetLocal(idx_slot), 0);
         let one = self.chunk.add_constant(Value::Int(1));
         self.emit(Op::Const(one), 0);
         self.emit(Op::Add, 0);
-        self.emit(Op::SetLocal(idx_slot), 0);
+        self.store_local(idx_slot);
 
         self.emit(Op::Jump(loop_start as u32), 0);
 
@@ -844,7 +948,7 @@ impl Compiler {
             self.emit(Op::Const(zero), 0);
         }
         let var_slot = self.add_local(variable);
-        self.emit(Op::SetLocal(var_slot), 0);
+        self.store_local(var_slot);
 
         // Compile end value into a hidden local
         if let Some(e) = end {
@@ -854,13 +958,14 @@ impl Compiler {
             self.emit(Op::Const(max), 0);
         }
         let end_slot = self.add_local("__end__");
-        self.emit(Op::SetLocal(end_slot), 0);
+        self.store_local(end_slot);
 
         let loop_start = self.chunk.current_offset();
         self.loop_stack.push(LoopContext {
-            continue_target: loop_start,
+            continue_target: None,
+            continue_patches: Vec::new(),
             break_patches: Vec::new(),
-            scope_depth: self.scope_depth,
+            yields_break_value: false,
         });
 
         // Check: variable < end (or <= for inclusive)
@@ -877,12 +982,13 @@ impl Compiler {
         self.compile_expr(body);
         self.emit(Op::Pop, 0);
 
-        // variable += 1
+        // variable += 1: where `continue` goes on
+        self.patch_continues();
         self.emit(Op::GetLocal(var_slot), 0);
         let one = self.chunk.add_constant(Value::Int(1));
         self.emit(Op::Const(one), 0);
         self.emit(Op::Add, 0);
-        self.emit(Op::SetLocal(var_slot), 0);
+        self.store_local(var_slot);
 
         self.emit(Op::Jump(loop_start as u32), 0);
 
@@ -907,70 +1013,15 @@ impl Compiler {
         self.compile_expr(subject);
 
         let mut end_patches = Vec::new();
-
         for (i, arm) in arms.iter().enumerate() {
-            let is_last = i == arms.len() - 1;
-
-            // Duplicate subject for comparison
-            self.emit(Op::Dup, 0);
-
-            match &arm.pattern {
-                Pattern::Wildcard { .. } | Pattern::Ident { .. } => {
-                    // Always matches — if it's an ident, bind it
-                    if let Pattern::Ident { name, .. } = &arm.pattern {
-                        self.begin_scope();
-                        let slot = self.add_local(name);
-                        self.emit(Op::SetLocal(slot), 0);
-                    } else {
-                        self.emit(Op::Pop, 0); // pop the duplicated subject
-                    }
-                    // Pop original subject
-                    // Swap: remove the subject under the dup
-                    // Actually for wildcard on last arm, just pop dup and compile body
-                    self.emit(Op::Pop, 0); // pop original subject (under the dup we already popped)
-                    // Wait, let me think about this more carefully...
-                    // Stack: [subject, subject_dup]
-                    // Wildcard: pop dup, then pop original, compile body
-                    // No — we Dup'd, so stack is [subject, subject_copy]
-                    // For wildcard: pop the copy (done above), then we still have original
-                    // We need to pop the original before body
-                    self.compile_expr(&arm.body);
-                    if let Pattern::Ident { .. } = &arm.pattern {
-                        self.end_scope();
-                    }
-                    let end_jump = self.emit(Op::Jump(0), 0);
-                    end_patches.push(end_jump);
-                }
-                Pattern::Literal { kind, .. } => {
-                    // Compare with literal
-                    self.compile_literal(kind);
-                    self.emit(Op::Eq, 0);
-                    let next_arm = self.emit(Op::JumpIfFalse(0), 0);
-
-                    self.emit(Op::Pop, 0); // pop subject
-                    self.compile_expr(&arm.body);
-                    let end_jump = self.emit(Op::Jump(0), 0);
-                    end_patches.push(end_jump);
-
-                    let next = self.chunk.current_offset();
-                    self.chunk.patch_jump(next_arm, next);
-
-                    if is_last {
-                        self.emit(Op::Pop, 0); // pop subject if no match
-                        let idx = self.chunk.add_constant(Value::Null);
-                        self.emit(Op::Const(idx), 0);
-                    }
-                }
-                _ => {
-                    // For complex patterns, just pop and use null
-                    self.emit(Op::Pop, 0);
-                    if is_last {
-                        self.emit(Op::Pop, 0);
-                        let idx = self.chunk.add_constant(Value::Null);
-                        self.emit(Op::Const(idx), 0);
-                    }
-                }
+            if arm.guard.is_some() {
+                // The guard was never looked at: the arm always matched.
+                self.unsupported
+                    .insert("a guard in `match` (`pattern if condition`)");
             }
+            // Stack: [subject]. Each arm tests a copy of the subject.
+            self.emit(Op::Dup, 0);
+            self.compile_match_arm(arm, i == arms.len() - 1, &mut end_patches);
         }
 
         let end = self.chunk.current_offset();
@@ -979,29 +1030,63 @@ impl Compiler {
         }
     }
 
-    fn compile_range(&mut self, start: Option<&Expr>, end: Option<&Expr>, _inclusive: bool) {
-        // For now, compile range as a pair of values
-        // The VM will expand it when used in for-in
-        if let Some(s) = start {
-            self.compile_expr(s);
-        } else {
-            let idx = self.chunk.add_constant(Value::Int(0));
-            self.emit(Op::Const(idx), 0);
+    /// Compiles one arm of a `match`. On entry the stack holds the subject
+    /// and a copy of it; an arm that matches removes both and leaves the
+    /// value of its body.
+    fn compile_match_arm(&mut self, arm: &MatchArm, is_last: bool, end_patches: &mut Vec<usize>) {
+        match &arm.pattern {
+            Pattern::Wildcard { .. } => {
+                // Always matches: drop the copy and the subject.
+                self.emit(Op::Pop, 0);
+                self.emit(Op::Pop, 0);
+                self.compile_expr(&arm.body);
+                end_patches.push(self.emit(Op::Jump(0), 0));
+            }
+            Pattern::Ident { name, .. } => {
+                // Always matches: the copy becomes the variable.
+                self.begin_scope();
+                let slot = self.add_local(name);
+                self.store_local(slot);
+                self.emit(Op::Pop, 0); // the subject
+                self.compile_expr(&arm.body);
+                self.end_scope();
+                end_patches.push(self.emit(Op::Jump(0), 0));
+            }
+            Pattern::Literal { kind, .. } => {
+                self.compile_literal(kind);
+                self.emit(Op::Eq, 0);
+                let next_arm = self.emit(Op::JumpIfFalse(0), 0);
+
+                self.emit(Op::Pop, 0); // the subject
+                self.compile_expr(&arm.body);
+                end_patches.push(self.emit(Op::Jump(0), 0));
+
+                let next = self.chunk.current_offset();
+                self.chunk.patch_jump(next_arm, next);
+                if is_last {
+                    self.match_without_arm();
+                }
+            }
+            _ => {
+                // Tuples, enum variants, structs, ranges, alternatives: the
+                // arm used to be skipped, so the next arm (often `_`) ran
+                // instead.
+                self.unsupported
+                    .insert("a `match` pattern other than a literal, a name or `_`");
+                self.emit(Op::Pop, 0);
+                if is_last {
+                    self.match_without_arm();
+                }
+            }
         }
-        if let Some(e) = end {
-            self.compile_expr(e);
-        } else {
-            let idx = self.chunk.add_constant(Value::Int(i64::MAX));
-            self.emit(Op::Const(idx), 0);
-        }
-        // Create a range array [start, start+1, ..., end-1]
-        // This is handled specially by the VM
-        self.emit(Op::NewArray(2), 0); // marker: 2-element array = range bounds
     }
 
-    fn compile_cast(&mut self, _ty: &TypeExpr) {
-        // Cast is mostly a type-system concern; at runtime values are dynamic
-        // No-op for now
+    /// After the last arm: nothing matched. Drops the subject; the `match`
+    /// is `null`.
+    fn match_without_arm(&mut self) {
+        self.emit(Op::Pop, 0);
+        let idx = self.chunk.add_constant(Value::Null);
+        self.emit(Op::Const(idx), 0);
     }
 
     fn compile_closure(&mut self, params: &[ClosureParam], body: &Expr) {
@@ -1038,16 +1123,14 @@ impl Compiler {
         let saved_locals = std::mem::take(&mut self.locals);
         let saved_depth = self.scope_depth;
         let saved_in_fn = self.in_function;
+        let saved_max = std::mem::take(&mut self.max_locals);
 
         self.scope_depth = 1;
         self.in_function = true;
 
         // Add params as locals
         for p in params {
-            self.locals.push(Local {
-                name: p.name.clone(),
-                depth: 1,
-            });
+            self.add_local(&p.name);
         }
         // Captured variables are stored as globals with unique names.
         // Map them so compile_ident resolves them as GetGlobal.
@@ -1060,7 +1143,7 @@ impl Compiler {
         self.compile_expr(body);
         self.emit(Op::Return, 0);
         let code_end = self.chunk.current_offset();
-        let local_count = self.locals.len() as u32;
+        let local_count = self.max_locals as u32;
 
         // Patch the skip jump to after the closure body
         self.chunk.patch_jump(skip_jump, code_end);
@@ -1072,6 +1155,7 @@ impl Compiler {
         self.locals = saved_locals;
         self.scope_depth = saved_depth;
         self.in_function = saved_in_fn;
+        self.max_locals = saved_max;
 
         // Emit code to push the closure value
         let fn_val = Value::Function(FnValue {
@@ -1195,13 +1279,21 @@ impl Compiler {
         }
     }
 
+    /// Declares a local variable in the current scope and returns its slot.
     fn add_local(&mut self, name: &str) -> u32 {
         let slot = self.locals.len() as u32;
         self.locals.push(Local {
             name: name.to_string(),
             depth: self.scope_depth,
         });
+        self.max_locals = self.max_locals.max(self.locals.len());
         slot
+    }
+
+    /// Moves the value on top of the stack into the slot of a local.
+    fn store_local(&mut self, slot: u32) {
+        self.emit(Op::SetLocal(slot), 0);
+        self.emit(Op::Pop, 0);
     }
 
     fn emit(&mut self, op: Op, line: u32) -> usize {

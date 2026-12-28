@@ -5,43 +5,314 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::interpreter::value::{IteratorValue, LayerValue, Value};
-use crate::parser::ast::{CallArg, Expr};
+use crate::interpreter::value::{FnValue, IteratorValue, LayerValue, Value};
+use crate::parser::ast::{CallArg, Expr, TypeExpr};
 use crate::runtime::ml::tensor_ops;
 
+use super::place::Place;
 use super::{EvalError, EvalResult, Interpreter, RuntimeError};
 
+/// Returns `true` for the builtin methods that return their receiver with a
+/// change applied: the ones a program calls for their effect.
+fn returns_changed_receiver(obj: &Value, method: &str) -> bool {
+    matches!(
+        (obj, method),
+        (
+            Value::Array(_),
+            "push" | "insert" | "remove" | "sort" | "reverse" | "rev" | "dedup"
+        ) | (Value::Map(_), "insert" | "remove")
+    )
+}
+
+/// Returns `true` for a method declared with `&mut self`: one that changes
+/// the value it is called on.
+fn changes_self(fv: &FnValue) -> bool {
+    fv.params.first().is_some_and(|p| {
+        p.name == "self" && matches!(p.ty, TypeExpr::Reference { mutable: true, .. })
+    })
+}
+
+/// The software watchdogs of `watchdog_start`.
+///
+/// A watchdog is known by a number. `watchdog_kick` and `watchdog_stop`
+/// used to take the number for the address of the watchdog's flag and
+/// write to it, so any program could write one byte to any address:
+/// `watchdog_kick(4096)` was a crash, and an address inside the
+/// interpreter was a corruption.
+mod watchdog {
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+    use std::time::Duration;
+
+    /// What `watchdog_kick` and `watchdog_stop` set, and the thread reads.
+    struct Flags {
+        kicked: AtomicBool,
+        stopped: AtomicBool,
+    }
+
+    /// The watchdogs that are running, by number.
+    static RUNNING: Mutex<Vec<(i64, Arc<Flags>)>> = Mutex::new(Vec::new());
+
+    /// The number of the next watchdog.
+    static NEXT: AtomicI64 = AtomicI64::new(1);
+
+    fn running() -> MutexGuard<'static, Vec<(i64, Arc<Flags>)>> {
+        // The list is valid whatever a thread that held the lock did.
+        RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes watchdog `id` off the list. `None` when it is not running.
+    fn take(id: i64) -> Option<Arc<Flags>> {
+        let mut list = running();
+        let at = list.iter().position(|(known, _)| *known == id)?;
+        Some(list.swap_remove(at).1)
+    }
+
+    /// Starts a watchdog that must be kicked every `timeout_ms`.
+    pub(super) fn start(timeout_ms: u64) -> i64 {
+        let flags = Arc::new(Flags {
+            kicked: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
+        });
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        running().push((id, Arc::clone(&flags)));
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(timeout_ms));
+                if flags.stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                // A kick sets the flag and this clears it: when it is
+                // already clear, nothing kicked since the last look.
+                if !flags.kicked.swap(false, Ordering::Relaxed) {
+                    eprintln!("[watchdog] TIMEOUT after {timeout_ms}ms — process not responding");
+                    take(id);
+                    break;
+                }
+            }
+        });
+        id
+    }
+
+    /// Kicks watchdog `id`. `false` when it is not running.
+    pub(super) fn kick(id: i64) -> bool {
+        let list = running();
+        match list.iter().find(|(known, _)| *known == id) {
+            Some((_, flags)) => {
+                flags.kicked.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Stops watchdog `id`. `false` when it is not running.
+    pub(super) fn stop(id: i64) -> bool {
+        match take(id) {
+            Some(flags) => {
+                flags.stopped.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 impl Interpreter {
-    /// Evaluates a method call: `obj.method(args)`.
+    /// Evaluates a method call that is used as a value: `obj.method(args)`.
     pub(crate) fn eval_method_call(
         &mut self,
         receiver: &Expr,
         method: &str,
         args: &[CallArg],
     ) -> EvalResult {
-        let obj = self.eval_expr(receiver)?;
+        self.eval_method_call_at(receiver, method, args, false)
+    }
+
+    /// Evaluates a method call. `own_statement` says that the call stands on
+    /// its own (see [`Self::eval_own_statement`]).
+    ///
+    /// The receiver is evaluated together with its place, the variable or
+    /// part of a variable it names, because some methods change their
+    /// receiver:
+    ///
+    /// - a method declared with `&mut self`: the value `self` has when the
+    ///   call ends is stored back into the receiver;
+    /// - `pop` on an array: the receiver loses its last element;
+    /// - the builtin methods that return the changed collection (`push`,
+    ///   `insert`, `remove`, `sort`, `reverse`, `dedup` on an array; `insert`
+    ///   and `remove` on a map), when the call stands on its own: the result
+    ///   is stored back, so `xs.push(v)` means `xs = xs.push(v)`. Used as a
+    ///   value inside a larger expression they leave the receiver unchanged.
+    ///
+    /// A receiver without a place (the result of a call, a literal) is a
+    /// temporary value: only the result of the call is kept.
+    pub(super) fn eval_method_call_at(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        args: &[CallArg],
+        own_statement: bool,
+    ) -> EvalResult {
+        let (obj, place) = self.eval_place_expr(receiver)?;
         let mut arg_vals = Vec::with_capacity(args.len());
         for arg in args {
             arg_vals.push(self.eval_expr(&arg.value)?);
         }
 
-        // Check impl methods first — look up by struct name
+        // A method of an `impl` block.
         if let Value::Struct { name, .. } = &obj {
             let key = (name.clone(), method.to_string());
             if let Some(fv) = self.impl_methods.get(&key).cloned() {
-                // Instance method: prepend receiver as `self` argument
-                let has_self = fv.params.first().is_some_and(|p| p.name == "self");
-                let call_args = if has_self {
-                    let mut all = vec![obj];
-                    all.extend(arg_vals);
-                    all
-                } else {
-                    arg_vals
-                };
-                return self.call_function(&fv, call_args);
+                return self.call_impl_method(&fv, obj, arg_vals, place.as_ref());
             }
         }
 
+        // A `&mut self` method called through a trait object.
+        if let Value::TraitObject { vtable, .. } = &obj {
+            if let Some(fv) = vtable.get(method).filter(|fv| changes_self(fv)).cloned() {
+                return self.call_mut_self_trait_method(&fv, obj, arg_vals, place.as_ref());
+            }
+        }
+
+        // `pop`, and `push` standing on its own, change the array where it
+        // is stored.
+        let mut obj = obj;
+        match (method, arg_vals.len(), &place) {
+            ("pop", 0, _) => {
+                if let Some(items) = obj.take_array() {
+                    return self.pop_in_place(items, place.as_ref());
+                }
+            }
+            ("push", 1, Some(place)) if own_statement => {
+                if let Some(items) = obj.take_array() {
+                    let value = arg_vals.pop().unwrap_or(Value::Null);
+                    return self.push_in_place(items, value, place);
+                }
+            }
+            _ => {}
+        }
+
+        let stores_result = own_statement && returns_changed_receiver(&obj, method);
+        let result = self.call_method_on(obj, method, arg_vals)?;
+        if let (true, Some(place)) = (stores_result, place) {
+            self.write_place(&place, result.clone())?;
+        }
+        Ok(result)
+    }
+
+    /// Calls the impl method `fv` on the struct value `obj`, which was read
+    /// from `place`.
+    ///
+    /// A method declared with `&mut self` works on its own copy of the
+    /// receiver, like every call: the value `self` has when the call ends is
+    /// stored back into `place`.
+    fn call_impl_method(
+        &mut self,
+        fv: &FnValue,
+        obj: Value,
+        arg_vals: Vec<Value>,
+        place: Option<&Place<'_>>,
+    ) -> EvalResult {
+        if fv.params.first().is_none_or(|p| p.name != "self") {
+            // No `self` parameter: an associated function called on a value.
+            return self.call_function(fv, arg_vals);
+        }
+        let mut call_args = Vec::with_capacity(arg_vals.len() + 1);
+        call_args.push(obj);
+        call_args.extend(arg_vals);
+        if !changes_self(fv) {
+            return self.call_function(fv, call_args);
+        }
+        let (result, changed) = self.call_function_keeping(fv, call_args, true)?;
+        if let (Some(place), Some(changed)) = (place, changed) {
+            self.write_place(place, changed)?;
+        }
+        Ok(result)
+    }
+
+    /// Calls the `&mut self` method `fv` on the value inside the trait object
+    /// `object`, which was read from `place`, and stores the object back with
+    /// the value `self` has when the call ends.
+    fn call_mut_self_trait_method(
+        &mut self,
+        fv: &FnValue,
+        object: Value,
+        arg_vals: Vec<Value>,
+        place: Option<&Place<'_>>,
+    ) -> EvalResult {
+        let mut object = object;
+        let Value::TraitObject {
+            trait_name,
+            concrete,
+            concrete_type,
+            vtable,
+        } = &mut object
+        else {
+            return Err(RuntimeError::TypeError("not a trait object".into()).into());
+        };
+        let trait_name = std::mem::take(trait_name);
+        let concrete = std::mem::replace(&mut **concrete, Value::Null);
+        let concrete_type = std::mem::take(concrete_type);
+        let vtable = std::mem::take(vtable);
+        let mut call_args = Vec::with_capacity(arg_vals.len() + 1);
+        call_args.push(concrete);
+        call_args.extend(arg_vals);
+        let (result, changed) = self.call_function_keeping(fv, call_args, true)?;
+        if let (Some(place), Some(changed)) = (place, changed) {
+            let object = Value::TraitObject {
+                trait_name,
+                concrete: Box::new(changed),
+                concrete_type,
+                vtable,
+            };
+            self.write_place(place, object)?;
+        }
+        Ok(result)
+    }
+
+    /// `xs.pop()`: removes the last element of the array `items`, which was
+    /// read from `place`, and returns it; null for an empty array.
+    fn pop_in_place(
+        &mut self,
+        mut items: Arc<Vec<Value>>,
+        place: Option<&Place<'_>>,
+    ) -> EvalResult {
+        // The variable gives up its copy first, so that the array is changed
+        // where it is instead of being copied.
+        if let Some(place) = place {
+            self.write_place(place, Value::Null)?;
+        }
+        let last = Arc::make_mut(&mut items).pop().unwrap_or(Value::Null);
+        if let Some(place) = place {
+            self.write_place(place, Value::Array(items))?;
+        }
+        Ok(last)
+    }
+
+    /// `xs.push(v)` standing on its own: appends `value` to the array
+    /// `items`, which was read from `place`, and returns the array.
+    fn push_in_place(
+        &mut self,
+        mut items: Arc<Vec<Value>>,
+        value: Value,
+        place: &Place<'_>,
+    ) -> EvalResult {
+        // The variable gives up its copy first, so that the array is
+        // extended where it is instead of being copied: appending n
+        // elements one by one then takes O(n) steps, not O(n²).
+        self.write_place(place, Value::Null)?;
+        Arc::make_mut(&mut items).push(value);
+        let array = Value::Array(items);
+        self.write_place(place, array.clone())?;
+        Ok(array)
+    }
+
+    /// Calls `method` on the value `obj` with the evaluated arguments.
+    ///
+    /// Methods of `impl` blocks on struct values are dispatched by the caller
+    /// ([`Self::eval_method_call_at`]); everything else is here.
+    fn call_method_on(&mut self, obj: Value, method: &str, arg_vals: Vec<Value>) -> EvalResult {
         // Trait object dynamic dispatch — look up method in vtable
         if let Value::TraitObject {
             vtable, concrete, ..
@@ -102,32 +373,32 @@ impl Interpreter {
 
         // Iterator methods on collections: .iter()
         if method == "iter" {
-            let iter_val = match obj {
-                Value::Array(arr) => IteratorValue::Array {
-                    items: std::sync::Arc::try_unwrap(arr).unwrap_or_else(|rc| (*rc).clone()),
+            let mut obj = obj;
+            let iter_val = if let Some(items) = obj.take_array_items() {
+                IteratorValue::Array { items, pos: 0 }
+            } else if let Some(text) = obj.take_string() {
+                IteratorValue::Chars {
+                    chars: text.chars().collect(),
                     pos: 0,
-                },
-                Value::Str(s) => IteratorValue::Chars {
-                    chars: s.chars().collect(),
-                    pos: 0,
-                },
-                Value::Map(m) => IteratorValue::Map {
-                    entries: m.into_iter().collect(),
-                    pos: 0,
-                },
-                _ => {
-                    return Err(RuntimeError::TypeError(format!(
-                        "cannot call .iter() on {}",
-                        obj.type_name()
-                    ))
-                    .into());
                 }
+            } else if let Some(entries) = obj.take_map() {
+                IteratorValue::Map {
+                    entries: entries.into_iter().collect(),
+                    pos: 0,
+                }
+            } else {
+                return Err(RuntimeError::TypeError(format!(
+                    "cannot call .iter() on {}",
+                    obj.type_name()
+                ))
+                .into());
             };
             return Ok(Value::Iterator(Arc::new(Mutex::new(iter_val))));
         }
 
         // Iterator combinator/consumer methods
-        if let Value::Iterator(iter_rc) = obj {
+        if let Value::Iterator(iter_rc) = &obj {
+            let iter_rc = Arc::clone(iter_rc);
             return self.eval_iterator_method(iter_rc, method, arg_vals);
         }
 
@@ -153,7 +424,7 @@ impl Interpreter {
                 "unwrap" => {
                     return match variant.as_str() {
                         "Some" | "Ok" => {
-                            Ok(data.as_ref().map(|d| *d.clone()).unwrap_or(Value::Null))
+                            Ok(data.as_ref().map(|d| (**d).clone()).unwrap_or(Value::Null))
                         }
                         "None" => Err(RuntimeError::TypeError(
                             "called unwrap() on None value".into(),
@@ -173,7 +444,7 @@ impl Interpreter {
                 "unwrap_or" => {
                     return match variant.as_str() {
                         "Some" | "Ok" => {
-                            Ok(data.as_ref().map(|d| *d.clone()).unwrap_or(Value::Null))
+                            Ok(data.as_ref().map(|d| (**d).clone()).unwrap_or(Value::Null))
                         }
                         "None" | "Err" => Ok(arg_vals.into_iter().next().unwrap_or(Value::Null)),
                         _ => Err(RuntimeError::TypeError(format!(
@@ -195,8 +466,9 @@ impl Interpreter {
         // deep-cloning. Eliminates O(n) cost per push, which made the chain
         // O(n²) across thousands of `ast = ast.push(...)` calls in the
         // self-host parser.
-        if method == "push" && matches!(obj, Value::Array(_)) && arg_vals.len() == 1 {
-            if let Value::Array(mut a) = obj {
+        let mut obj = obj;
+        if method == "push" && arg_vals.len() == 1 {
+            if let Some(mut a) = obj.take_array() {
                 let v = arg_vals.into_iter().next().unwrap_or(Value::Null);
                 std::sync::Arc::make_mut(&mut a).push(v);
                 return Ok(Value::Array(a));
@@ -267,7 +539,8 @@ impl Interpreter {
             }
             (Value::Str(s), "repeat") => {
                 if let Some(Value::Int(n)) = arg_vals.first() {
-                    Ok(Value::Str(s.repeat(*n as usize)))
+                    let times = super::checked_len("a repeated string", *n, s.len())?;
+                    Ok(Value::Str(s.repeat(times)))
                 } else {
                     Err(
                         RuntimeError::TypeError("repeat() requires an integer argument".into())
@@ -316,21 +589,27 @@ impl Interpreter {
             (Value::Str(s), "parse_int") => match s.trim().parse::<i64>() {
                 Ok(n) => Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Int(n))),
+                    data: Some(std::sync::Arc::new(Value::Int(n))),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("parse error: {}", e)))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "parse error: {}",
+                        e
+                    )))),
                 }),
             },
             (Value::Str(s), "parse_float") => match s.trim().parse::<f64>() {
                 Ok(f) => Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Float(f))),
+                    data: Some(std::sync::Arc::new(Value::Float(f))),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("parse error: {}", e)))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "parse error: {}",
+                        e
+                    )))),
                 }),
             },
             (Value::Str(s), "is_empty") => Ok(Value::Bool(s.is_empty())),
@@ -339,7 +618,7 @@ impl Interpreter {
                     match s.find(needle.as_str()) {
                         Some(pos) => Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(Value::Int(pos as i64))),
+                            data: Some(std::sync::Arc::new(Value::Int(pos as i64))),
                         }),
                         None => Ok(Value::Enum {
                             variant: "None".into(),
@@ -360,7 +639,8 @@ impl Interpreter {
             // String v2 methods (v0.8)
             (Value::Str(s), "pad_left") => {
                 let width = match arg_vals.first() {
-                    Some(Value::Int(n)) => *n as usize,
+                    // A negative width pads nothing.
+                    Some(Value::Int(n)) => super::checked_len("a padded string", (*n).max(0), 4)?,
                     _ => 0,
                 };
                 let pad_char = match arg_vals.get(1) {
@@ -380,7 +660,8 @@ impl Interpreter {
             }
             (Value::Str(s), "pad_right") => {
                 let width = match arg_vals.first() {
-                    Some(Value::Int(n)) => *n as usize,
+                    // A negative width pads nothing.
+                    Some(Value::Int(n)) => super::checked_len("a padded string", (*n).max(0), 4)?,
                     _ => 0,
                 };
                 let pad_char = match arg_vals.get(1) {
@@ -736,8 +1017,8 @@ impl Interpreter {
                 let mut result = Vec::new();
                 for item in a.iter() {
                     let mapped = self.call_value(&func, vec![item.clone()])?;
-                    if let Value::Array(inner) = mapped {
-                        result.extend((*inner).iter().cloned());
+                    if let Value::Array(inner) = &mapped {
+                        result.extend(inner.iter().cloned());
                     } else {
                         result.push(mapped);
                     }
@@ -759,7 +1040,7 @@ impl Interpreter {
                 Ok(Value::array_from_vec(a.iter().skip(n).cloned().collect()))
             }
             (Value::Array(a), "zip") => {
-                if let Some(Value::Array(b)) = arg_vals.into_iter().next() {
+                if let Some(Value::Array(ref b)) = arg_vals.into_iter().next() {
                     let result: Vec<Value> = a
                         .iter()
                         .zip(b.iter())
@@ -783,7 +1064,7 @@ impl Interpreter {
                     if self.call_value(&func, vec![item.clone()])? == Value::Bool(true) {
                         return Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(item.clone())),
+                            data: Some(std::sync::Arc::new(item.clone())),
                         });
                     }
                 }
@@ -805,7 +1086,7 @@ impl Interpreter {
                     if self.call_value(&func, vec![item.clone()])? == Value::Bool(true) {
                         return Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(Value::Int(i as i64))),
+                            data: Some(std::sync::Arc::new(Value::Int(i as i64))),
                         });
                     }
                 }
@@ -923,7 +1204,7 @@ impl Interpreter {
             (Value::Array(a), "first") => match a.first() {
                 Some(v) => Ok(Value::Enum {
                     variant: "Some".into(),
-                    data: Some(Box::new(v.clone())),
+                    data: Some(std::sync::Arc::new(v.clone())),
                 }),
                 None => Ok(Value::Enum {
                     variant: "None".into(),
@@ -933,7 +1214,7 @@ impl Interpreter {
             (Value::Array(a), "last") => match a.last() {
                 Some(v) => Ok(Value::Enum {
                     variant: "Some".into(),
-                    data: Some(Box::new(v.clone())),
+                    data: Some(std::sync::Arc::new(v.clone())),
                 }),
                 None => Ok(Value::Enum {
                     variant: "None".into(),
@@ -958,7 +1239,7 @@ impl Interpreter {
                     match m.get(k) {
                         Some(v) => Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(v.clone())),
+                            data: Some(std::sync::Arc::new(v.clone())),
                         }),
                         None => Ok(Value::Enum {
                             variant: "None".into(),
@@ -998,7 +1279,8 @@ impl Interpreter {
                         got: 1,
                     })
                 })?;
-                if let Value::Str(k) = key {
+                let mut key = key;
+                if let Some(k) = key.take_string() {
                     let mut new_map = m.clone();
                     new_map.insert(k, val);
                     Ok(Value::Map(new_map))
@@ -1061,7 +1343,8 @@ impl Interpreter {
                 Ok(Value::Map(new_map))
             }
             (Value::Map(m), "merge") => {
-                if let Some(Value::Map(other)) = arg_vals.into_iter().next() {
+                let other = arg_vals.into_iter().next().and_then(|mut v| v.take_map());
+                if let Some(other) = other {
                     let mut merged = m.clone();
                     for (k, v) in other {
                         merged.insert(k, v);
@@ -1733,8 +2016,9 @@ impl Interpreter {
         }
     }
 
-    /// Software watchdog — starts a background thread that panics if not kicked within timeout_ms.
-    /// Returns a watchdog ID (i64).
+    /// Software watchdog: starts a background thread that reports, once,
+    /// when the watchdog is not kicked within `timeout_ms`. Returns the
+    /// number of the watchdog, for `watchdog_kick` and `watchdog_stop`.
     pub(super) fn builtin_watchdog_start(&mut self, args: Vec<Value>) -> EvalResult {
         if args.len() != 1 {
             return Err(RuntimeError::ArityMismatch {
@@ -1744,7 +2028,13 @@ impl Interpreter {
             .into());
         }
         let timeout_ms = match &args[0] {
-            Value::Int(n) => *n as u64,
+            Value::Int(n) if *n >= 1 => n.unsigned_abs(),
+            Value::Int(n) => {
+                return Err(RuntimeError::TypeError(format!(
+                    "watchdog_start: the timeout must be at least 1 ms, got {n}"
+                ))
+                .into());
+            }
             _ => {
                 return Err(RuntimeError::TypeError(
                     "watchdog_start: timeout must be integer (ms)".into(),
@@ -1752,84 +2042,34 @@ impl Interpreter {
                 .into());
             }
         };
-        use std::sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        };
-        let alive = Arc::new(AtomicBool::new(true));
-        let alive_clone = alive.clone();
-        let id = Arc::as_ptr(&alive) as i64;
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(std::time::Duration::from_millis(timeout_ms));
-                if !alive_clone.load(Ordering::Relaxed) {
-                    break; // stopped
-                }
-                // If still alive, the watchdog was kicked (reset to true after check)
-                if !alive_clone.swap(false, Ordering::Relaxed) {
-                    // Was already false = not kicked in time
-                    eprintln!("[watchdog] TIMEOUT after {timeout_ms}ms — process not responding");
-                    break;
-                }
-            }
-        });
-        // Store the Arc in a global map so kick/stop can access it
-        self.env
-            .lock()
-            .expect("env lock")
-            .define(format!("__watchdog_{id}"), Value::Int(id));
-        // Store alive flag pointer for kick/stop
-        // We leak the Arc intentionally — it's cleaned up on stop
-        std::mem::forget(alive);
-        Ok(Value::Int(id))
+        Ok(Value::Int(watchdog::start(timeout_ms)))
     }
 
-    /// Kick the watchdog to prevent timeout.
+    /// Kick the watchdog to prevent timeout. `false` when no watchdog with
+    /// this number is running.
     pub(super) fn builtin_watchdog_kick(&self, args: Vec<Value>) -> EvalResult {
-        if args.len() != 1 {
-            return Err(RuntimeError::ArityMismatch {
-                expected: 1,
-                got: args.len(),
-            }
-            .into());
-        }
-        let id = match &args[0] {
-            Value::Int(n) => *n,
-            _ => {
-                return Err(
-                    RuntimeError::TypeError("watchdog_kick: id must be integer".into()).into(),
-                );
-            }
-        };
-        use std::sync::atomic::{AtomicBool, Ordering};
-        // SAFETY: id is a pointer to an Arc<AtomicBool> we leaked in watchdog_start
-        let alive = unsafe { &*(id as *const AtomicBool) };
-        alive.store(true, Ordering::Relaxed);
-        Ok(Value::Bool(true))
+        let id = Self::watchdog_number("watchdog_kick", &args)?;
+        Ok(Value::Bool(watchdog::kick(id)))
     }
 
-    /// Stop the watchdog.
+    /// Stop the watchdog. `false` when no watchdog with this number is
+    /// running.
     pub(super) fn builtin_watchdog_stop(&self, args: Vec<Value>) -> EvalResult {
-        if args.len() != 1 {
-            return Err(RuntimeError::ArityMismatch {
+        let id = Self::watchdog_number("watchdog_stop", &args)?;
+        Ok(Value::Bool(watchdog::stop(id)))
+    }
+
+    /// The one argument of `watchdog_kick` and `watchdog_stop`.
+    fn watchdog_number(builtin: &str, args: &[Value]) -> Result<i64, EvalError> {
+        match args {
+            [Value::Int(id)] => Ok(*id),
+            [_] => Err(RuntimeError::TypeError(format!("{builtin}: id must be integer")).into()),
+            _ => Err(RuntimeError::ArityMismatch {
                 expected: 1,
                 got: args.len(),
             }
-            .into());
+            .into()),
         }
-        let id = match &args[0] {
-            Value::Int(n) => *n,
-            _ => {
-                return Err(
-                    RuntimeError::TypeError("watchdog_stop: id must be integer".into()).into(),
-                );
-            }
-        };
-        use std::sync::atomic::{AtomicBool, Ordering};
-        // SAFETY: id is a pointer to an Arc<AtomicBool> we leaked in watchdog_start
-        let alive = unsafe { &*(id as *const AtomicBool) };
-        alive.store(false, Ordering::Relaxed); // signal thread to exit
-        Ok(Value::Bool(true))
     }
 
     /// Sleep for given milliseconds.

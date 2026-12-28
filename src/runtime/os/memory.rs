@@ -324,6 +324,23 @@ impl MemoryManager {
         Err(MemoryError::InvalidFree { addr })
     }
 
+    /// The range `addr .. addr + size` of the backing store.
+    ///
+    /// The sum is checked. `addr + size` used to wrap around for an address
+    /// near the top of the address space (`mem_read_u32(-1)`), pass the
+    /// bounds test and panic in the slice.
+    fn span(&self, addr: VirtAddr, size: usize) -> Result<std::ops::Range<usize>, MemoryError> {
+        let start = addr.0 as usize;
+        match start.checked_add(size) {
+            Some(end) if end <= self.backing.len() => Ok(start..end),
+            _ => Err(MemoryError::OutOfBounds {
+                addr,
+                size,
+                mem_size: self.backing.len(),
+            }),
+        }
+    }
+
     /// Reads a single byte from the given address.
     pub fn read_u8(&self, addr: VirtAddr) -> Result<u8, MemoryError> {
         let offset = addr.0 as usize;
@@ -353,14 +370,7 @@ impl MemoryManager {
 
     /// Reads a 32-bit unsigned integer (little-endian) from the given address.
     pub fn read_u32(&self, addr: VirtAddr) -> Result<u32, MemoryError> {
-        let offset = addr.0 as usize;
-        if offset + 4 > self.backing.len() {
-            return Err(MemoryError::OutOfBounds {
-                addr,
-                size: 4,
-                mem_size: self.backing.len(),
-            });
-        }
+        let offset = self.span(addr, 4)?.start;
         let bytes: [u8; 4] = self.backing[offset..offset + 4]
             .try_into()
             .expect("slice to [u8; 4] for u32 read after bounds check");
@@ -369,14 +379,7 @@ impl MemoryManager {
 
     /// Writes a 32-bit unsigned integer (little-endian) to the given address.
     pub fn write_u32(&mut self, addr: VirtAddr, value: u32) -> Result<(), MemoryError> {
-        let offset = addr.0 as usize;
-        if offset + 4 > self.backing.len() {
-            return Err(MemoryError::OutOfBounds {
-                addr,
-                size: 4,
-                mem_size: self.backing.len(),
-            });
-        }
+        let offset = self.span(addr, 4)?.start;
         let bytes = value.to_le_bytes();
         self.backing[offset..offset + 4].copy_from_slice(&bytes);
         Ok(())
@@ -384,14 +387,7 @@ impl MemoryManager {
 
     /// Reads a 64-bit unsigned integer (little-endian) from the given address.
     pub fn read_u64(&self, addr: VirtAddr) -> Result<u64, MemoryError> {
-        let offset = addr.0 as usize;
-        if offset + 8 > self.backing.len() {
-            return Err(MemoryError::OutOfBounds {
-                addr,
-                size: 8,
-                mem_size: self.backing.len(),
-            });
-        }
+        let offset = self.span(addr, 8)?.start;
         let bytes: [u8; 8] = self.backing[offset..offset + 8]
             .try_into()
             .expect("slice to [u8; 8] for u64 read after bounds check");
@@ -400,14 +396,7 @@ impl MemoryManager {
 
     /// Writes a 64-bit unsigned integer (little-endian) to the given address.
     pub fn write_u64(&mut self, addr: VirtAddr, value: u64) -> Result<(), MemoryError> {
-        let offset = addr.0 as usize;
-        if offset + 8 > self.backing.len() {
-            return Err(MemoryError::OutOfBounds {
-                addr,
-                size: 8,
-                mem_size: self.backing.len(),
-            });
-        }
+        let offset = self.span(addr, 8)?.start;
         let bytes = value.to_le_bytes();
         self.backing[offset..offset + 8].copy_from_slice(&bytes);
         Ok(())
@@ -415,27 +404,13 @@ impl MemoryManager {
 
     /// Reads a slice of bytes from the given address.
     pub fn read_bytes(&self, addr: VirtAddr, len: usize) -> Result<Vec<u8>, MemoryError> {
-        let offset = addr.0 as usize;
-        if offset + len > self.backing.len() {
-            return Err(MemoryError::OutOfBounds {
-                addr,
-                size: len,
-                mem_size: self.backing.len(),
-            });
-        }
+        let offset = self.span(addr, len)?.start;
         Ok(self.backing[offset..offset + len].to_vec())
     }
 
     /// Writes a slice of bytes to the given address.
     pub fn write_bytes(&mut self, addr: VirtAddr, data: &[u8]) -> Result<(), MemoryError> {
-        let offset = addr.0 as usize;
-        if offset + data.len() > self.backing.len() {
-            return Err(MemoryError::OutOfBounds {
-                addr,
-                size: data.len(),
-                mem_size: self.backing.len(),
-            });
-        }
+        let offset = self.span(addr, data.len())?.start;
         self.backing[offset..offset + data.len()].copy_from_slice(data);
         Ok(())
     }
@@ -481,14 +456,7 @@ impl MemoryManager {
         value: u8,
         count: usize,
     ) -> Result<(), MemoryError> {
-        let offset = addr.0 as usize;
-        if offset + count > self.backing.len() {
-            return Err(MemoryError::OutOfBounds {
-                addr,
-                size: count,
-                mem_size: self.backing.len(),
-            });
-        }
+        let offset = self.span(addr, count)?.start;
         self.backing[offset..offset + count].fill(value);
         Ok(())
     }

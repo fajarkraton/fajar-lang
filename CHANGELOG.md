@@ -2,6 +2,481 @@
 
 All notable changes to Fajar Lang are documented here.
 
+## [Unreleased] — V37 Phase 0: stop silent damage (branch `fix/v37-phase0`)
+
+Repairs from `docs/HONEST_AUDIT_V37.md`, in the order of its Phase 0 table.
+Several of them change what existing programs mean; those are listed under
+**Changed**.
+
+### Fixed
+
+- **0.1 Front end on every path.** `fj run --vm`, `--jit`, `--native`,
+  `--llvm`, `fj build` and `fj build --backend llvm` did not run the analyzer:
+  a program that `fj check` rejects (KE003, SE004, SE007) was compiled and
+  run. All of them now go through one lex, parse, analyze function.
+- **0.2 LLVM backend** (the one FajarOS is built with): compound assignment
+  (`+=` … `>>=`) stored the right-hand side and ignored the operator; `!` on a
+  bool was a bitwise not; a guard on a binding or wildcard match arm was never
+  evaluated; a `let` in a block replaced the outer variable of the same name;
+  a `let` or `match` in a loop grew the stack until it overflowed; integers
+  narrower than 64 bits overwrote their neighbours and lost their sign.
+- **0.3 Parser.** `x => return v` in a `match` was read as `x => v`: the
+  function did not return. `-1` on its own line after a `let` or a call was
+  read as a subtraction from the line before, so a function ending in `-1`
+  returned nothing.
+- **0.3 Bytecode VM.** Negating the smallest `i64` panicked in debug builds;
+  it is an integer overflow (RE009), as in the interpreter (see "Builtins
+  given nonsense" below).
+- **0.4 Interpreter: assignments.** An assignment to a part of a variable
+  deeper than one level (`g[i][j] = v`, `o.inner.v = v`, `ps[i].v = v`,
+  `o.items[0] = v`) changed a copy and dropped it. The value is now stored in
+  the variable. Assigning to an array element no longer copies the array
+  (20,000 assignments in a loop: 5.6 s before, 0.03 s now).
+- **0.4 Interpreter: `&mut self`.** A method declared with `&mut self` worked
+  on a copy of its receiver, so `c.inc()` never changed `c`. The value `self`
+  has when the call ends is stored back, also for a field or an element
+  (`w.counter.inc()`, `cs[1].inc()`) and through a trait object.
+- **0.4 Interpreter: collection methods.** `xs.push(v)`, `xs.insert(i, v)`,
+  `xs.remove(i)`, `xs.sort()`, `xs.reverse()`, `xs.dedup()`, `m.insert(k, v)`
+  and `m.remove(k)` written as statements had no effect. They now update the
+  variable. `xs.pop()` returned the last element without removing it; it
+  removes it.
+- **0.4 Interpreter: scopes.** After `break` or `continue` left a loop body
+  through a statement, the interpreter stayed in the scope of the body: a
+  variable shadowed in the body kept its inner value after the loop, and
+  every `continue` made later variable lookups slower (80,000 iterations did
+  not finish in 30 s).
+- **0.4 Interpreter: closures.** A closure that outlived the block it was
+  created in read its captured variables as `null`.
+- **0.5 `fj fmt`.** The formatter printed the syntax tree, and not all of it:
+  it overwrote files with programs that had lost `pub`, doc comments,
+  `@test`, loop labels, effect declarations and macro bodies, had f-strings
+  unescaped and semicolons stripped, deleted every blank line inside a
+  function, moved comments, and crashed on text outside ASCII. It is replaced
+  by a formatter that keeps every token and comment on its line and changes
+  white space only.
+- **0.6 Analyzer: macro calls.** A macro call was skipped whole. An unknown
+  macro (`bogus!(1)`), an undefined name or a type error in an argument
+  (`assert!(undefined_thing > 0)`) passed `fj check` and failed at run time,
+  and a call that the context forbids went through inside `dbg!(..)` or
+  `assert!(..)` (`zeros` in `@kernel`). The macro name is checked (SE025) and
+  the arguments are checked like any expression.
+- **0.6 Analyzer: `?`.** The operand of `?` was not looked at: `f()?` hid
+  `f`, its arguments and its context, so `@kernel` code could call a
+  `@device` function through one `?`.
+- **0.6 Analyzer: imported files.** A file brought in with `use name` was
+  registered but not checked; only the entry file of a program was analysed.
+  It is analysed in full and its errors are reported at the `use` line with
+  the file name and position (SE026). The file is looked up next to the
+  importing file, where the interpreter loads it from, not in the directory
+  `fj` was started from. Two files that import each other made `fj check`
+  overflow its stack; they are handled.
+- **0.6 Parser: annotations.** `@kernel impl K { .. }`, `@kernel mod m { .. }`
+  and `@kernel trait T { .. }` were accepted and the annotation dropped, so
+  the functions inside were not checked as kernel code. The annotation now
+  applies to every function inside. `@test`, `@noinline`, `@naked`,
+  `@no_mangle` and `@no_vectorize` were dropped on `const fn`, `async fn` and
+  `gen fn`; they are kept.
+
+### Changed
+
+- **0.2** A bare-metal (`--no-std`) LLVM build that contains a method call or
+  an assignment target the backend cannot lower now **fails**. It used to
+  compile the call to the constant `0` and to drop the assignment.
+- **0.3** `=> break` and `=> continue` are accepted as match arms (they were
+  syntax errors).
+- **0.3** At the start of a line, `-`, `*`, `&` and `|` written directly
+  against their operand (`-1`, `*p = v`, `&x`, `|a| a + 1`) start a new
+  statement. Followed by a space they continue the expression from the line
+  before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
+- **0.3** The operand of `return` and `break` must start on the line of the
+  keyword.
+- **0.9 Limits instead of crashes.** Input that is too deep or too large
+  ended `fj` with a host stack overflow or a failed allocation (exit status
+  134), or took all memory of the machine:
+  - Nesting is limited (PE012): the parser allows 256 levels. A
+    parenthesis, a call, an index, a type, an `else if` or an operator of
+    one expression counts for one; a block, an `if`, a loop, a `match` arm
+    or a struct literal for two; a function or a module for four, because
+    their parsing takes that much more stack. So about 250 nested
+    parentheses, 125 nested blocks or 60 nested functions are accepted;
+    the deepest of the 1,253 `.fj` files here and in the FajarOS sources
+    uses 54 levels. At the limit the parser of a debug build uses 6 MB of
+    stack (measured for 35 kinds of nesting). 5,000 nested blocks or a
+    20,000-term `1 + 1 + ...` overflowed the stack of `fj check`, `run`,
+    `fmt`, the REPL and the language server. The parser also stops after
+    100 errors.
+  - Recursion is stopped with RE003 when the stack of the host is used up,
+    not only by the number of calls: a call from deep inside an expression,
+    a few hundred calls deep, ended `fj` with "has overflowed its stack".
+    A thread says how large its stack is with
+    `interpreter::budget::declare_thread_stack`; `fj` does so for its
+    16 MB thread. On a thread that declared nothing only the number of
+    calls is limited, as before.
+  - `for i in a..b` counts through the range. It used to build the whole
+    range first (248 bytes per element: 74 GB for `0..300000000`).
+  - A single value over 2 GiB is RE011: `[v; n]`, a range used as a value,
+    `s.repeat(n)`, a tensor (`zeros`, `ones`, `randn`, `eye`, ...), a
+    derived key, random bytes. A negative count is RE002; it was a Rust
+    panic. `i64::MIN % -1` is RE009; it was a Rust panic.
+  - `fj run --max-memory <MB>` (or `FJ_MAX_MEMORY_MB` for every command)
+    sets a ceiling on the memory a program may hold under the interpreter
+    and the VM. Past it the program ends with RE012. The `fj` binary counts
+    its allocations from the moment a ceiling is set; without one it does
+    not count. (Code compiled by `--native` or `--llvm` is
+    not checked; a quarter above the ceiling its allocations are refused,
+    which ends the process.)
+  - `fj debug --dap` refuses a message that announces more than 64 MiB. It
+    allocated whatever length the header named.
+  - The interpreter fuzz target accepts 64 kB of input (it skipped anything
+    over 4,096 bytes, so it could not reach the crashes above) and runs it
+    on a thread with a declared stack.
+- **0.9 Bytecode VM** (`fj run --vm`). It is experimental and says so on
+  every run. It runs a subset of the language, and what it does not run it
+  now refuses with "not supported by the bytecode VM: <construct>" (exit
+  status 4) instead of compiling it into something else:
+  - Refused: a cast, `?`, a method call, an assignment to an element or a
+    field, a `match` pattern other than a literal, a name or `_`, a `match`
+    guard, a range used as a value, `[v; n]` with a count that is not a
+    small literal, a loop label, a function inside a function, a module
+    with items, `print`/`println` with other than one argument, an
+    f-string, a macro, `await`, `async`, `yield`, inline assembly, an
+    effect handler, `@`. Before: `3.7 as i64` was 3.7, a `match` on a tuple
+    took the `_` arm, a guard was ignored, `[7; n]` had one element, `0..3`
+    was an array of two.
+  - Fixed: a call at the top level ended the program without output and
+    with exit status 0; a function of an `impl` block without `self` was
+    never compiled (a call to it restarted the program until memory ran
+    out); `continue` in a `for` loop never ended; recursion without an end
+    used memory until the process died (now RE003 at 1,024 frames); every
+    executed assignment, `let` and `for` turn left a value on the stack
+    (248 bytes each; a `let` inside an operand overwrote the other
+    operand); integer overflow wrapped and `i64::MIN / -1` was a Rust
+    panic (now RE009, as in the interpreter); an index out of bounds is
+    RE010; `for` over something that is not an array or a string did
+    nothing (now an error); `tuple.0` works.
+  - `vm::run_program` and `vm::run_program_capturing` refuse the same
+    programs (RE008). `Compiler::compile` still compiles without checking;
+    `Compiler::compile_checked` is the checked form.
+- **0.8** Commands that printed a result they had not computed now fail with
+  exit status 4 and `error: ... is not implemented: <what is missing>`:
+  - `fj verify` printed "VERIFIED" for every function and "Memory safety:
+    PASS" from constants. It runs the analyzer, says so, and fails.
+  - `fj bootstrap` printed a fixed PASS and never ran the self-hosted
+    compiler.
+  - `fj audit` printed "0 vulnerabilities found" without an advisory source.
+  - `fj update` printed "Resolved N dependencies" and **overwrote `fj.lock`**
+    with two comment lines. It no longer touches the lock file.
+  - `fj sbom` listed the packages of a `Cargo.lock` under a fixed timestamp.
+  - `fj build --target wasm32-wasi-p2` wrote the same 39 bytes for every
+    program; `fj build --security` could not link (Cranelift) or was ignored
+    (LLVM).
+- **0.8** Commands that reported success for something that did not happen
+  now fail with the real error (exit status 1): `fj install` of a package
+  that is not in the registry (it created an empty directory and printed
+  "Installed ... (stub)"), `fj search` and `fj yank` without a registry
+  (they listed built-in package names, and printed "Yanked ...").
+- **0.8** `fj bench` runs the front end first and fails on a program that
+  does not compile, and fails when a benchmark ends in a run-time error; it
+  used to print a timing for code that never ran. The program is loaded
+  once and a benchmark is a call of its function, so the time no longer
+  includes lexing, parsing and analysing the file.
+- **0.7** `&x`, `&mut x` and `*r` are rejected with SE027 ("references are
+  not implemented"). They passed the borrow checker and then ran in no
+  engine: the interpreter stopped with RE002, the VM dropped the reference
+  (a write through `&mut` was lost), and Cranelift and LLVM took `&x` for
+  the value and `*r` for a load from that address, so checked code ended in
+  a segmentation fault. `&self` and `&mut self` in method declarations are
+  not affected. The borrow rules are still applied. The tutorial's ownership
+  chapter, which taught `&v[0]` and `String::from`, shows what works.
+- **0.6** An annotation or modifier in front of an item that cannot carry it
+  is an error (PE010) instead of being ignored: `@kernel type X = i64`,
+  `@kernel use m`, `@test struct S {}`, `@repr_c impl S {}`.
+- **0.6** New error codes: SE025 (undefined macro) and SE026 (error in an
+  imported file). `analyzer::analyze_with` takes `AnalysisOptions` (strict
+  ownership, known names, source directory); the older entry points remain.
+- **0.5** `fj fmt` no longer joins or splits lines: `fn f() { 1 }` stays on
+  one line. It normalises indentation (4 spaces per open bracket), the
+  spacing around operators, commas and colons, trailing white space and
+  runs of blank lines. The white space around `<`, `>` and `|`, and before a
+  comment at the end of a line, is kept as written.
+- **0.5** Before `fj fmt` writes, the result is compared with the source
+  (tokens, comments, syntax tree). An item that does not pass is kept as
+  written and reported on standard error. A file that is already formatted
+  is not rewritten (`unchanged <file>`). The file is replaced through a
+  temporary file, with its permissions; a symbolic link is written through.
+- **0.5** `src/formatter/pretty.rs` (the old printer, public as
+  `formatter::pretty::Formatter`) is removed. `formatter::format` keeps its
+  signature; `formatter::format_report` also returns the item counts.
+- **0.4** Assigning to a part of a temporary value (`make().v = 1`) is a
+  run-time error (RE007). It used to do nothing.
+- **0.4** `xs = xs.push(v)` and `xs.push(v)` append without copying the array.
+  Used inside a larger expression (`let ys = xs.push(v)`), `push` and the
+  other collection methods still return a new collection and leave the
+  receiver unchanged. See `docs/STDLIB_SPEC.md` §2.2.
+- **0.3** Malformed number literals are errors (LE004) instead of being split
+  into two tokens: `0b102`, `0o18`, `123abc`, and type suffixes such as
+  `42i32`, which the specification showed but which were never implemented.
+  A float literal too large for `f64` (`1e999`) is LE006 instead of infinity.
+
+### CI and toolchain (0.10)
+
+- The toolchain is pinned: `rust-toolchain.toml` names Rust 1.98.1, and
+  every gating CI job uses it (`.github/actions/pinned-rust` fails when
+  another version is active). CI on the floating `stable` had been red
+  since 2026-08-25 without a change in the repository, and the test and
+  audit steps behind the failing lint step never ran.
+- `ci.yml`: lints and tests are separate jobs; the job **CI OK** passes
+  only when every gating job passed and is the one check to require on
+  `main`. The newest stable and nightly compilers run as a canary that
+  does not gate; so do `cargo audit` (it depends on the advisory database),
+  fuzzing (on a dated nightly) and coverage. A red run on `main`, or a red
+  night, opens one issue or adds a comment to the open one.
+- `nightly.yml`: the same pin; `macos-14` (a label GitHub no longer
+  accepts for these jobs) is `macos-latest`. GitHub disables a scheduled
+  workflow after 60 days without a commit: `gh workflow enable nightly.yml`
+  switches it on again.
+- `CONTRIBUTING.md` describes the gate as it is, how to install the hooks
+  and how the pin is raised. It claimed that CI rejects failing pull
+  requests; nothing did, since `main` has no required check. Requiring
+  **CI OK** is a repository setting.
+- `Dockerfile`: builds with the pinned toolchain and copies the
+  directories the build reads (it named Rust 1.87, which cannot build the
+  crate, and left out `examples/`, `patches/` and `benches/`). Not built
+  for this change: no Docker daemon was available.
+
+### Public claims corrected (0.11)
+
+The table "Public claims to correct now" of `docs/HONEST_AUDIT_V37.md`.
+Each statement was changed to what was measured or probed on 2026-12-28,
+or removed.
+
+- **Test totals.** 6,689 library + 3,081 integration (88 files) + 15 doc =
+  9,785 with default features (README, CLAUDE.md, website). The "16,121"
+  and "~17K" counted the library tests twice. The package description,
+  which `fj --help` prints, no longer carries a test count.
+- **Modules.** "40 [x] / 0 [sim] / 0 [f] / 0 [s]" is replaced by the
+  audit's count by reachability: 14 production, 19 partial, 6 test-only,
+  1 dead (CLAUDE.md; the README badge is gone, as is the hand-typed
+  "16K+ CI green" badge).
+- **Context table** (CLAUDE.md §5.3): rebuilt from probes. Five of its
+  eight rows did not reproduce; three named things that do not exist
+  (`String::new()`, `alloc!()`, `irq_register!()`).
+- **Safety** (CLAUDE.md §6.1, §12): "if it compiles, it is safe to deploy",
+  null safety, overflow checking and "no implicit conversions" are marked
+  as the design, with the findings that show what is missing.
+- **Minimum Rust version.** `rust-version` was 1.87, which cannot build
+  the crate. It is 1.90, checked with `cargo check` (default features and
+  `llvm`); `--features native` needs 1.91. Clippy then asked for let-chains
+  and `as_chunks` in old code: both lints are off for the crate
+  (`[lints.clippy]` in Cargo.toml), as `collapsible_if` already was.
+- **Performance** (README, CLAUDE.md §13, docs/BENCHMARKS.md): fibonacci(30)
+  takes 4.7 s in the interpreter, not "~500ms"; 12 ms on both JITs;
+  fibonacci(35) 54 s and 49 ms; a 1M loop 0.43 s. The default binary is
+  18.8 MB, not under 10.
+- **GPU** (README, CLAUDE.md): the `gpu_*` builtins run on the CPU in every
+  released binary; the "3x speedup" had no measurement behind it.
+- **README features**: LTO and PGO do not work (`--lto` fails at the link,
+  `--pgo=generate` aborts); there is no WebAssembly output; `--security`
+  is not implemented; most neural-network layers cannot be called from
+  `.fj`; no program reaches "MNIST 90%+"; the RTOS and IoT modules were
+  removed in April; nRF52 and Raspberry Pi had no code behind them; "GPIO
+  blink" was a simulated toggle; `fj run --native` needs
+  `--features native`.
+- **Hardware** (README, CLAUDE.md): FajarOS Surya is cross-compiled and
+  boots under QEMU; the tracked log shows Linux on the Q6A board, not
+  FajarOS.
+- **Website**: Apache-2.0 instead of MIT, v36.0.0 instead of v21.0.0,
+  current numbers; the "Formal Verification" and "Distributed Runtime"
+  cards, the newsletter form, `cargo install fajar-lang`, the Homebrew and
+  Chocolatey commands and the `curl | sh` line (a script on a domain that
+  is only planned) are removed. `website/status.html`, a page of
+  hand-typed "Operational" badges, is deleted.
+- **Programmes**: `certification/` (a certification programme with exams
+  and proctors) is deleted; CONTRIBUTING.md no longer lists a Discord
+  server, weekly office hours or a monthly spotlight. None of them
+  existed.
+- **Packaging**: the Homebrew and Nix definitions said MIT; they say
+  Apache-2.0. `packaging/README.md` states that nothing there is
+  published. `scripts/check_version_sync.sh` now fails when a package
+  definition or the website names another licence than Cargo.toml, or
+  when the website does not name the current version.
+- The book's installation page and `stdlib/README.md` carry current
+  versions, flags and counts.
+
+Not changed: the editor extensions under `editors/` carry their own MIT
+`LICENSE`; `docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md:91` ("`--vm`
+runs the analyzer") has been true since 0.1.
+
+### After Phase 0: what the audit left open
+
+- **Executables built with LLVM** (`fj build --backend llvm`, `--release`;
+  audit `llvm-10`):
+  - The exit status of a program whose `main` has no return type was
+    whatever the last call left in a register (224, 10, 48). It is 0; a
+    `main` that returns an integer still gives that value. The C runtime
+    now calls an `int main(void)` that the compiler adds.
+  - A build from O1 on with a `match` that becomes a lookup table did not
+    link ("relocation R_X86_64_32S ... can not be used when making a PIE
+    object"). Hosted builds are position independent unless `--reloc`
+    says otherwise.
+  - `fj build --release` and `--lto` did not link on a machine without
+    lld ("collect2: fatal error: cannot find 'ld'"). A program is one
+    module, so the compiler now optimizes it as a whole itself: with
+    `--lto` every function but `main` is private to the module before the
+    optimizer runs. `thin` and `full` do the same. (A bare-metal build
+    with `--lto` still writes bitcode for the linker it is given.)
+  - `--pgo=generate` ended `fj` inside LLVM ("Cannot select: intrinsic
+    %llvm.instrprof.increment"), and `--pgo=use=F` named a pass that does
+    not exist. Both work: the counters are lowered, the program is linked
+    with the LLVM profile runtime and writes a raw profile, and a build
+    with the merged profile carries its counts. Without the profile
+    runtime, or with a profile that cannot be read, the build stops before
+    it compiles and says what is missing.
+  - A build wrote `fj_runtime.c`, `fj_runtime.o` and `<source>.o` next to
+    the source and removed them afterwards, files of the user with those
+    names included. The intermediate files are in a directory of their
+    own under the temporary directory.
+  - CI: the job `engines` builds with `--features native,llvm` and runs
+    the tests that execute programs on every engine. They are compiled
+    out of the default build, and no CI job ran them before.
+- **Deeply nested values** (audit `robustness-security-8`). A list built
+  from an enum (`Cons(1, Cons(2, ...))`) or a chain of structs linked
+  through `Option` is as deep as it is long. At about 4,000 nodes `fj`
+  ended with "has overflowed its stack", and building the list took time
+  that grew with the square of its length, because every read of the list
+  copied all of it.
+  - The payload of an enum value is shared between its copies, as arrays
+    already were. Reading, passing or matching such a value is one step
+    whatever its length. A debug build now builds 300,000 nodes in 2 s;
+    4,000 took a release build 1.6 s.
+  - Copying, dropping, comparing and printing a value recurse for its
+    first 64 levels only and go on with a loop and a list on the heap.
+    Each stays within 256 kB of stack; 100,000 nodes print in 0.7 s.
+  - `Value` now has a destructor, so Rust code can no longer take one
+    apart by a pattern (`Value::Array(a) => a`). `Value::take_array`,
+    `take_array_items`, `take_tuple_items`, `take_map` and `take_string`
+    take the inside of a value instead.
+- **Builtins given nonsense** (audit `robustness-security-6` and
+  `ml-runtime-7`). A builtin answers arguments that make no sense with a
+  value or a run-time error.
+  - *The seven panics of the audit.* Hex text with a character that is not
+    ASCII (`hex_decode_str`, `ed25519_verify` and the other builtins that
+    decode hex) was sliced in the middle of that character.
+    `mem_read_u32(-1)` passed a bounds test whose sum wrapped around; all
+    seven accessors of the simulated memory now check the sum.
+    `attention(0, 0)` divided by zero and `attention(d, h)` with `h` not
+    dividing `d` hit an assertion; `MultiHeadAttention::try_new` reports
+    both. `rl_agent_create` and `diffusion_create` cast a negative size to
+    a length ("capacity overflow").
+  - *A write to any address.* `watchdog_kick(n)` and `watchdog_stop(n)`
+    took `n` for the address of the watchdog's flag and wrote one byte
+    there, so any program, `@safe` included, could write to any address of
+    the interpreter. A watchdog is now a number in a list; a number that no
+    watchdog has is answered with `false`. The watchdog also could not
+    fire: after one period without a kick it took itself for stopped. It
+    now reports the timeout once. `watchdog_start` wants at least 1 ms.
+  - *What a sweep of all builtins found besides.* `-x` and `abs(x)` for
+    the smallest `i64` (the first wrapped around to the same negative
+    number, the second panicked in a debug build): RE009 now, on the
+    interpreter and the VM. `clamp` and `clamp_tensor` with the bounds the
+    wrong way round. Sizes cast from a negative number or too large for
+    one value in `Dense`, `Conv2d` (which also wants a stride of at least
+    1), `xavier`, `tensor_linspace`, `tensor_arange` (which also filled
+    the memory when its step was too small to move on from the start),
+    `const_alloc`, `kv_cache_create`, `load_calibration`,
+    `fajarquant_compare` and `fq_hierarchical_stats` (which looped for
+    ever): RE002 when negative, RE011 when too large, as for `[v; n]`.
+    Overflow in `tensor_workload_hint` and `schedule_ai_task`. An axis
+    without elements in `var_axis`, `std_axis`, `channel_cv` and
+    `topk_indices`; three shapes that differ in `where_tensor`; a tensor
+    that is not a matrix in `tensor_set`.
+  - *The nine panics of `ml-runtime-7`* are among the above, but for one
+    that a method reaches: `Conv2d.forward` on an input with another
+    number of channels, or smaller than the kernel, indexed out of bounds.
+    Both forward passes now check the input first.
+  - *The sweep* is `tests/builtin_sweep.rs`: 539 of the 588 builtins,
+    98,000 calls, in a child process with a memory limit and a time
+    limit. The 49 it does not call are listed there with the reason
+    (network, sleeping, host commands, foreign code, `panic` and `todo`).
+    `Interpreter::builtin_names()` lists the builtins.
+- **Long lines in diagnostics.** A diagnostic echoed the whole source
+  line, and a second line of the same length to underline the error: 180
+  kB for one error in a generated line of 60,000 characters. It now shows
+  160 characters around the error, marks the cuts with `…`, and says at
+  which column of the full line the error is.
+- **What the first CI run of this branch found** (2026-12-28; CI had not
+  run on any of these commits before).
+  - A build with `--features https` did not compile: the https server
+    (`http_start_tls`) still took a string out of a `Value` by a pattern,
+    which the destructor added for deeply nested values forbids. The
+    feature could not be built on the machine where that change was made.
+    It takes the string by reference now, as the plain http server does.
+  - The unit test `l1_target_config_native_detects_cpu` required the host
+    CPU to have a name. LLVM calls a CPU that it does not know `generic`,
+    which is what it called the CPU of one CI runner; the test now accepts
+    any name that is not empty.
+
+### Added
+
+- `tests/cli_frontend_gate.rs`, `tests/llvm_differential.rs`,
+  `tests/engine_differential.rs`, `tests/fmt_cli.rs`: programs run by the
+  real `fj` binary, one memory-capped process per run with a watchdog, on
+  every engine the build contains.
+- `scripts/corpus_diff.py`: compares the parse trees or the diagnostics of two
+  `fj` binaries over every `.fj` file of any number of repositories. Run it
+  before a lexer, parser or analyzer change is merged.
+
+### Known limits (open in the audit)
+
+- Context checks still go by the name of the callee: an alias
+  (`let f = make_tensor`), a pipeline (`5 |> infer`) and a `@device` method
+  reach device code from `@kernel` (audit `types-2`, second half). The type
+  of `expr?` is not derived from its operand yet.
+- The analyzer does not yet require `let mut` for a variable that is changed
+  through an element or field assignment, a `&mut self` method or a collection
+  method written as a statement; only `x = v` is checked (audit `types-3`).
+- The interpreter fixes of 0.4 do not carry over to the other engines: the
+  bytecode VM and the two code generators do not run most programs with
+  struct methods or collection methods, and Cranelift has no block scopes
+  (audit `interp-vm-6`, `cranelift-5`, `cranelift-8`).
+- A `&mut self` method that appends to a field (`self.items.push(v)`) copies
+  that array once per call.
+- The bytecode VM runs a small subset (see 0.9) and may still differ from
+  the interpreter inside that subset; the conformance corpus of Phase 1 is
+  where each engine gets compared program by program. Enum values with a
+  payload, `Some`/`Ok`/`Err` and imported names are unknown to it and end
+  in RE004 at run time.
+- A debug build needs up to 12 MB of stack to run a program nested at the
+  limit (the parser alone up to 6 MB), so a host that runs the library on
+  a thread with less, and does not declare the size of its stack, can
+  still overflow on such input. A map nested in a map thousands of levels
+  deep is copied level by level each time it is read: no crash, but time
+  that grows with the square of the depth.
+- The sweep of the builtins (`tests/builtin_sweep.rs`) calls functions,
+  not methods of values (`s.substring(...)`, `t.reshape(...)`), and it
+  does not call the 49 builtins that reach the network, sleep, start a
+  host command or load foreign code. It passes fixed lists of arguments:
+  what only a longer chain reaches (a layer built with odd sizes and then
+  run) it does not see. A panic that remains ends `fj` with the Rust
+  message and status 1; nothing catches it (audit
+  `robustness-security-6`, the `catch_unwind` part).
+- `tensor_set` changes a copy on the interpreter and returns `null`: the
+  tensor it was given stays as it was.
+- The simulated signing code (`src/package/signing.rs`) and the
+  verification-condition code (`src/verify/`) are still in the library; no
+  command reaches them. Install does not compare the checksum that publish
+  records (audit `tooling-6`). `fj build --lint` still scans a debug dump of
+  the syntax tree (audit `module-honesty-3`).
+- `fj fmt` has no style options: `src/formatter/config.rs` is not connected
+  to it. It does not line up `=>` or `=` in columns and does not wrap long
+  lines.
+
+- An integer literal above `i64::MAX` (decimal or hex) is still accepted and
+  kept as its 64-bit pattern, so it prints and compares as a negative number.
+  The FajarOS kernel relies on this for generated machine-code words; it
+  changes when unsigned 64-bit arithmetic is implemented (audit `types-6`).
+
 ## [v36.0.0] — 2026-05-13 🪓 Compass §5 closure — wasi_p2 + distributed extracted — major
 
 Long-tail subsystems `src/wasi_p2/` and `src/distributed/` extracted

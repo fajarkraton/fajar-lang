@@ -1,0 +1,51 @@
+name: Pinned Rust
+description: >
+  Installs the Rust toolchain that rust-toolchain.toml names and fails if
+  another one is in use. Every job that gates a merge uses this, so that a
+  new compiler or a new lint cannot turn CI red without a change in the
+  repository (HONEST_AUDIT_V37 build-ci-release-1).
+
+inputs:
+  components:
+    description: Components to install.
+    default: rustfmt, clippy
+  targets:
+    description: Extra targets to install (comma-separated).
+    default: ""
+
+outputs:
+  channel:
+    description: The pinned toolchain.
+    value: ${{ steps.pin.outputs.channel }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read rust-toolchain.toml
+      id: pin
+      shell: bash
+      run: |
+        channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+        if [ -z "$channel" ]; then
+          echo "::error::rust-toolchain.toml names no channel"
+          exit 1
+        fi
+        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+    - name: Install Rust ${{ steps.pin.outputs.channel }}
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.pin.outputs.channel }}
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}
+
+    - name: The toolchain in use is the pinned one
+      shell: bash
+      run: |
+        want="${{ steps.pin.outputs.channel }}"
+        got="$(rustc --version | cut -d' ' -f2)"
+        echo "rustc $got (pinned: $want)"
+        if [ "$got" != "$want" ]; then
+          echo "::error::rustc $got is in use, rust-toolchain.toml pins $want"
+          exit 1
+        fi

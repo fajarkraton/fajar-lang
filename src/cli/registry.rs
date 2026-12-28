@@ -296,11 +296,21 @@ pub(crate) fn cmd_publish() -> ExitCode {
 pub(crate) fn cmd_search(query: &str, limit: usize) -> ExitCode {
     use fajar_lang::package::client::format_search_results;
 
-    // Search real registry (falls back to standard packages if no DB)
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".to_string());
     let registry_path = std::path::PathBuf::from(&home).join(".fj").join("registry");
+
+    // Without a registry there is nothing to search. A built-in list of
+    // package names used to be shown instead, with versions that exist
+    // nowhere.
+    if !registry_path.join("registry.db").exists() {
+        eprintln!(
+            "error: no package registry found at {}",
+            registry_path.display()
+        );
+        return ExitCode::from(EXIT_RUNTIME);
+    }
 
     let results =
         match fajar_lang::package::registry_cli::search_registry(query, limit, &registry_path) {
@@ -436,11 +446,13 @@ pub(crate) fn cmd_yank(package: &str, version: &str) -> ExitCode {
         }
     }
 
-    // If we reach here, registry doesn't exist or auth failed
-    eprintln!("warning: no local registry found — yank recorded locally only");
-    println!("Yanked {package} v{version} (version hidden from search, not deleted)");
-    println!("hint: use `fj yank --undo` to reverse this action");
-    ExitCode::SUCCESS
+    // No registry, or it cannot be opened: nothing was yanked. This used to
+    // print "Yanked ..." and exit with status 0.
+    eprintln!(
+        "error: cannot yank {package} v{version}: no package registry found at {}",
+        registry_path.display()
+    );
+    ExitCode::from(EXIT_RUNTIME)
 }
 
 /// Installs a package from the registry.
@@ -477,93 +489,27 @@ pub(crate) fn cmd_install(package: &str, version: Option<&str>, offline: bool) -
             println!("Installed {info}");
         }
         Err(e) => {
-            // Fallback: create directory structure (package not in registry)
-            let packages_dir = target_dir.join(package);
-            if let Err(e2) = std::fs::create_dir_all(&packages_dir) {
-                eprintln!("error: cannot create packages directory: {e2}");
-                return ExitCode::from(EXIT_RUNTIME);
-            }
+            // The package is not in the registry. An empty directory used
+            // to be created and reported as installed.
             let ver_display = version.unwrap_or("latest");
-            eprintln!("warning: registry install failed: {e}");
-            println!("Installed {package} v{ver_display} -> packages/{package}/ (stub)");
+            eprintln!("error: cannot install {package}@{ver_display}: {e}");
+            return ExitCode::from(EXIT_RUNTIME);
         }
     }
     ExitCode::SUCCESS
 }
 
-/// V14 H4.9: Generate SBOM from Cargo.lock dependencies.
-pub(crate) fn cmd_sbom(format: &str, output: Option<&std::path::Path>) -> ExitCode {
-    use fajar_lang::package::sbom::{DepInfo, SbomFormat, generate_sbom};
-
-    let sbom_format = match format {
-        "spdx" => SbomFormat::Spdx,
-        _ => SbomFormat::CycloneDx,
-    };
-
-    // Read project name from fj.toml if available
-    let project_name = std::fs::read_to_string("fj.toml")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("name"))
-                .and_then(|l| l.split('=').nth(1))
-                .map(|v| v.trim().trim_matches('"').to_string())
-        })
-        .unwrap_or_else(|| "fajar-project".to_string());
-
-    // Parse Cargo.lock into dependency list
-    let deps: Vec<DepInfo> = std::fs::read_to_string("Cargo.lock")
-        .ok()
-        .map(|lock| {
-            lock.split("[[package]]")
-                .skip(1)
-                .filter_map(|block| {
-                    let name = block
-                        .lines()
-                        .find(|l| l.starts_with("name"))?
-                        .split('"')
-                        .nth(1)?
-                        .to_string();
-                    let version = block
-                        .lines()
-                        .find(|l| l.starts_with("version"))?
-                        .split('"')
-                        .nth(1)?
-                        .to_string();
-                    let checksum = block
-                        .lines()
-                        .find(|l| l.starts_with("checksum"))
-                        .and_then(|l| l.split('"').nth(1))
-                        .unwrap_or("")
-                        .to_string();
-                    Some(DepInfo {
-                        name,
-                        version,
-                        sha256: checksum,
-                        license: None,
-                        dev_only: false,
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    match generate_sbom(&project_name, &deps, sbom_format) {
-        Ok(json) => {
-            if let Some(path) = output {
-                if std::fs::write(path, &json).is_err() {
-                    eprintln!("error: failed to write SBOM to {}", path.display());
-                    return ExitCode::from(EXIT_RUNTIME);
-                }
-                println!("SBOM written to {}", path.display());
-            } else {
-                println!("{json}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("error: SBOM generation failed: {e}");
-            ExitCode::from(EXIT_RUNTIME)
-        }
-    }
+/// `fj sbom`: not implemented.
+///
+/// The command listed the packages of a `Cargo.lock` in the working
+/// directory, which is the lock file of a Rust project and not where an fj
+/// project keeps its dependencies (`fj.toml`, `fj.lock`), under a fixed
+/// timestamp. A bill of materials with other dependencies than the project
+/// has is worse than none.
+pub(crate) fn cmd_sbom(_format: &str, _output: Option<&std::path::Path>) -> ExitCode {
+    super::util::not_implemented(
+        "fj sbom",
+        "a bill of materials is not built from the dependencies of the project \
+         (fj.toml, fj.lock)",
+    )
 }

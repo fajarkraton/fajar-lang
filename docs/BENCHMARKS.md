@@ -36,12 +36,19 @@ Fajar Lang menyediakan 4 execution backend dengan trade-off berbeda:
 
 ## 3. Execution Benchmarks
 
+> The rows of this table are targets and estimates from the v3.0 plan, not
+> measurements, except the two marked **measured** (2026-12-28, release
+> build with `--features native,llvm`, i9-14900HX under load, whole-process
+> wall time of `fj run`, `fj run --native`, `fj run --llvm`; best of three).
+> The interpreter figure for fibonacci(30) used to read "~500ms".
+
 | Benchmark | Interpreter | Native (Cranelift) | Native (LLVM -O2) |
 |-----------|------------|-------------------:|-------------------:|
 | fibonacci(20) | ~26ms | < 1ms | < 0.5ms |
-| fibonacci(30) | ~500ms | < 5ms | < 2ms |
+| fibonacci(30) **measured** | 4.7 s | 12 ms | 12 ms |
+| fibonacci(35) **measured** | 54 s | 49 ms | 45 ms |
 | factorial(20) | ~10ms | < 0.1ms | < 0.05ms |
-| Loop 1M iterations | ~2s | < 5ms | < 1ms |
+| Loop 1M iterations **measured** | 0.43 s | 10 ms | 11 ms |
 | String concat 10K | ~1s | < 50ms | < 20ms |
 | Array sort 10K | ~2s | < 100ms | < 50ms |
 | Struct creation 100K | ~3s | < 150ms | < 80ms |

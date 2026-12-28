@@ -987,9 +987,14 @@ pub fn hex_decode(hex: &str) -> Result<Vec<u8>, String> {
     if !hex.len().is_multiple_of(2) {
         return Err("odd hex length".to_string());
     }
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|e| format!("{e}")))
+    // Two bytes at a time, not two characters: a slice of the text in the
+    // middle of a character that is not ASCII (`"a\u{e9}1"`) was a panic.
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| {
+            let digits = std::str::from_utf8(pair).map_err(|_| "not a hex digit".to_string())?;
+            u8::from_str_radix(digits, 16).map_err(|e| format!("{e}"))
+        })
         .collect()
 }
 

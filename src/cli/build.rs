@@ -505,6 +505,126 @@ void* fj_rt_alloc(int64_t size) { return malloc((size_t)size); }
 void fj_rt_free(void* ptr, int64_t size) { (void)size; free(ptr); }
 "#;
 
+/// A new, empty directory for the intermediate files of one hosted build.
+#[cfg(feature = "llvm")]
+fn hosted_work_dir() -> std::io::Result<PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("fj-build-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+/// Compiles the C runtime of hosted LLVM programs in `work_dir` and returns
+/// the object, or `None` when the C compiler failed.
+#[cfg(feature = "llvm")]
+fn compile_c_runtime(work_dir: &std::path::Path) -> Option<PathBuf> {
+    let rt_c_path = work_dir.join("fj_runtime.c");
+    let rt_o_path = work_dir.join("fj_runtime.o");
+    if let Err(e) = std::fs::write(&rt_c_path, FJ_LLVM_RUNTIME_C) {
+        eprintln!("warning: cannot write {}: {e}", rt_c_path.display());
+        return None;
+    }
+    let compiled = std::process::Command::new("cc")
+        .args(["-c", "-O2", "-o"])
+        .arg(&rt_o_path)
+        .arg(&rt_c_path)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    compiled.then_some(rt_o_path)
+}
+
+/// Where the profile runtime of LLVM 18 is installed, if it is.
+///
+/// `FJ_LLVM_PROFILE_RT` names the file directly. Otherwise the directories
+/// that the LLVM packages use are searched for
+/// `libclang_rt.profile-<arch>.a` (or `libclang_rt.profile.a` in a
+/// directory named after the target).
+#[cfg(feature = "llvm")]
+fn find_profile_runtime() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os("FJ_LLVM_PROFILE_RT") {
+        let named = PathBuf::from(named);
+        return named.is_file().then_some(named);
+    }
+    let arch = std::env::consts::ARCH;
+    let roots = [
+        "/usr/lib/llvm-18/lib/clang",
+        "/usr/lib/clang",
+        "/usr/local/lib/clang",
+    ];
+    for root in roots {
+        let Ok(versions) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for version in versions.flatten() {
+            let Ok(targets) = std::fs::read_dir(version.path().join("lib")) else {
+                continue;
+            };
+            for target in targets.flatten() {
+                let dir = target.path();
+                let by_arch = dir.join(format!("libclang_rt.profile-{arch}.a"));
+                let by_dir = dir.join("libclang_rt.profile.a");
+                let in_arch_dir = dir
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with(arch));
+                if by_arch.is_file() {
+                    return Some(by_arch);
+                }
+                if in_arch_dir && by_dir.is_file() {
+                    return Some(by_dir);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Checks what `--pgo` needs before anything is compiled. Returns the
+/// profile runtime to link for `--pgo=generate`.
+#[cfg(feature = "llvm")]
+fn pgo_preflight(
+    pgo_mode: &fajar_lang::codegen::llvm::PgoMode,
+    hosted: bool,
+) -> Result<Option<PathBuf>, ExitCode> {
+    use fajar_lang::codegen::llvm::PgoMode;
+    match pgo_mode {
+        PgoMode::None => Ok(None),
+        _ if !hosted => {
+            eprintln!(
+                "error: --pgo is for hosted programs: a bare-metal target has no profile runtime"
+            );
+            Err(ExitCode::from(EXIT_USAGE))
+        }
+        PgoMode::Generate(_) => match find_profile_runtime() {
+            Some(runtime) => Ok(Some(runtime)),
+            None => {
+                eprintln!(
+                    "error: --pgo=generate needs the LLVM profile runtime (libclang_rt.profile), \
+                     which was not found"
+                );
+                eprintln!(
+                    "hint: install it (Debian/Ubuntu: libclang-rt-18-dev), or name the file in FJ_LLVM_PROFILE_RT"
+                );
+                Err(ExitCode::from(EXIT_USAGE))
+            }
+        },
+        PgoMode::Use(profile) => {
+            if std::path::Path::new(profile).is_file() {
+                Ok(None)
+            } else {
+                eprintln!("error: cannot read the profile '{profile}' given to --pgo=use=");
+                eprintln!(
+                    "hint: build with --pgo=generate, run the program, then: llvm-profdata merge -o <file> <raw profiles>"
+                );
+                Err(ExitCode::from(EXIT_USAGE))
+            }
+        }
+    }
+}
+
 /// Builds a Fajar Lang program to a native object/binary via LLVM backend.
 #[cfg(feature = "llvm")]
 #[allow(clippy::too_many_arguments, unused_variables)]
@@ -536,6 +656,14 @@ pub(crate) fn cmd_build_llvm(
     if verbose && is_bare_metal {
         eprintln!("[verbose] Bare-metal mode: target={target_str}, no_std={no_std}");
     }
+    #[cfg(feature = "native")]
+    let is_user_target = target.as_ref().is_some_and(|t| t.is_user_mode);
+    #[cfg(not(feature = "native"))]
+    let is_user_target = false;
+    // A hosted build makes an executable for the system `fj` runs on; the
+    // other kind is linked by a linker script (a kernel, a user program
+    // for it).
+    let hosted = !(is_bare_metal || is_user_target);
 
     let source = match read_source(path) {
         Ok(s) => s,
@@ -543,42 +671,16 @@ pub(crate) fn cmd_build_llvm(
     };
     let filename = path.display().to_string();
 
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
+    // Lex, parse, analyze: the shared front end (semantic checking before
+    // LLVM codegen).
+    let super::util::CheckedProgram {
+        source,
+        filename,
+        program,
+    } = match super::util::check_source(source, filename) {
+        Ok(checked) => checked,
+        Err(code) => return code,
     };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze (semantic checking before LLVM codegen)
-    if let Err(errors) = fajar_lang::analyzer::analyze(&program) {
-        let hard_errors: Vec<_> = errors.iter().filter(|e| !e.is_warning()).collect();
-        if !hard_errors.is_empty() {
-            for e in &errors {
-                FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-        // Print warnings but don't fail
-        for e in errors.iter().filter(|e| e.is_warning()) {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-    }
 
     // Initialize LLVM native target
     if let Err(e) = fajar_lang::codegen::llvm::LlvmCompiler::init_native_target() {
@@ -609,6 +711,13 @@ pub(crate) fn cmd_build_llvm(
 
     // Configure target (V12 Sprint L1)
     let reloc_mode = match fajar_lang::codegen::llvm::LlvmRelocMode::parse_from(reloc) {
+        // Current systems link executables as position independent. Code
+        // with absolute addresses (the lookup table of a `match`, from O1
+        // on) then does not link: "relocation R_X86_64_32S ... can not be
+        // used when making a PIE object".
+        Ok(fajar_lang::codegen::llvm::LlvmRelocMode::Default) if hosted => {
+            fajar_lang::codegen::llvm::LlvmRelocMode::Pic
+        }
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
@@ -661,6 +770,10 @@ pub(crate) fn cmd_build_llvm(
     if verbose && pgo_mode.is_enabled() {
         eprintln!("[verbose] PGO mode: {:?}", pgo_mode);
     }
+    let profile_runtime = match pgo_preflight(&pgo_mode, hosted) {
+        Ok(runtime) => runtime,
+        Err(code) => return code,
+    };
     compiler.set_pgo_mode(pgo_mode.clone());
 
     if let Err(e) = compiler.compile_program(&program) {
@@ -668,8 +781,19 @@ pub(crate) fn cmd_build_llvm(
         return ExitCode::from(EXIT_COMPILE);
     }
 
-    // Optimize (LTO-aware if enabled)
-    if lto_mode.is_enabled() {
+    if hosted {
+        if let Err(e) = compiler.add_hosted_entry() {
+            eprintln!("codegen error: {e}");
+            return ExitCode::from(EXIT_COMPILE);
+        }
+    }
+
+    // Optimize. The program is one module, so for a hosted executable
+    // link-time optimization is done here, in the compiler: every function
+    // but `main` becomes private to the module before the optimizer runs.
+    // (It used to write bitcode for lld, which most machines do not have.)
+    let bitcode_for_linker = lto_mode.is_enabled() && !hosted;
+    if bitcode_for_linker {
         if verbose {
             eprintln!("[verbose] LTO mode: {:?} (pre-link optimization)", lto_mode);
         }
@@ -677,13 +801,33 @@ pub(crate) fn cmd_build_llvm(
             eprintln!("error: LLVM LTO optimization failed: {e}");
             return ExitCode::from(EXIT_COMPILE);
         }
-    } else if let Err(e) = compiler.optimize() {
-        eprintln!("error: LLVM optimization failed: {e}");
-        return ExitCode::from(EXIT_COMPILE);
+    } else {
+        if lto_mode.is_enabled() {
+            compiler.internalize_for_whole_program();
+        }
+        if let Err(e) = compiler.optimize() {
+            eprintln!("error: LLVM optimization failed: {e}");
+            return ExitCode::from(EXIT_COMPILE);
+        }
     }
 
-    // Emit object file (or bitcode for LTO)
-    let obj_path = if lto_mode.is_enabled() {
+    // The files of a hosted build go to a directory of their own. They used
+    // to be written next to the source and removed afterwards, a
+    // `fj_runtime.c` or `<source>.o` of the user included.
+    let work_dir = if hosted {
+        match hosted_work_dir() {
+            Ok(dir) => Some(dir),
+            Err(e) => {
+                eprintln!("error: cannot create a directory for the build: {e}");
+                return ExitCode::from(EXIT_COMPILE);
+            }
+        }
+    } else {
+        None
+    };
+
+    // Emit object file (or bitcode for a linker that does LTO)
+    let obj_path = if bitcode_for_linker {
         let bc_path = path.with_extension("bc");
         if !compiler.emit_bitcode(&bc_path) {
             eprintln!("error: failed to emit LLVM bitcode for LTO");
@@ -696,7 +840,10 @@ pub(crate) fn cmd_build_llvm(
         }
         bc_path
     } else {
-        let obj_path = path.with_extension("o");
+        let obj_path = match &work_dir {
+            Some(dir) => dir.join("program.o"),
+            None => path.with_extension("o"),
+        };
         if let Err(e) = compiler.emit_object(&obj_path) {
             eprintln!("error: {e}");
             return ExitCode::from(EXIT_COMPILE);
@@ -713,11 +860,7 @@ pub(crate) fn cmd_build_llvm(
         }
     });
 
-    #[cfg(feature = "native")]
-    let is_user_target = target.as_ref().is_some_and(|t| t.is_user_mode);
-    #[cfg(not(feature = "native"))]
-    let is_user_target = false;
-    if is_bare_metal || is_user_target {
+    if !hosted {
         // ── Bare-metal / user-mode build pipeline ─────────────────────
         // Requires `native` feature for linker script + startup generation.
         #[cfg(not(feature = "native"))]
@@ -925,20 +1068,10 @@ pub(crate) fn cmd_build_llvm(
             }
         }
     } else {
-        // ── Hosted build pipeline (original path) ─────────────────────
-        let rt_c_path = obj_path.with_file_name("fj_runtime.c");
-        let rt_o_path = obj_path.with_file_name("fj_runtime.o");
-        std::fs::write(&rt_c_path, FJ_LLVM_RUNTIME_C).unwrap_or_else(|e| {
-            eprintln!("warning: cannot write runtime.c: {e}");
-        });
-        let rt_compiled = std::process::Command::new("cc")
-            .args(["-c", "-O2", "-o"])
-            .arg(&rt_o_path)
-            .arg(&rt_c_path)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !rt_compiled {
+        // ── Hosted build pipeline ─────────────────────────────────────
+        let work_dir = work_dir.unwrap_or_else(|| obj_path.with_file_name(""));
+        let rt_o_path = compile_c_runtime(&work_dir);
+        if rt_o_path.is_none() {
             eprintln!(
                 "warning: failed to compile fj_runtime.c — linking may fail for programs using println/print"
             );
@@ -946,27 +1079,13 @@ pub(crate) fn cmd_build_llvm(
 
         let mut link_cmd = std::process::Command::new(linker_override.unwrap_or("cc"));
         link_cmd.arg(&obj_path);
-        if rt_compiled {
-            link_cmd.arg(&rt_o_path);
+        if let Some(rt_o_path) = &rt_o_path {
+            link_cmd.arg(rt_o_path);
         }
         link_cmd.arg("-o").arg(&bin_path).arg("-lm");
-
-        // PGO linker flags
-        if pgo_mode.is_generate() {
-            link_cmd.arg("-fprofile-generate");
-        }
-
-        // LTO linker flags
-        if lto_mode.is_enabled() {
-            let lto_flag = match lto_mode {
-                fajar_lang::codegen::llvm::LtoMode::Thin => "-flto=thin",
-                fajar_lang::codegen::llvm::LtoMode::Full => "-flto",
-                fajar_lang::codegen::llvm::LtoMode::None => "",
-            };
-            if !lto_flag.is_empty() {
-                link_cmd.arg(lto_flag);
-            }
-            link_cmd.arg("-fuse-ld=lld");
+        // An instrumented program writes its profile through this library.
+        if let Some(profile_runtime) = &profile_runtime {
+            link_cmd.arg(profile_runtime);
         }
 
         if cfg!(target_os = "macos") {
@@ -976,13 +1095,16 @@ pub(crate) fn cmd_build_llvm(
         }
         let status = link_cmd.status();
 
-        // Cleanup
-        let _ = std::fs::remove_file(&obj_path);
-        let _ = std::fs::remove_file(&rt_c_path);
-        let _ = std::fs::remove_file(&rt_o_path);
+        // Cleanup. FJ_EMIT_IR asks for the IR, which is written next to the
+        // object: keep the directory then, and say where it is.
+        if std::env::var("FJ_EMIT_IR").is_ok() {
+            eprintln!("note: intermediate files kept in {}", work_dir.display());
+        } else {
+            let _ = std::fs::remove_dir_all(&work_dir);
+        }
 
         let lto_suffix = if lto_mode.is_enabled() {
-            format!(", LTO={lto}")
+            ", LTO in the compiler".to_string()
         } else {
             String::new()
         };
@@ -1124,27 +1246,15 @@ pub(crate) fn cmd_build_native(
         }
     };
 
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
+    // Lex, parse and analyze. Until V37 this path went from the parser straight
+    // to code generation, so context isolation, type checking, immutability
+    // and ownership did not exist for binaries built with the default backend
+    // (HONEST_AUDIT_V37 Phase 0.1).
+    let super::util::CheckedProgram { program, .. } =
+        match super::util::check_source(source, filename) {
+            Ok(checked) => checked,
+            Err(code) => return code,
+        };
 
     // Determine output paths
     let stem = path

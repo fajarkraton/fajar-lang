@@ -158,7 +158,47 @@ pub enum ParseError {
         /// Source span.
         span: Span,
     },
+
+    /// Code nested more deeply than the parser accepts (PE012).
+    #[error(
+        "[PE012] nesting too deep at {line}:{col}: more than {limit} levels \
+         — split the expression or move inner blocks into functions"
+    )]
+    TooDeeplyNested {
+        /// The limit that was exceeded.
+        limit: usize,
+        /// Line number.
+        line: u32,
+        /// Column number.
+        col: u32,
+        /// Source span.
+        span: Span,
+    },
 }
+
+/// How deeply code may be nested: blocks, parentheses, calls, types,
+/// patterns, `else if` chains, and the operators of one expression
+/// (`a + b + c + ...` nests once per operator).
+///
+/// Everything that walks the syntax tree does so by recursion: the
+/// analyzer, the interpreter, the code generators. Without a limit, source
+/// with a few thousand levels ended `fj check`, `fj run`, the REPL and the
+/// language server with a host stack overflow (HONEST_AUDIT_V37
+/// robustness-security-7, frontend-12). The limit is about eight times the
+/// deepest nesting in this repository and in the FajarOS kernel, and small
+/// enough for a thread with a 2 MB stack.
+pub const MAX_NESTING_DEPTH: usize = 256;
+
+/// Levels that a function or a module takes on top of its body: nested
+/// functions and modules use about three times the stack of a nested
+/// expression (measured in a debug build: 64 kB a function, 22 kB a
+/// parenthesis).
+pub(crate) const ITEM_NESTING_LEVELS: usize = 3;
+
+/// How many errors the parser collects before it stops. Recovery after an
+/// error is a guess; on input that is not Fajar Lang at all it produced one
+/// error per token.
+pub const MAX_PARSE_ERRORS: usize = 100;
 
 // ═══════════════════════════════════════════════════════════════════════
 // Public API
@@ -212,6 +252,89 @@ struct Parser {
     pending_stmts: Vec<Stmt>,
     /// V19: True when parsing a macro_rules! body — enables `$x` as MacroVar.
     in_macro_body: bool,
+    /// Levels of nesting entered and not yet left (see [`MAX_NESTING_DEPTH`]).
+    depth: usize,
+    /// Depth of the deepest expression completed inside the expression that
+    /// is being parsed.
+    sub_depth: usize,
+    /// Depth of the expression that `parse_expr_inner` has just returned.
+    expr_depth: usize,
+}
+
+/// The modifiers that can stand in front of a function.
+#[derive(Debug, Default, Clone, Copy)]
+struct FnModifiers {
+    is_test: bool,
+    should_panic: bool,
+    is_ignored: bool,
+    no_inline: bool,
+    naked: bool,
+    no_mangle: bool,
+    no_vectorize: bool,
+}
+
+impl FnModifiers {
+    /// Returns `true` when at least one modifier was written.
+    fn any(&self) -> bool {
+        self.is_test
+            || self.should_panic
+            || self.is_ignored
+            || self.no_inline
+            || self.naked
+            || self.no_mangle
+            || self.no_vectorize
+    }
+
+    /// Sets the modifiers on `fndef`.
+    fn apply(&self, fndef: &mut FnDef) {
+        fndef.is_test = self.is_test;
+        fndef.should_panic = self.should_panic;
+        fndef.is_ignored = self.is_ignored;
+        fndef.no_inline = self.no_inline;
+        fndef.naked = self.naked;
+        fndef.no_mangle = self.no_mangle;
+        fndef.no_vectorize = self.no_vectorize;
+    }
+}
+
+/// Returns `true` for the annotations that name an execution context.
+fn is_context_annotation(annotation: &Annotation) -> bool {
+    matches!(
+        annotation.name.as_str(),
+        "kernel" | "device" | "safe" | "unsafe" | "npu" | "gpu"
+    )
+}
+
+/// Gives every function in `functions` that has no annotation of its own
+/// the annotation of the `impl` or `trait` block around it.
+fn inherit_annotation(functions: &mut [FnDef], annotation: Option<&Annotation>) {
+    let Some(annotation) = annotation else {
+        return;
+    };
+    for function in functions {
+        if function.annotation.is_none() {
+            function.annotation = Some(annotation.clone());
+        }
+    }
+}
+
+/// Gives every function in `items`, also inside `impl` blocks, traits and
+/// nested modules, the annotation of the module around them, unless it has
+/// one of its own.
+fn inherit_annotation_in_items(items: &mut [Item], annotation: Option<&Annotation>) {
+    for item in items {
+        match item {
+            Item::FnDef(function) => inherit_annotation(std::slice::from_mut(function), annotation),
+            Item::ImplBlock(block) => inherit_annotation(&mut block.methods, annotation),
+            Item::TraitDef(def) => inherit_annotation(&mut def.methods, annotation),
+            Item::ModDecl(module) => {
+                if let Some(inner) = module.body.as_mut() {
+                    inherit_annotation_in_items(inner, annotation);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Parser {
@@ -223,6 +346,51 @@ impl Parser {
             errors: Vec::new(),
             pending_stmts: Vec::new(),
             in_macro_body: false,
+            depth: 0,
+            sub_depth: 0,
+            expr_depth: 0,
+        }
+    }
+
+    // ── Nesting depth ──────────────────────────────────────────────────
+
+    /// Enters one more level of nesting (PE012 past [`MAX_NESTING_DEPTH`]).
+    /// Every successful call is paired with [`Self::leave`].
+    pub(super) fn enter(&mut self) -> Result<(), ParseError> {
+        self.enter_levels(1)
+    }
+
+    /// Leaves the level of nesting entered with [`Self::enter`].
+    pub(super) fn leave(&mut self) {
+        self.leave_levels(1);
+    }
+
+    /// Enters `levels` levels at once. A construct whose parsing takes more
+    /// stack per level than an expression does (a function, a module, a
+    /// struct literal) counts for more than one, so that the limit bounds
+    /// the stack the parser uses and not only a count.
+    /// Every successful call is paired with [`Self::leave_levels`].
+    pub(super) fn enter_levels(&mut self, levels: usize) -> Result<(), ParseError> {
+        if self.depth + levels > MAX_NESTING_DEPTH {
+            return Err(self.too_deeply_nested());
+        }
+        self.depth += levels;
+        Ok(())
+    }
+
+    /// Leaves the levels entered with [`Self::enter_levels`].
+    pub(super) fn leave_levels(&mut self, levels: usize) {
+        self.depth = self.depth.saturating_sub(levels);
+    }
+
+    /// The error for nesting past the limit, at the current token.
+    pub(super) fn too_deeply_nested(&self) -> ParseError {
+        let token = self.peek();
+        ParseError::TooDeeplyNested {
+            limit: MAX_NESTING_DEPTH,
+            line: token.line,
+            col: token.col,
+            span: token.span,
         }
     }
 
@@ -406,6 +574,51 @@ impl Parser {
         }
     }
 
+    /// Returns `true` when the current token, of kind `kind`, is a prefix
+    /// operator that starts a new statement.
+    ///
+    /// `-`, `*`, `&` and `|` are infix operators and prefix operators
+    /// (negation, dereference, reference, closure parameters). When one of
+    /// them is the first token on its line and is written directly against
+    /// the token after it (`-1`, `*p = v`, `&x`, `|a| a + 1`), it is the prefix
+    /// form and the previous statement has ended. Followed by whitespace
+    /// (`- b`, `| FLAG`) it is the infix form and continues the expression
+    /// from the line before.
+    ///
+    /// Without this rule a function that ends in `-1` after a `let` returned
+    /// nothing, because the line was read as `let a = <value> - 1`.
+    fn at_line_leading_prefix_operator(&self, kind: &TokenKind) -> bool {
+        if !matches!(
+            kind,
+            TokenKind::Minus | TokenKind::Star | TokenKind::Amp | TokenKind::Pipe
+        ) {
+            return false;
+        }
+        let token = self.peek();
+        token.line > self.prev_line() && token.span.end == self.peek_at(1).span.start
+    }
+
+    /// Returns `true` when the operand of a `return` or `break` on line
+    /// `keyword_line` follows: the next token is on that line and does not
+    /// close the construct the keyword is in.
+    ///
+    /// The operand must start on the line of the keyword. Otherwise the next
+    /// statement, or the next arm of a `match` (commas between arms are
+    /// optional), would be taken for the operand.
+    fn operand_follows_on_line(&self, keyword_line: u32) -> bool {
+        let next = self.peek();
+        !self.at_eof()
+            && next.line == keyword_line
+            && !matches!(
+                next.kind,
+                TokenKind::Semi
+                    | TokenKind::RBrace
+                    | TokenKind::Comma
+                    | TokenKind::RParen
+                    | TokenKind::RBracket
+            )
+    }
+
     // ── Program ────────────────────────────────────────────────────────
 
     /// Parses the entire program.
@@ -414,10 +627,21 @@ impl Parser {
         let mut items = Vec::new();
 
         while !self.at_eof() {
+            // An item that failed may have left the counters anywhere.
+            self.depth = 0;
+            self.sub_depth = 0;
             match self.parse_item_or_stmt() {
                 Ok(item) => items.push(item),
                 Err(e) => {
+                    // Past the nesting limit there is nothing sensible to
+                    // resume at, and a file with this many errors is not
+                    // helped by more of them.
+                    let stop = matches!(e, ParseError::TooDeeplyNested { .. })
+                        || self.errors.len() + 1 >= MAX_PARSE_ERRORS;
                     self.errors.push(e);
+                    if stop {
+                        break;
+                    }
                     self.synchronize();
                 }
             }
@@ -463,31 +687,25 @@ impl Parser {
         // V29.P1: @noinline joins this modifier group — it stacks with
         // primary context annotations like @kernel, matching the pattern
         // used by @test/@should_panic/@ignore.
-        let mut is_test = false;
-        let mut should_panic = false;
-        let mut is_ignored = false;
-        let mut no_inline = false;
-        let mut naked = false;
-        let mut no_mangle = false;
-        let mut no_vectorize = false;
+        let mut modifiers = FnModifiers::default();
         let annotation;
         loop {
             match self.peek_kind() {
                 TokenKind::AtTest => {
                     self.advance();
-                    is_test = true;
+                    modifiers.is_test = true;
                 }
                 TokenKind::AtShouldPanic => {
                     self.advance();
-                    should_panic = true;
+                    modifiers.should_panic = true;
                 }
                 TokenKind::AtIgnore => {
                     self.advance();
-                    is_ignored = true;
+                    modifiers.is_ignored = true;
                 }
                 TokenKind::AtNoInline => {
                     self.advance();
-                    no_inline = true;
+                    modifiers.no_inline = true;
                 }
                 TokenKind::AtNaked => {
                     // FAJAROS_100PCT_FJ_PLAN Phase 6 (Gap G-B):
@@ -497,7 +715,7 @@ impl Parser {
                     // annotations like @unsafe / @kernel (matches @noinline
                     // pattern). Codegen reads fndef.naked flag.
                     self.advance();
-                    naked = true;
+                    modifiers.naked = true;
                 }
                 TokenKind::AtNoMangle => {
                     // FAJAROS_100PCT_FJ_PLAN Phase 7 (Gap G-C):
@@ -506,7 +724,7 @@ impl Parser {
                     // bare method name instead of `Type__method`.
                     // Stacks with primary annotations (modifier pattern).
                     self.advance();
-                    no_mangle = true;
+                    modifiers.no_mangle = true;
                 }
                 TokenKind::AtNoVectorize => {
                     // FAJAROS_100PCT_FJ_PLAN Phase 4.D follow-up
@@ -516,7 +734,7 @@ impl Parser {
                     // Phase 4.1 recipe). Codegen reads fndef.no_vectorize
                     // and emits no-implicit-float + target-features=-avx,-sse.
                     self.advance();
-                    no_vectorize = true;
+                    modifiers.no_vectorize = true;
                 }
                 _ => {
                     // Try non-modifier annotation (only one allowed)
@@ -526,16 +744,16 @@ impl Parser {
             }
         }
 
+        // `@test`, `@naked` and the other function modifiers, and a context
+        // annotation in front of an item that cannot carry one, used to be
+        // accepted and dropped: the code under `@kernel impl` was then not
+        // checked as kernel code.
+        self.reject_misplaced_annotations(&modifiers, annotation.as_ref())?;
+
         match self.peek_kind() {
             TokenKind::Fn => {
                 let mut fndef = self.parse_fn_def(is_pub, annotation)?;
-                fndef.is_test = is_test;
-                fndef.should_panic = should_panic;
-                fndef.is_ignored = is_ignored;
-                fndef.no_inline = no_inline;
-                fndef.naked = naked;
-                fndef.no_mangle = no_mangle;
-                fndef.no_vectorize = no_vectorize;
+                modifiers.apply(&mut fndef);
                 fndef.doc_comment = doc_comment;
                 Ok(Item::FnDef(fndef))
             }
@@ -545,10 +763,7 @@ impl Parser {
                     && self.tokens[self.pos + 1].kind == TokenKind::Fn
                 {
                     let mut fndef = self.parse_fn_def(is_pub, annotation)?;
-                    fndef.is_test = is_test;
-                    fndef.should_panic = should_panic;
-                    fndef.is_ignored = is_ignored;
-                    fndef.no_inline = no_inline;
+                    modifiers.apply(&mut fndef);
                     fndef.doc_comment = doc_comment;
                     Ok(Item::FnDef(fndef))
                 } else {
@@ -562,10 +777,7 @@ impl Parser {
                     && self.tokens[self.pos + 1].kind == TokenKind::Fn
                 {
                     let mut fndef = self.parse_fn_def(is_pub, annotation)?;
-                    fndef.is_test = is_test;
-                    fndef.should_panic = should_panic;
-                    fndef.is_ignored = is_ignored;
-                    fndef.no_inline = no_inline;
+                    modifiers.apply(&mut fndef);
                     fndef.doc_comment = doc_comment;
                     Ok(Item::FnDef(fndef))
                 } else {
@@ -592,11 +804,13 @@ impl Parser {
             TokenKind::Impl => {
                 let mut ib = self.parse_impl_block()?;
                 ib.doc_comment = doc_comment;
+                inherit_annotation(&mut ib.methods, annotation.as_ref());
                 Ok(Item::ImplBlock(ib))
             }
             TokenKind::Trait => {
                 let mut td = self.parse_trait_def(is_pub)?;
                 td.doc_comment = doc_comment;
+                inherit_annotation(&mut td.methods, annotation.as_ref());
                 Ok(Item::TraitDef(td))
             }
             TokenKind::Effect => self.parse_effect_item(is_pub),
@@ -605,6 +819,7 @@ impl Parser {
                 if matches!(self.peek_at(1).kind, TokenKind::Fn) {
                     self.advance(); // consume `const`/`comptime`
                     let mut fd = self.parse_fn_def(is_pub, annotation)?;
+                    modifiers.apply(&mut fd);
                     fd.is_const = true;
                     fd.doc_comment = doc_comment;
                     Ok(Item::FnDef(fd))
@@ -713,7 +928,13 @@ impl Parser {
                 Ok(Item::StaticDef(sd))
             }
             TokenKind::Use => Ok(Item::UseDecl(self.parse_use_decl()?)),
-            TokenKind::Mod => Ok(Item::ModDecl(self.parse_mod_decl()?)),
+            TokenKind::Mod => {
+                let mut module = self.parse_mod_decl()?;
+                if let Some(items) = module.body.as_mut() {
+                    inherit_annotation_in_items(items, annotation.as_ref());
+                }
+                Ok(Item::ModDecl(module))
+            }
             TokenKind::Extern => Ok(Item::ExternFn(self.parse_extern_fn(annotation)?)),
             TokenKind::Type => Ok(Item::TypeAlias(self.parse_type_alias(is_pub)?)),
             _ => {
@@ -741,6 +962,46 @@ impl Parser {
                 Ok(Item::Stmt(stmt))
             }
         }
+    }
+
+    /// Rejects modifiers and annotations in front of an item that cannot
+    /// carry them (PE010). The parser stands on the keyword of the item.
+    ///
+    /// - `@test`, `@should_panic`, `@ignore`, `@noinline`, `@naked`,
+    ///   `@no_mangle` and `@no_vectorize` belong to functions.
+    /// - `impl`, `trait` and `mod` take a context annotation (`@kernel`,
+    ///   `@device`, `@safe`, `@unsafe`, `@npu`, `@gpu`), which then applies
+    ///   to every function inside; no other annotation.
+    /// - `use`, `type` and `effect` take none.
+    fn reject_misplaced_annotations(
+        &self,
+        modifiers: &FnModifiers,
+        annotation: Option<&Annotation>,
+    ) -> Result<(), ParseError> {
+        let token = self.peek();
+        let is_fn = match &token.kind {
+            TokenKind::Fn => true,
+            TokenKind::Gen | TokenKind::Async | TokenKind::Const | TokenKind::Comptime => {
+                matches!(self.peek_at(1).kind, TokenKind::Fn)
+            }
+            _ => false,
+        };
+        let misplaced = match &token.kind {
+            _ if modifiers.any() && !is_fn => true,
+            TokenKind::Impl | TokenKind::Trait | TokenKind::Mod => {
+                annotation.is_some_and(|a| !is_context_annotation(a))
+            }
+            TokenKind::Use | TokenKind::Type | TokenKind::Effect => annotation.is_some(),
+            _ => false,
+        };
+        if misplaced {
+            return Err(ParseError::InvalidAnnotation {
+                line: token.line,
+                col: token.col,
+                span: token.span,
+            });
+        }
+        Ok(())
     }
 
     /// Tries to parse an annotation (`@kernel`, etc.). Returns `None` if no annotation.
@@ -959,6 +1220,571 @@ mod tests {
             Item::Stmt(Stmt::Expr { expr, .. }) => *expr,
             _ => panic!("expected expression statement, got {:?}", item),
         }
+    }
+
+    /// Helper: the statements and the tail expression of the first function.
+    fn fn_body(source: &str) -> (Vec<Stmt>, Option<Box<Expr>>) {
+        match first_item(source) {
+            Item::FnDef(f) => match *f.body {
+                Expr::Block { stmts, expr, .. } => (stmts, expr),
+                other => panic!("expected a block body, got {other:?}"),
+            },
+            other => panic!("expected a function, got {other:?}"),
+        }
+    }
+
+    /// Helper: the arms of the `match` that is the first statement of the
+    /// first function.
+    fn first_match_arms(source: &str) -> Vec<MatchArm> {
+        let (stmts, tail) = fn_body(source);
+        let first = match stmts.into_iter().next() {
+            Some(Stmt::Expr { expr, .. }) => Some(expr),
+            Some(other) => panic!("expected an expression statement, got {other:?}"),
+            None => tail,
+        };
+        match first.map(|e| *e) {
+            Some(Expr::Match { arms, .. }) => arms,
+            other => panic!("expected a match, got {other:?}"),
+        }
+    }
+
+    /// Helper: the single statement of the block `expr`, which must have no
+    /// tail expression.
+    fn only_stmt(expr: &Expr) -> &Stmt {
+        match expr {
+            Expr::Block {
+                stmts, expr: None, ..
+            } if stmts.len() == 1 => &stmts[0],
+            other => panic!("expected a block with one statement, got {other:?}"),
+        }
+    }
+
+    // ── V37 Phase 0.3: return / break / continue as expressions ────────
+    //
+    // HONEST_AUDIT_V37 frontend-2: `X => return v` was parsed as the bare
+    // expression `v`, so the function did not return.
+
+    #[test]
+    fn return_in_a_match_arm_is_kept_as_a_return_statement() {
+        let arms = first_match_arms(
+            "fn f(x: i64) -> i64 {\n    match x {\n        0 => return 100,\n        _ => {}\n    }\n    7\n}",
+        );
+        match only_stmt(&arms[0].body) {
+            Stmt::Return {
+                value: Some(value), ..
+            } => assert!(
+                matches!(
+                    **value,
+                    Expr::Literal {
+                        kind: LiteralKind::Int(100),
+                        ..
+                    }
+                ),
+                "{value:?}"
+            ),
+            other => panic!("expected `return 100`, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn return_without_a_value_in_a_match_arm_is_kept_as_a_return_statement() {
+        let arms = first_match_arms(
+            "fn f(x: i64) {\n    match x {\n        0 => return,\n        _ => {}\n    }\n}",
+        );
+        assert!(
+            matches!(only_stmt(&arms[0].body), Stmt::Return { value: None, .. }),
+            "{:?}",
+            arms[0].body
+        );
+    }
+
+    #[test]
+    fn break_and_continue_are_accepted_as_match_arm_bodies() {
+        let arms = first_match_arms(
+            "fn f(i: i64) {\n    match i {\n        3 => continue,\n        6 => break,\n        _ => {}\n    }\n}",
+        );
+        assert!(
+            matches!(only_stmt(&arms[0].body), Stmt::Continue { .. }),
+            "{:?}",
+            arms[0].body
+        );
+        assert!(
+            matches!(only_stmt(&arms[1].body), Stmt::Break { .. }),
+            "{:?}",
+            arms[1].body
+        );
+    }
+
+    #[test]
+    fn bare_return_break_and_continue_end_a_match_arm_at_the_end_of_the_line() {
+        // Commas between arms are optional, so the next arm must not be
+        // taken for the operand of `return` or `break`.
+        let arms = first_match_arms(
+            "fn f(i: i64) {\n    match i {\n        1 => return\n        2 => break\n        3 => continue\n        _ => {}\n    }\n}",
+        );
+        assert_eq!(arms.len(), 4, "{arms:?}");
+        assert!(
+            matches!(only_stmt(&arms[0].body), Stmt::Return { value: None, .. }),
+            "{:?}",
+            arms[0].body
+        );
+        assert!(
+            matches!(only_stmt(&arms[1].body), Stmt::Break { value: None, .. }),
+            "{:?}",
+            arms[1].body
+        );
+        assert!(
+            matches!(only_stmt(&arms[2].body), Stmt::Continue { .. }),
+            "{:?}",
+            arms[2].body
+        );
+    }
+
+    #[test]
+    fn a_return_value_must_start_on_the_line_of_the_return() {
+        let (stmts, tail) = fn_body("fn f() {\n    return\n    5\n}");
+        assert!(
+            matches!(stmts.as_slice(), [Stmt::Return { value: None, .. }]),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Literal {
+                    kind: LiteralKind::Int(5),
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_return_value_on_the_line_of_the_return_is_its_operand() {
+        let (stmts, _) = fn_body("fn f() -> i64 {\n    return 5\n}");
+        assert!(
+            matches!(stmts.as_slice(), [Stmt::Return { value: Some(_), .. }]),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
+    fn the_smallest_i64_is_one_literal() {
+        // 9223372036854775808 alone is one above the largest i64; negated it
+        // is the smallest. No engine should have to negate it at run time.
+        let expr = parse_expr_ok("-9223372036854775808");
+        assert!(
+            matches!(
+                expr,
+                Expr::Literal {
+                    kind: LiteralKind::Int(i64::MIN),
+                    ..
+                }
+            ),
+            "{expr:?}"
+        );
+    }
+
+    // ── V37 Phase 0.9: nesting depth (robustness-security-7, frontend-12) ─
+
+    /// Helper: the errors of `source`, which must not parse.
+    ///
+    /// The parser runs on a thread with an 8 MB stack: what a test thread
+    /// has in CI, and half of what `fj` gives itself. The limit must stop
+    /// the parser well before that, in a debug build too; if it does not,
+    /// this thread overflows and the message names it.
+    fn nesting_errors(source: &str) -> Vec<ParseError> {
+        let source = source.to_string();
+        std::thread::Builder::new()
+            .name("parser-nesting-on-8MB".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || {
+                let tokens = tokenize(&source).expect("the source must lex");
+                parse(tokens).expect_err("the source must be rejected")
+            })
+            .expect("spawn")
+            .join()
+            .expect("the parser must not panic")
+    }
+
+    /// Helper: asserts that `source` is rejected with PE012, once.
+    fn assert_too_deep(source: &str) {
+        let errors = nesting_errors(source);
+        assert_eq!(errors.len(), 1, "one error is enough: {}", errors.len());
+        assert!(
+            matches!(errors[0], ParseError::TooDeeplyNested { limit, .. } if limit == MAX_NESTING_DEPTH),
+            "{:?}",
+            errors[0]
+        );
+    }
+
+    /// `count` copies of `open`, then `middle`, then `count` copies of
+    /// `close`.
+    fn nested(open: &str, middle: &str, close: &str, count: usize) -> String {
+        format!("{}{middle}{}", open.repeat(count), close.repeat(count))
+    }
+
+    #[test]
+    fn nesting_past_the_limit_is_an_error_for_every_kind_of_nesting() {
+        let n = 5_000;
+        let in_main = |body: String| format!("fn main() {{ {body} }}");
+        for source in [
+            // expressions
+            format!("let x = {}", nested("(", "1", ")", n)),
+            format!("let x = {}", nested("[", "1", "]", n)),
+            format!("let x = {}", nested("(1, ", "1", ")", n)),
+            format!("let x = {}", nested("f(", "1", ")", n)),
+            format!("let x = {}", nested("f(|a| ", "1", ")", n)),
+            format!("let x = {}", nested("P { v: ", "1", " }", n)),
+            format!("let x = {}1", "-".repeat(n)),
+            format!("let x = {}true", "!".repeat(n)),
+            format!("let f = {}a", "|a| ".repeat(n)),
+            // blocks and control flow
+            in_main(nested("{ ", "x", " }", n)),
+            in_main(nested("if c > 0 { ", "x", " }", n)),
+            in_main(nested("while k < 1 { ", "x", " }", n)),
+            in_main(nested("for i in 0..1 { ", "x", " }", n)),
+            in_main(nested("loop { ", "x", " }", n)),
+            in_main(nested("match c { _ => { ", "x", " } }", n)),
+            format!(
+                "fn f(c: i64) -> i64 {{ if c == 0 {{ 0 }}{} else {{ 1 }} }}",
+                " else if c == 1 { 1 }".repeat(n)
+            ),
+            // items
+            nested("fn f() { ", "let x = 1", " }", n),
+            nested("mod m { ", "let x = 1", " }", n),
+            format!("impl A {{ {} }}", nested("fn f() { ", "1", " }", n)),
+            // types and patterns
+            format!("fn f(x: {}) {{}}", nested("[", "i64", "]", n)),
+            format!("fn f(x: {}) {{}}", nested("[", "i64", "; 2]", n)),
+            format!("fn f(x: {}) {{}}", nested("Option<", "i64", ">", n)),
+            format!("fn f(x: {}) {{}}", nested("fn(", "i64", ") -> i64", n)),
+            format!(
+                "fn f(t: i64) {{ match t {{ {} => 1 }} }}",
+                nested("(", "_", ",)", n)
+            ),
+        ] {
+            assert_too_deep(&source);
+        }
+    }
+
+    #[test]
+    fn a_long_chain_of_operators_counts_as_nesting() {
+        // The tree of `1 + 1 + 1 + ...` is as deep as the chain is long.
+        assert_too_deep(&format!("let x = 1{}", " + 1".repeat(20_000)));
+        assert_too_deep(&format!("let x = a{}", ".b".repeat(20_000)));
+        assert_too_deep(&format!("let x = a{}", "[0]".repeat(20_000)));
+        assert_too_deep(&format!("let x = a{}", " |> f".repeat(20_000)));
+    }
+
+    #[test]
+    fn nesting_below_the_limit_is_accepted() {
+        let within = MAX_NESTING_DEPTH / 2 - 8;
+        for source in [
+            format!("let x = {}1{}", "(".repeat(within), ")".repeat(within)),
+            format!("let x = 1{}", " + 1".repeat(MAX_NESTING_DEPTH - 8)),
+            format!(
+                "fn main() {}",
+                "{ ".repeat(within / 2) + &"} ".repeat(within / 2)
+            ),
+        ] {
+            let tokens = tokenize(&source).unwrap();
+            assert!(parse(tokens).is_ok(), "{}...", &source[..40]);
+        }
+    }
+
+    #[test]
+    fn the_parser_stops_after_a_hundred_errors() {
+        // One stray token per statement: recovery resumes after each `;`.
+        let errors = nesting_errors(&");\n".repeat(5_000));
+        assert_eq!(errors.len(), MAX_PARSE_ERRORS);
+    }
+
+    // ── V37 Phase 0.6: annotations and modifiers (frontend-5) ──────────
+    //
+    // Modifiers were dropped on `const`, `async` and `gen` functions, and a
+    // context annotation in front of `impl`, `trait` or `mod` was dropped,
+    // so the functions inside were checked as ordinary code.
+
+    /// Helper: the first item as a function definition.
+    fn first_fn(source: &str) -> FnDef {
+        match first_item(source) {
+            Item::FnDef(f) => f,
+            other => panic!("expected a function, got {other:?}"),
+        }
+    }
+
+    /// Helper: the context annotation of a function, by name.
+    fn context_of(f: &FnDef) -> Option<&str> {
+        f.annotation.as_ref().map(|a| a.name.as_str())
+    }
+
+    #[test]
+    fn function_modifiers_reach_const_async_and_generator_functions() {
+        for source in [
+            "@test const fn t() -> i64 { 1 }",
+            "@test async fn t() -> i64 { 1 }",
+            "@test gen fn t() -> i64 { 1 }",
+        ] {
+            assert!(first_fn(source).is_test, "{source}");
+        }
+        let f = first_fn("@no_mangle @noinline @no_vectorize async fn a() {}");
+        assert!(f.no_mangle && f.no_inline && f.no_vectorize, "{f:?}");
+        let f = first_fn("@should_panic @ignore @naked const fn c() {}");
+        assert!(
+            f.should_panic && f.is_ignored && f.naked && f.is_const,
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_context_annotation_on_an_impl_block_reaches_its_methods() {
+        let item =
+            first_item("@kernel impl K {\n    fn a(&self) {}\n    @device fn b(&self) {}\n}");
+        let Item::ImplBlock(block) = item else {
+            panic!("expected an impl block");
+        };
+        assert_eq!(context_of(&block.methods[0]), Some("kernel"));
+        // An annotation of its own wins.
+        assert_eq!(context_of(&block.methods[1]), Some("device"));
+    }
+
+    #[test]
+    fn a_context_annotation_on_a_trait_reaches_its_methods() {
+        let item = first_item("@device trait T {\n    fn a(&self) -> i64 { 1 }\n}");
+        let Item::TraitDef(def) = item else {
+            panic!("expected a trait");
+        };
+        assert_eq!(context_of(&def.methods[0]), Some("device"));
+    }
+
+    #[test]
+    fn a_context_annotation_on_a_module_reaches_every_function_inside() {
+        let item = first_item(
+            "@kernel mod drv {\n    fn a() {}\n    impl K {\n        fn b(&self) {}\n    }\n    mod inner {\n        fn c() {}\n    }\n}",
+        );
+        let Item::ModDecl(module) = item else {
+            panic!("expected a module");
+        };
+        let items = module.body.expect("a module body");
+        let Item::FnDef(a) = &items[0] else {
+            panic!("expected fn a");
+        };
+        let Item::ImplBlock(block) = &items[1] else {
+            panic!("expected impl K");
+        };
+        let Item::ModDecl(inner) = &items[2] else {
+            panic!("expected mod inner");
+        };
+        let Some([Item::FnDef(c)]) = inner.body.as_deref() else {
+            panic!("expected fn c");
+        };
+        assert_eq!(context_of(a), Some("kernel"));
+        assert_eq!(context_of(&block.methods[0]), Some("kernel"));
+        assert_eq!(context_of(c), Some("kernel"));
+    }
+
+    #[test]
+    fn an_impl_block_without_an_annotation_leaves_its_methods_alone() {
+        let item = first_item("impl K {\n    fn a(&self) {}\n}");
+        let Item::ImplBlock(block) = item else {
+            panic!("expected an impl block");
+        };
+        assert_eq!(context_of(&block.methods[0]), None);
+    }
+
+    #[test]
+    fn misplaced_annotations_and_modifiers_are_rejected() {
+        for source in [
+            "@test struct S { n: i64 }",
+            "@naked const MAX: i64 = 1",
+            "@test impl S {\n    fn f(&self) {}\n}",
+            "@repr_c impl S {\n    fn f(&self) {}\n}",
+            "@kernel type X = i64",
+            "@kernel use helper",
+            "@test use helper",
+        ] {
+            let errors = parse_err(source);
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| matches!(e, ParseError::InvalidAnnotation { .. })),
+                "{source}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn annotations_that_were_valid_are_still_accepted() {
+        for source in [
+            "@kernel fn k() {}",
+            "pub @repr_c struct P { x: i64 }",
+            "@test @should_panic fn t() {}",
+            "@kernel const fn c() -> i64 { 1 }",
+            "@unsafe impl S {\n    fn f(&self) {}\n}",
+        ] {
+            let tokens = tokenize(source).unwrap();
+            assert!(parse(tokens).is_ok(), "{source}");
+        }
+    }
+
+    // ── V37 Phase 0.3: a line that starts with a prefix operator ───────
+    //
+    // HONEST_AUDIT_V37 frontend-3: `-`, `*`, `&` and `|` at the start of a
+    // line were taken as binary operators and glued the line onto the
+    // previous statement. Written directly against their operand they are
+    // prefix operators and start a new statement; followed by a space they
+    // continue the expression, as before.
+
+    #[test]
+    fn a_negative_literal_on_its_own_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn g() -> i64 {\n    let a = 5\n    -1\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Literal { kind: LiteralKind::Int(5), .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Unary {
+                    op: UnaryOp::Neg,
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_negative_literal_after_a_call_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn g() -> i64 {\n    count()\n    -1\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Expr { expr, .. }] if matches!(**expr, Expr::Call { .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Unary {
+                    op: UnaryOp::Neg,
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_dereference_at_the_start_of_a_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn h(p: i64, b: i64) {\n    let a = b\n    *p = a\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }] if matches!(**value, Expr::Ident { .. })
+            ),
+            "{stmts:?}"
+        );
+        match tail.as_deref() {
+            Some(Expr::Assign { target, .. }) => assert!(
+                matches!(
+                    **target,
+                    Expr::Unary {
+                        op: UnaryOp::Deref,
+                        ..
+                    }
+                ),
+                "{target:?}"
+            ),
+            other => panic!("expected an assignment through `*p`, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_reference_at_the_start_of_a_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn r(b: i64) {\n    let a = b\n    &a\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }] if matches!(**value, Expr::Ident { .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(
+                tail.as_deref(),
+                Some(Expr::Unary {
+                    op: UnaryOp::Ref,
+                    ..
+                })
+            ),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_closure_at_the_start_of_a_line_is_a_new_statement() {
+        let (stmts, tail) = fn_body("fn k() {\n    let n = 5\n    |x| x + n\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Literal { kind: LiteralKind::Int(5), .. })
+            ),
+            "{stmts:?}"
+        );
+        assert!(
+            matches!(tail.as_deref(), Some(Expr::Closure { .. })),
+            "{tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_spaced_minus_at_the_start_of_a_line_continues_the_expression() {
+        let (stmts, _) =
+            fn_body("fn d(a: i64, b: i64) -> i64 {\n    let r = a\n        - b\n    r\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Binary { op: BinOp::Sub, .. })
+            ),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
+    fn a_spaced_pipe_at_the_start_of_a_line_continues_the_expression() {
+        let (stmts, _) = fn_body(
+            "fn m(a: i64, b: i64, c: i64) -> i64 {\n    let f = a\n        | b\n        | c\n    f\n}",
+        );
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Binary { op: BinOp::BitOr, .. })
+            ),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
+    fn a_minus_on_the_same_line_is_a_subtraction() {
+        let (stmts, _) = fn_body("fn s(a: i64) -> i64 {\n    let r = a -1\n    r\n}");
+        assert!(
+            matches!(
+                stmts.as_slice(),
+                [Stmt::Let { value, .. }]
+                    if matches!(**value, Expr::Binary { op: BinOp::Sub, .. })
+            ),
+            "{stmts:?}"
+        );
     }
 
     // ── Literals ───────────────────────────────────────────────────────

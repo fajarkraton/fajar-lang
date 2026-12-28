@@ -3,7 +3,21 @@
 use super::*;
 
 impl Parser {
+    /// Parses a function definition.
     pub(super) fn parse_fn_def(
+        &mut self,
+        is_pub: bool,
+        annotation: Option<Annotation>,
+    ) -> Result<FnDef, ParseError> {
+        // A function inside a function inside a function ...
+        self.enter_levels(ITEM_NESTING_LEVELS)?;
+        let function = self.parse_fn_def_inner(is_pub, annotation);
+        self.leave_levels(ITEM_NESTING_LEVELS);
+        function
+    }
+
+    /// The body of [`Self::parse_fn_def`], inside its nesting guard.
+    fn parse_fn_def_inner(
         &mut self,
         is_pub: bool,
         annotation: Option<Annotation>,
@@ -1114,6 +1128,15 @@ impl Parser {
 
     /// Parses a module declaration: `mod name { items }` or `mod name`.
     pub(super) fn parse_mod_decl(&mut self) -> Result<ModDecl, ParseError> {
+        // Modules nest without passing through an expression.
+        self.enter_levels(1 + ITEM_NESTING_LEVELS)?;
+        let module = self.parse_mod_decl_inner();
+        self.leave_levels(1 + ITEM_NESTING_LEVELS);
+        module
+    }
+
+    /// The body of [`Self::parse_mod_decl`], inside its nesting guard.
+    fn parse_mod_decl_inner(&mut self) -> Result<ModDecl, ParseError> {
         let start = self.peek().span.start;
         self.expect(&TokenKind::Mod)?;
         let (name, _) = self.expect_ident()?;
@@ -1124,6 +1147,9 @@ impl Parser {
                 match self.parse_item_or_stmt() {
                     Ok(item) => items.push(item),
                     Err(e) => {
+                        if matches!(e, ParseError::TooDeeplyNested { .. }) {
+                            return Err(e);
+                        }
                         self.errors.push(e);
                         self.synchronize();
                     }
@@ -1322,10 +1348,10 @@ impl Parser {
     /// Parses a return statement: `return [expr]`.
     pub(super) fn parse_return_stmt(&mut self) -> Result<Stmt, ParseError> {
         let start = self.peek().span.start;
+        let line = self.peek().line;
         self.expect(&TokenKind::Return)?;
 
-        let value = if !self.at(&TokenKind::Semi) && !self.at(&TokenKind::RBrace) && !self.at_eof()
-        {
+        let value = if self.operand_follows_on_line(line) {
             Some(Box::new(self.parse_expr(0)?))
         } else {
             None
@@ -1371,6 +1397,7 @@ impl Parser {
     /// Parses a break statement: `break ['label] [expr]`.
     pub(super) fn parse_break_stmt(&mut self) -> Result<Stmt, ParseError> {
         let start = self.peek().span.start;
+        let line = self.peek().line;
         self.expect(&TokenKind::Break)?;
 
         // Check for optional label: break 'outer
@@ -1382,8 +1409,7 @@ impl Parser {
             None
         };
 
-        let value = if !self.at(&TokenKind::Semi) && !self.at(&TokenKind::RBrace) && !self.at_eof()
-        {
+        let value = if self.operand_follows_on_line(line) {
             Some(Box::new(self.parse_expr(0)?))
         } else {
             None

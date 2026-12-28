@@ -224,7 +224,7 @@ eval_source(source: &str)
 
 | Tool | Location | Responsibility |
 |------|----------|---------------|
-| Formatter | `src/formatter/` | AST-based pretty-printing (`fj fmt`) |
+| Formatter | `src/formatter/` | Token-based, line-preserving layout (`fj fmt`), verified against the syntax tree before writing |
 | LSP Server | `src/lsp/` | Language Server Protocol (tower-lsp) |
 | Package Manager | `src/package/` | fj.toml, registry, dependencies |
 | Debugger | `src/debugger/` | DAP protocol, breakpoints, stepping |

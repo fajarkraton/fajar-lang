@@ -87,24 +87,39 @@ We follow **Test-Driven Development (TDD)**. Every change must be accompanied by
 
 ### Quality gate (must pass before every commit)
 
+The Rust toolchain is pinned in `rust-toolchain.toml`; `cargo` installs and
+uses that version by itself. Run the gate with it and not with a newer
+compiler, which can report lints that the pinned one does not.
+
 ```bash
-# Run all tests
-cargo test
-
-# Run all tests including native codegen
-cargo test --features native
-
-# Lint (zero warnings required)
-cargo clippy -- -D warnings
-
-# Format check
-cargo fmt -- --check
-
-# Apply formatting
-cargo fmt
+cargo fmt -- --check                            # formatting (cargo fmt applies it)
+cargo clippy --all-targets -- -D warnings       # lints: zero warnings
+cargo test                                      # library, integration and doc tests
+cargo test --features native                    # the same with native codegen
+python3 scripts/audit_error_codes.py --strict   # every error code has a test
+python3 scripts/audit_unsafe.py --strict        # every unsafe block is justified
 ```
 
-All three checks (test, clippy, fmt) must pass. CI will reject pull requests that fail any of these.
+Install the git hooks once per clone:
+
+```bash
+bash scripts/install-git-hooks.sh
+```
+
+The pre-commit hook checks the formatting. The pre-push hook runs the
+self-host tests when Rust or `.fj` files changed.
+
+CI runs these checks on the pinned toolchain (`.github/workflows/ci.yml`).
+Its job **CI OK** passes only when every gating job passed. It is the check
+to require on `main`; whether GitHub refuses a merge without it is a
+repository setting (Settings → Branches), which the repository owner
+switches on. Jobs that depend on something outside the repository (the
+newest compilers, the advisory database, fuzzing) do not gate; when one of
+them fails on `main`, CI opens an issue.
+
+Raising the pinned toolchain is a pull request of its own: change
+`rust-toolchain.toml`, fix what the new version reports, and the same pull
+request shows that the gate passes on it.
 
 ---
 
@@ -330,55 +345,29 @@ All contributors are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md
 
 ---
 
-## Community Channels
-
-We want every contributor to feel connected and supported. Here is where to find us:
+## Where to ask and discuss
 
 | Channel | Purpose | Link |
 |---------|---------|------|
-| **GitHub Discussions** | Long-form questions, RFCs, show-and-tell | [github.com/fajarkraton/fajar-lang/discussions](https://github.com/fajarkraton/fajar-lang/discussions) |
-| **Discord** | Real-time chat, help, and community | [discord.gg/fajarlang](https://discord.gg/fajarlang) |
-| **Weekly Office Hours** | Live Q&A with maintainers (every Thursday 14:00 UTC) | Held on Discord in the `#office-hours` voice channel |
+| **GitHub Issues** | Bugs, with a program that reproduces them | [github.com/fajarkraton/fajar-lang/issues](https://github.com/fajarkraton/fajar-lang/issues) |
+| **GitHub Discussions** | Questions, proposals, show-and-tell | [github.com/fajarkraton/fajar-lang/discussions](https://github.com/fajarkraton/fajar-lang/discussions) |
 
-Discord channels of note:
-- `#general` -- introductions and casual discussion
-- `#help` -- get help with Fajar Lang code or compiler issues
-- `#contributions` -- discuss open tasks, get guidance on PRs
-- `#showcase` -- share what you have built with Fajar Lang
-- `#os-dev` -- FajarOS kernel development
-- `#ml` -- embedded ML, tensor ops, model training
+There is no chat server and there are no scheduled office hours. (This
+page listed a Discord server and weekly office hours; neither existed.)
 
 ---
 
-## Contributor Recognition
+## Credit
 
-Every contribution to Fajar Lang matters and we make sure contributors are recognized.
+- A contributor whose pull request is merged is named in the
+  [CHANGELOG](CHANGELOG.md) entry of that release and in the GitHub
+  release notes.
+- A valid security report is credited in the release notes, with the
+  reporter's permission, as the [Security Policy](SECURITY.md) describes.
 
-### How we recognize contributions
-
-| Recognition | Details |
-|-------------|---------|
-| **CHANGELOG credits** | Every contributor whose PR is merged is listed by name in the [CHANGELOG](docs/CHANGELOG.md) for the corresponding release |
-| **Monthly spotlight** | Each month, one contributor is highlighted in a blog post on [fajarlang.dev/blog](https://fajarlang.dev/blog) describing their work and impact |
-| **All-Contributors bot** | We use the [all-contributors](https://allcontributors.org/) specification to recognize all types of contributions (code, docs, tests, design, mentoring, translations) in the README |
-| **Release notes** | Major feature contributors are credited in GitHub Release notes |
-| **Security researchers** | Valid security reports are credited in release notes (with permission) per our [Security Policy](SECURITY.md) |
-
-### Contribution types we recognize
-
-Not all contributions are code. We value and credit:
-- Bug reports with reproducible test cases
-- Documentation improvements and translations
-- Test coverage additions
-- Reviewing pull requests
-- Helping others in GitHub Discussions or Discord
-- Writing tutorials, blog posts, or conference talks about Fajar Lang
-- Design work (logos, website, diagrams)
-
-To add yourself to the contributors list, comment on your merged PR with:
-```
-@all-contributors please add @username for code, test, doc
-```
+Contributions that are not code count the same: bug reports with a
+program that reproduces the bug, documentation, tests, and reviews of
+pull requests.
 
 ---
 
@@ -388,7 +377,7 @@ For a detailed understanding of the codebase before making changes, see:
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system design and module contracts
 - [`docs/FAJAR_LANG_SPEC.md`](docs/FAJAR_LANG_SPEC.md) — language specification
-- [`docs/ERROR_CODES.md`](docs/ERROR_CODES.md) — error code catalog (78+ codes)
+- [`docs/ERROR_CODES.md`](docs/ERROR_CODES.md) — error code catalog
 - [`CLAUDE.md`](CLAUDE.md) — comprehensive project reference (auto-loaded by Claude Code)
 
 ---

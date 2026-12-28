@@ -57,6 +57,34 @@ fn HashMap::remove(&mut self, key: &K) -> Option<V>
 // Lainnya: HashSet<T>, VecDeque<T>, BTreeMap<K,V>
 ```
 
+> **What the interpreter implements (checked 2026-12-28).** The signatures
+> above describe the intended API. Several are not available in that form
+> (`HashMap::new()` and `String::push_str`, for example). Arrays `[T]` and
+> maps (`map_new()`) behave as follows; `tests/engine_differential.rs` holds a
+> test for each line.
+>
+> | Call | Result | Receiver |
+> |---|---|---|
+> | `xs.push(v)`, `xs.insert(i, v)`, `xs.remove(i)`, `xs.sort()`, `xs.reverse()`, `xs.dedup()` | the changed array | updated when the call stands on its own (see below), otherwise unchanged |
+> | `xs.pop()` | the last element, or `null` for an empty array | always loses its last element |
+> | `m.insert(k, v)`, `m.remove(k)` | the changed map | updated when the call stands on its own, otherwise unchanged |
+>
+> A call *stands on its own* when it is a statement, the last expression of a
+> block or of a closure, or an arm of a `match` in one of those positions.
+> There `xs.push(v)` means `xs = xs.push(v)`:
+>
+> ```fajar
+> let mut xs: [i64] = []
+> xs.push(1)                 // xs is [1]
+> let ys = xs.push(2)        // ys is [1, 2]; xs is still [1]
+> xs = xs.push(3)            // xs is [1, 3]
+> println(xs.sort())         // prints the sorted array; xs keeps its order
+> ```
+>
+> The receiver must be a variable or a part of one (`self.items.push(v)`,
+> `grid[i].push(v)`). Appending with `xs.push(v)` or `xs = xs.push(v)` does not
+> copy the array.
+
 ### 2.3 `std::string`
 
 ```fajar

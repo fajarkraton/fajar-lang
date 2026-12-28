@@ -2,7 +2,7 @@ class FajarLang < Formula
   desc "Systems programming language for embedded ML + OS integration"
   homepage "https://github.com/fajarkraton/fajar-lang"
   version "3.0.0"
-  license "MIT"
+  license "Apache-2.0"
 
   on_macos do
     on_arm do

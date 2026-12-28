@@ -16,23 +16,37 @@ pub(crate) fn cmd_fmt(path: &PathBuf, check: bool) -> ExitCode {
         Err(code) => return code,
     };
 
-    let formatted = match fajar_lang::formatter::format(&source) {
+    // The formatter only returns text that holds the same tokens and
+    // comments as the source and parses to the same syntax tree.
+    let formatted = match fajar_lang::formatter::format_report(&source) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("error: cannot format '{}': {e}", path.display());
             return ExitCode::from(EXIT_COMPILE);
         }
     };
+    if formatted.kept_as_written > 0 {
+        eprintln!(
+            "note: {} of {} items in '{}' are kept as written: their layout could not be \
+             verified against the source",
+            formatted.kept_as_written,
+            formatted.items,
+            path.display()
+        );
+    }
 
     if check {
-        if source == formatted {
+        if source == formatted.text {
             ExitCode::SUCCESS
         } else {
             eprintln!("error: {} is not formatted", path.display());
             ExitCode::from(1)
         }
+    } else if source == formatted.text {
+        println!("unchanged {}", path.display());
+        ExitCode::SUCCESS
     } else {
-        match std::fs::write(path, &formatted) {
+        match replace_file(path, &formatted.text) {
             Ok(()) => {
                 println!("formatted {}", path.display());
                 ExitCode::SUCCESS
@@ -43,6 +57,28 @@ pub(crate) fn cmd_fmt(path: &PathBuf, check: bool) -> ExitCode {
             }
         }
     }
+}
+
+/// Replaces the content of `path` with `text`.
+///
+/// The text is written to a new file next to `path`, which then takes its
+/// place: if writing fails half way, the original is still whole. A symbolic
+/// link is written through instead, so that it stays a link.
+fn replace_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return std::fs::write(path, text);
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".fmt-tmp");
+    let temp = path.with_file_name(name);
+    let written = std::fs::write(&temp, text)
+        .and_then(|()| std::fs::set_permissions(&temp, meta.permissions()))
+        .and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 /// Creates a new Fajar Lang project.
@@ -212,40 +248,21 @@ pub(crate) fn get_last_modified(dir: &std::path::Path) -> std::time::SystemTime 
 
 // ── V12 Gap Closure: Package Management Commands ────────────────────
 
-/// Updates all dependencies to their latest compatible versions.
+/// `fj update`: not implemented.
+///
+/// The command printed "Resolved N dependencies" without resolving anything
+/// and overwrote `fj.lock` with two comment lines. It now leaves the lock
+/// file alone.
 pub(crate) fn cmd_update() -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let lock_path = cwd.join("fj.lock");
-    let toml_path = cwd.join("fj.toml");
-
-    if !toml_path.exists() {
+    if !cwd.join("fj.toml").exists() {
         eprintln!("error: no fj.toml found in current directory");
         return ExitCode::from(EXIT_USAGE);
     }
-
-    // Read current config and re-resolve
-    match fajar_lang::package::ProjectConfig::from_file(&toml_path) {
-        Ok(config) => {
-            println!("Updating dependencies for '{}'...", config.package.name);
-            let dep_count = config.dependencies.len();
-            if dep_count == 0 {
-                println!("No dependencies to update.");
-            } else {
-                println!("Resolved {dep_count} dependencies.");
-                // Touch lock file to mark as updated
-                let _ = std::fs::write(
-                    &lock_path,
-                    format!("# fj.lock — auto-generated\n# Updated: {}\n", chrono_now()),
-                );
-                println!("Updated fj.lock");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("error: failed to read fj.toml: {e}");
-            ExitCode::from(EXIT_COMPILE)
-        }
-    }
+    super::util::not_implemented(
+        "fj update",
+        "dependencies are not resolved to newer versions; fj.lock was not changed",
+    )
 }
 
 /// Displays the dependency tree.
@@ -285,7 +302,10 @@ pub(crate) fn cmd_tree() -> ExitCode {
     }
 }
 
-/// Audits dependencies for known vulnerabilities.
+/// `fj audit`: not implemented.
+///
+/// The command printed "0 vulnerabilities found" for any project: there is
+/// no advisory source to check the dependencies against.
 pub(crate) fn cmd_audit() -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
     let toml_path = cwd.join("fj.toml");
@@ -296,22 +316,16 @@ pub(crate) fn cmd_audit() -> ExitCode {
     }
 
     match fajar_lang::package::ProjectConfig::from_file(&toml_path) {
-        Ok(config) => {
-            let dep_count = config.dependencies.len();
-            println!("Auditing {dep_count} dependencies...");
-            // No advisory database yet — report clean
-            println!("0 vulnerabilities found.");
-            println!("Audit complete.");
-            ExitCode::SUCCESS
-        }
+        Ok(config) => super::util::not_implemented(
+            "fj audit",
+            &format!(
+                "no advisory database is configured, so the {} dependencies were not checked",
+                config.dependencies.len()
+            ),
+        ),
         Err(e) => {
             eprintln!("error: failed to read fj.toml: {e}");
             ExitCode::from(EXIT_COMPILE)
         }
     }
-}
-
-/// Returns current timestamp as string (simple replacement for chrono).
-pub(crate) fn chrono_now() -> String {
-    "2026-03-30".to_string()
 }

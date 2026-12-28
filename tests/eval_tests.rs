@@ -3880,12 +3880,12 @@ fn s7_repl_type_command_eval_type() {
     // Simulate: evaluate expression and check type
     let mut interp = Interpreter::new();
     let result = interp.eval_source("type_of(42)");
-    match result {
+    match &result {
         Ok(Value::Str(s)) => assert_eq!(s, "i64"),
         other => panic!("expected Str(\"i64\"), got {other:?}"),
     }
     let result2 = interp.eval_source("type_of(\"hello\")");
-    match result2 {
+    match &result2 {
         Ok(Value::Str(s)) => assert_eq!(s, "str"),
         other => panic!("expected Str(\"str\"), got {other:?}"),
     }
@@ -4119,7 +4119,7 @@ get_greeting(English {})
 "#;
     let mut interp = Interpreter::new();
     let result = interp.eval_source(source);
-    match result {
+    match &result {
         Ok(Value::Str(s)) => assert_eq!(s, "Hello"),
         other => panic!("expected Str(\"Hello\"), got {other:?}"),
     }
@@ -4134,7 +4134,7 @@ result
 "#;
     let mut interp = Interpreter::new();
     let result = interp.eval_source(source);
-    match result {
+    match &result {
         Ok(Value::Array(arr)) => {
             let ints: Vec<i64> = arr
                 .iter()
@@ -4159,7 +4159,7 @@ f"Hello {name}, x={x}, sum={x + 5}"
 "#;
     let mut interp = Interpreter::new();
     let result = interp.eval_source(source);
-    match result {
+    match &result {
         Ok(Value::Str(s)) => assert_eq!(s, "Hello World, x=10, sum=15"),
         other => panic!("expected f-string result, got {other:?}"),
     }
@@ -5171,6 +5171,48 @@ println("watchdog ok")
 "#;
     let out = eval_output(code);
     assert!(out.iter().any(|l| l.contains("watchdog ok")));
+}
+
+/// `watchdog_kick` and `watchdog_stop` used to take their argument for the
+/// address of the watchdog's flag and write one byte there: `true` for a
+/// kick, `false` for a stop, at any address a program named. They answer
+/// by number now, and say `false` for a number that no watchdog has.
+#[test]
+fn a_watchdog_is_known_by_its_number_not_by_an_address() {
+    let code = r#"
+let wd = watchdog_start(60000)
+println(wd > 0 && wd < 1000000)
+println(watchdog_kick(wd))
+println(watchdog_kick(wd + 12345))
+println(watchdog_stop(wd))
+println(watchdog_kick(wd))
+println(watchdog_stop(wd))
+"#;
+    assert_eq!(
+        eval_output(code),
+        ["true", "true", "false", "true", "false", "false"]
+    );
+}
+
+#[test]
+fn a_watchdog_that_does_not_exist_is_not_written_to() {
+    // Each of these was a write to that address: a crash at best.
+    for id in ["0", "-1", "8", "4096", "9223372036854775807"] {
+        for call in ["watchdog_kick", "watchdog_stop"] {
+            let out = eval_output(&format!("println({call}({id}))"));
+            assert_eq!(out, ["false"], "{call}({id})");
+        }
+    }
+}
+
+#[test]
+fn a_watchdog_needs_a_timeout_of_at_least_one_millisecond() {
+    for timeout in ["0", "-1", "-9223372036854775807 - 1"] {
+        let mut interp = Interpreter::new();
+        let result = interp.eval_source(&format!("watchdog_start({timeout})"));
+        let message = format!("{:?}", result.expect_err("a timeout that is not positive"));
+        assert!(message.contains("at least 1"), "{timeout}: {message}");
+    }
 }
 
 #[test]

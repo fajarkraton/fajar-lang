@@ -128,7 +128,7 @@ fn parse_pure_annotation() {
 #[test]
 fn eval_vec_macro_creates_array() {
     let result = eval_ok("vec![1, 2, 3]");
-    match result {
+    match &result {
         Value::Array(arr) => {
             assert_eq!(arr.len(), 3);
             assert_eq!(arr[0], Value::Int(1));
@@ -142,7 +142,7 @@ fn eval_vec_macro_creates_array() {
 #[test]
 fn eval_vec_macro_empty() {
     let result = eval_ok("vec![]");
-    match result {
+    match &result {
         Value::Array(arr) => assert!(arr.is_empty()),
         _ => panic!("expected empty Array"),
     }
@@ -151,7 +151,7 @@ fn eval_vec_macro_empty() {
 #[test]
 fn eval_vec_macro_with_expressions() {
     let result = eval_ok("vec![1 + 1, 2 * 3, 10 - 3]");
-    match result {
+    match &result {
         Value::Array(arr) => {
             assert_eq!(arr.len(), 3);
             assert_eq!(arr[0], Value::Int(2));

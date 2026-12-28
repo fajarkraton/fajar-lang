@@ -4,15 +4,49 @@ use super::*;
 
 impl Parser {
     pub(super) fn parse_expr(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
+        self.enter()?;
+        let siblings = std::mem::take(&mut self.sub_depth);
+        let expr = self.parse_expr_inner(min_bp);
+        self.leave();
+        // Tell the expression around this one how deep this one is.
+        self.sub_depth = siblings.max(self.expr_depth);
+        expr
+    }
+
+    /// Parses an expression. [`Self::parse_expr`] counts the nesting around
+    /// this function; this function counts the depth of the tree it builds
+    /// and leaves it in `expr_depth`.
+    fn parse_expr_inner(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
         // ── Prefix / Primary ──
         let mut lhs = self.parse_prefix()?;
+        // One more than the deepest expression inside it.
+        let mut tree_depth = 1 + std::mem::take(&mut self.sub_depth);
+        let mut wrapped = false;
 
         loop {
+            // The turn before this one put `lhs` under one more operator.
+            // `a + b + c + ...` grows a tree as deep as it is long without
+            // any recursion here, so the depth is counted, not the calls.
+            if wrapped {
+                tree_depth = 1 + tree_depth.max(std::mem::take(&mut self.sub_depth));
+                if tree_depth > MAX_NESTING_DEPTH {
+                    return Err(self.too_deeply_nested());
+                }
+            }
+            wrapped = true;
+
             if self.at_eof() {
                 break;
             }
 
             let kind = self.peek_kind().clone();
+
+            // ── Prefix operator at the start of a line ──
+            // `-1`, `*p = v`, `&x` and `|a| a + 1` on a new line start a new
+            // statement; they do not continue this expression.
+            if self.at_line_leading_prefix_operator(&kind) {
+                break;
+            }
 
             // ── Postfix operators ──
             if let Some((l_bp, ())) = postfix_binding_power(&kind) {
@@ -161,6 +195,7 @@ impl Parser {
             break;
         }
 
+        self.expr_depth = tree_depth;
         Ok(lhs)
     }
 
@@ -181,6 +216,24 @@ impl Parser {
 
             let operand = self.parse_expr(r_bp)?;
             let span = Span::new(token.span.start, operand.span().end);
+            // `-9223372036854775808` is the only way to write the smallest
+            // i64: the literal alone is one above the largest and is kept as
+            // that 64-bit pattern. It becomes one literal, so that no engine
+            // negates it at run time.
+            if matches!(op, UnaryOp::Neg)
+                && matches!(
+                    operand,
+                    Expr::Literal {
+                        kind: LiteralKind::Int(i64::MIN),
+                        ..
+                    }
+                )
+            {
+                return Ok(Expr::Literal {
+                    kind: LiteralKind::Int(i64::MIN),
+                    span,
+                });
+            }
             return Ok(Expr::Unary {
                 op,
                 operand: Box::new(operand),
@@ -378,19 +431,22 @@ impl Parser {
             // Closure: |params| body
             TokenKind::Pipe | TokenKind::PipePipe => self.parse_closure_expr(),
 
-            // Return/break/continue as expressions
-            TokenKind::Return => {
-                let stmt = self.parse_return_stmt()?;
-                match stmt {
-                    Stmt::Return { value, span } => Ok(value.map_or(
-                        Expr::Literal {
-                            kind: LiteralKind::Null,
-                            span,
-                        },
-                        |v| *v,
-                    )),
-                    _ => unreachable!(),
-                }
+            // `return`, `break` and `continue` in expression position, as
+            // in `x => return v`. The expression is a block that holds the
+            // statement, so every backend sees an ordinary statement; the
+            // block has no value because the statement never completes.
+            TokenKind::Return | TokenKind::Break | TokenKind::Continue => {
+                let stmt = match token.kind {
+                    TokenKind::Return => self.parse_return_stmt()?,
+                    TokenKind::Break => self.parse_break_stmt()?,
+                    _ => self.parse_continue_stmt()?,
+                };
+                let span = Span::new(token.span.start, self.prev_span().end);
+                Ok(Expr::Block {
+                    stmts: vec![stmt],
+                    expr: None,
+                    span,
+                })
             }
 
             // V19: Macro metavariable `$x` — only valid inside macro_rules! body
@@ -591,6 +647,16 @@ impl Parser {
 
     /// Parses struct initialization: `Name { field: value, ... }`.
     fn parse_struct_init(&mut self, name: String, start: usize) -> Result<Expr, ParseError> {
+        // A struct literal as a field of a struct literal ... takes more
+        // stack than its one expression level accounts for.
+        self.enter()?;
+        let literal = self.parse_struct_init_inner(name, start);
+        self.leave();
+        literal
+    }
+
+    /// The body of [`Self::parse_struct_init`], inside its nesting guard.
+    fn parse_struct_init_inner(&mut self, name: String, start: usize) -> Result<Expr, ParseError> {
         self.expect(&TokenKind::LBrace)?;
         let mut fields = Vec::new();
         let mut seen_fields = std::collections::HashSet::new();
@@ -672,6 +738,14 @@ impl Parser {
 
     /// Parses a block expression: `{ stmts; [expr] }`.
     pub(super) fn parse_block_expr(&mut self) -> Result<Expr, ParseError> {
+        self.enter()?;
+        let block = self.parse_block_expr_inner();
+        self.leave();
+        block
+    }
+
+    /// The body of [`Self::parse_block_expr`], inside its nesting guard.
+    fn parse_block_expr_inner(&mut self) -> Result<Expr, ParseError> {
         let start = self.peek().span.start;
         self.expect(&TokenKind::LBrace)?;
 
@@ -795,6 +869,15 @@ impl Parser {
 
     /// Parses an if expression: `if cond { then } [else { else_ }]`.
     fn parse_if_expr(&mut self) -> Result<Expr, ParseError> {
+        // `else if` chains recurse here directly.
+        self.enter()?;
+        let expr = self.parse_if_expr_inner();
+        self.leave();
+        expr
+    }
+
+    /// The body of [`Self::parse_if_expr`], inside its nesting guard.
+    fn parse_if_expr_inner(&mut self) -> Result<Expr, ParseError> {
         let start = self.peek().span.start;
         self.expect(&TokenKind::If)?;
 
@@ -1519,6 +1602,14 @@ impl Parser {
 
     /// Parses a type expression.
     pub(super) fn parse_type_expr(&mut self) -> Result<TypeExpr, ParseError> {
+        self.enter()?;
+        let ty = self.parse_type_expr_inner();
+        self.leave();
+        ty
+    }
+
+    /// The body of [`Self::parse_type_expr`], inside its nesting guard.
+    fn parse_type_expr_inner(&mut self) -> Result<TypeExpr, ParseError> {
         let token = self.peek().clone();
 
         match &token.kind {
@@ -1852,6 +1943,14 @@ impl Parser {
 
     /// Parses a pattern (for match arms).
     fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
+        self.enter()?;
+        let pattern = self.parse_pattern_inner();
+        self.leave();
+        pattern
+    }
+
+    /// The body of [`Self::parse_pattern`], inside its nesting guard.
+    fn parse_pattern_inner(&mut self) -> Result<Pattern, ParseError> {
         let token = self.peek().clone();
 
         match &token.kind {

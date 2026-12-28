@@ -21,7 +21,7 @@ Examples of unacceptable behavior:
 
 ## Scope
 
-This Code of Conduct applies within all community spaces (GitHub, Discord, events, email) and when an individual is officially representing the community in public spaces.
+This Code of Conduct applies within all community spaces (GitHub, events, email) and when an individual is officially representing the community in public spaces.
 
 ## Enforcement
 

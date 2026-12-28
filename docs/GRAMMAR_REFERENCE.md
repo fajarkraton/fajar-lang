@@ -24,18 +24,31 @@ Notation EBNF yang digunakan:
 ```ebnf
 program     = { item } EOF ;
 
-item        = annotation fn_def
+item        = { modifier } annotation fn_def
             | annotation struct_def
             | annotation enum_def
             | annotation const_def
-            | impl_block
-            | use_decl
-            | mod_decl
-            | trait_def ;
+            | context impl_block
+            | context mod_decl
+            | context trait_def
+            | use_decl ;
 
 annotation  = [ '@' IDENT [ '(' annotation_args ')' ] ] ;
 annotation_args = IDENT { ',' IDENT } ;
+context     = [ '@kernel' | '@device' | '@safe' | '@unsafe' | '@npu' | '@gpu' ] ;
+modifier    = '@test' | '@should_panic' | '@ignore' | '@noinline'
+            | '@naked' | '@no_mangle' | '@no_vectorize' ;
 ```
+
+- A `context` in front of `impl`, `trait` or `mod` applies to every function
+  inside, also in nested `impl` blocks and modules, unless the function has
+  an annotation of its own: `@kernel impl Uart { .. }` checks every method as
+  kernel code.
+- A `modifier` belongs to a function (`fn`, `const fn`, `async fn`, `gen fn`).
+- An annotation or modifier anywhere else is an error (PE010): any of them
+  in front of `use`, `type` or `effect`; a modifier in front of a struct, a
+  constant or a block; an annotation that is not a context in front of
+  `impl`, `trait` or `mod`.
 
 ---
 
@@ -66,6 +79,9 @@ const_def   = 'const' IDENT ':' type_expr '=' expr ';'? ;
 
 use_decl    = 'use' use_path ';' ;
 use_path    = IDENT { '::' IDENT } [ '::' ( '*' | '{' IDENT { ',' IDENT } '}' ) ] ;
+// `use name` with one segment also brings in the file `name.fj` that lies
+// next to the importing file. That file is analysed in full; an error in
+// it is reported at the `use` line (SE026).
 
 mod_decl    = 'mod' IDENT [ '{' { item } '}' ] ;
 ```
@@ -75,14 +91,21 @@ mod_decl    = 'mod' IDENT [ '{' { item } '}' ] ;
 ## 4. Statements
 
 ```ebnf
-stmt        = let_stmt | const_stmt | expr_stmt | return_stmt ;
+stmt        = let_stmt | const_stmt | expr_stmt | jump_stmt ;
 
 let_stmt    = 'let' [ 'mut' ] IDENT [ ':' type_expr ] '=' expr ';'? ;
 const_stmt  = 'const' IDENT ':' type_expr '=' expr ';'? ;
 
 expr_stmt   = expr ';'? ;
-return_stmt = 'return' [ expr ] ';'? ;
+
+jump_stmt     = return_stmt | break_stmt | continue_stmt ;
+return_stmt   = 'return' [ expr ] ';'? ;
+break_stmt    = 'break' [ LABEL ] [ expr ] ';'? ;
+continue_stmt = 'continue' [ LABEL ] ';'? ;
 ```
+
+The operand of `return` and of `break` must start on the same line as the
+keyword. A `return` or `break` at the end of a line has no operand.
 
 ### 4.1 Semicolon Rules
 
@@ -90,6 +113,87 @@ Semicolons are **optional** statement terminators. In blocks:
 - Expression **with** semicolon → statement (value discarded)
 - Expression **without** semicolon as last in block → block's return value
 - `let`, `const`, `return`, `use` → semicolon optional but recommended
+
+### 4.2 Line Rules
+
+Without a semicolon, a statement ends at the end of its line unless the next
+line visibly continues it:
+
+- A line that starts with an infix operator continues the expression from the
+  line before: `+`, `/`, `==`, `&&`, `||`, `|>`, `.method()` and so on.
+- `-`, `*`, `&` and `|` are prefix operators as well as infix operators. At the
+  start of a line they are read by how they are written:
+  - directly against their operand (`-1`, `*p = v`, `&x`, `|a| a + 1`): prefix,
+    and the line is a **new statement**;
+  - followed by a space (`- b`, `* 2`, `& MASK`, `| FLAG`): infix, and the line
+    **continues** the expression.
+- A line that starts with `(` or `[` is a new statement, never a call or an
+  index on the value of the line before.
+
+```fajar
+fn not_found(xs: [i64]) -> i64 {
+    let n = len(xs)
+    println(n)
+    -1                  // a new statement: the function returns -1
+}
+
+fn mode() -> i64 {
+    let flags = 4
+        | 2             // continues the line before: flags is 6
+    flags
+}
+```
+
+---
+
+Nesting is limited. The parser allows 256 levels and reports deeper code
+as an error (PE012), once, and stops. What a construct counts for follows
+the stack its parsing takes:
+
+| Construct, nested in itself | Levels | Accepted |
+|---|---|---|
+| parenthesis, call, index, array, tuple, closure, type, pattern, `else if`, operator of one expression (`a + b + c + ...`) | 1 | about 250 |
+| block, `if`, `while`, `for`, `loop`, `match` arm, struct literal | 2 | about 125 |
+| function, module | 4 | about 60 |
+
+The deepest file among the 1,253 `.fj` files of this repository and the
+FajarOS sources uses 54 levels (`stdlib/lexer.fj`); 1,193 of them stay
+under 16. At the limit the parser of a debug build uses 6 MB of stack.
+
+### 4.3 Assignment Targets and Receivers
+
+The left side of an assignment is a variable or a part of one, however deep:
+
+```ebnf
+place = IDENT { '.' IDENT | '[' expr ']' } ;
+```
+
+`grid[i][j] = v`, `o.inner.v += 1` and `ps[i].v = v` change the variable at
+the root (`grid`, `o`, `ps`). An index expression in the target is evaluated
+once. A target that is not a place, such as `make().v = 1`, is an error
+(RE007): the value would have nowhere to go.
+
+A method declared with `&mut self` changes the place it is called on:
+`c.inc()`, `w.counter.inc()` and `cs[1].inc()` update `c`, `w` and `cs`. Called
+on a temporary value (`make().inc()`), only the result of the call is kept.
+
+### 4.4 Number Literals
+
+```ebnf
+INT_LIT   = DEC_DIGITS | '0x' HEX_DIGITS | '0b' BIN_DIGITS | '0o' OCT_DIGITS ;
+FLOAT_LIT = DEC_DIGITS '.' DEC_DIGITS [ EXPONENT ] | DEC_DIGITS EXPONENT ;
+EXPONENT  = ( 'e' | 'E' ) [ '+' | '-' ] DEC_DIGITS ;
+```
+
+- `_` may separate digits (`1_000_000`, `0xFFFF_0000`).
+- A number literal ends where its digits end. A letter, a digit or `_`
+  written directly after it is an error (LE004): `0b102`, `0o18`, `123abc`.
+- Type suffixes (`42i32`, `2.5f32`) are **not supported** (LE004). Annotate the
+  binding (`let x: i32 = 42`) or convert (`42 as i32`).
+- An integer literal must fit in 64 bits (LE006 otherwise). A value above
+  `i64::MAX` is kept as that 64-bit pattern: `0xFFFF_FFFF_FFFF_FFFF` is `-1`
+  when read as `i64`. `-9223372036854775808` is the smallest `i64`.
+- A float literal must be finite: `1e999` is an error (LE006).
 
 ---
 
@@ -215,7 +319,7 @@ fn_type      = 'fn' '(' type_list ')' '->' type_expr ;
 
 ```ebnf
 match_expr  = 'match' expr '{' { match_arm } '}' ;
-match_arm   = pattern [ 'if' expr ] '=>' ( expr | block_expr ) ','? ;
+match_arm   = pattern [ 'if' expr ] '=>' ( expr | block_expr | jump_stmt ) ','? ;
 pattern     = literal_pat | ident_pat | tuple_pat | struct_pat
             | enum_pat | range_pat | wildcard_pat ;
 
@@ -228,6 +332,11 @@ enum_pat    = IDENT '::' IDENT [ '(' pattern { ',' pattern } ')' ] ;
 range_pat   = INT_LIT '..' [ '=' ] INT_LIT ;
 wildcard_pat = '_' ;
 ```
+
+An arm may end the function or the enclosing loop: `0 => return v`,
+`1 => break`, `2 => continue`. Such an arm has type `never` and does not
+decide the type of the `match`. Wherever an expression is expected, a
+`jump_stmt` is read as the block `{ jump_stmt }`.
 
 ---
 

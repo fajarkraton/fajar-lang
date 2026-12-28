@@ -9,6 +9,7 @@
 
 mod builtins;
 mod methods;
+mod place;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -446,6 +447,65 @@ pub enum RuntimeError {
         /// The collection length.
         length: usize,
     },
+
+    /// RE011: A single value larger than the interpreter allows.
+    #[error(
+        "RE011: {what} would need {bytes} bytes, more than the limit of {limit} bytes for one value"
+    )]
+    ValueTooLarge {
+        /// What was asked for ("a range of 300000000000 elements").
+        what: String,
+        /// Bytes the value would take (`u64::MAX` when it is more).
+        // Not u128: its alignment of 16 made every result of an evaluation
+        // 16 bytes larger, past the size up to which copying it is cheap.
+        bytes: u64,
+        /// The limit, in bytes.
+        limit: u64,
+    },
+
+    /// RE012: The program holds more memory than the ceiling it was given.
+    #[error("RE012: memory limit exceeded: {used_mb} MB in use, the limit is {limit_mb} MB")]
+    MemoryLimitExceeded {
+        /// Megabytes in use when the limit was noticed.
+        used_mb: usize,
+        /// The ceiling, in megabytes.
+        limit_mb: usize,
+    },
+}
+
+/// The largest single value a program may ask for, in bytes: an array built
+/// by `[v; n]`, a range used as a value, a repeated string.
+///
+/// Such a request used to go straight to the allocator. `[0; 100000000000]`
+/// ended the process with "memory allocation of ... bytes failed", and a
+/// request that the machine could just about serve took all of its memory.
+pub const MAX_VALUE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Checks a request for `count` elements of `element_bytes` each against
+/// [`MAX_VALUE_BYTES`] and returns `count` as a length.
+///
+/// A negative count is a type error; it used to be cast to a length and to
+/// end in a Rust panic ("capacity overflow").
+pub(crate) fn checked_len(
+    what: &str,
+    count: i64,
+    element_bytes: usize,
+) -> Result<usize, RuntimeError> {
+    if count < 0 {
+        return Err(RuntimeError::TypeError(format!(
+            "{what}: the count must not be negative, got {count}"
+        )));
+    }
+    let bytes = count as u128 * element_bytes.max(1) as u128;
+    if bytes > u128::from(MAX_VALUE_BYTES) {
+        return Err(RuntimeError::ValueTooLarge {
+            what: format!("{what} of {count} elements"),
+            bytes: u64::try_from(bytes).unwrap_or(u64::MAX),
+            limit: MAX_VALUE_BYTES,
+        });
+    }
+    crate::interpreter::budget::check_request(bytes as usize)?;
+    Ok(count as usize)
 }
 
 /// Control flow signals that propagate through the interpreter.
@@ -1177,8 +1237,14 @@ impl Interpreter {
     }
 
     /// Registers built-in functions in the global environment.
-    fn register_builtins(&mut self) {
-        let mut all = Vec::with_capacity(320);
+    /// The names of the builtin functions that every program can call, in
+    /// the order in which they are registered. `Some`, `None`, `Ok` and
+    /// `Err` are not among them.
+    ///
+    /// `tests/builtin_sweep.rs` calls each of them with arguments that
+    /// make no sense.
+    pub fn builtin_names() -> Vec<&'static str> {
+        let mut all = Vec::with_capacity(600);
         all.extend(Self::core_builtins());
         all.extend(Self::ml_builtins());
         all.extend(Self::os_builtins());
@@ -1191,6 +1257,11 @@ impl Interpreter {
         all.extend(Self::regex_builtins());
         all.extend(Self::async_builtins());
         all.extend(Self::http_framework_builtins());
+        all
+    }
+
+    fn register_builtins(&mut self) {
+        let all = Self::builtin_names();
 
         for name in &all {
             self.env
@@ -2022,7 +2093,12 @@ impl Interpreter {
         let program = crate::parser::parse(tokens)?;
         // Run semantic analysis with known names from the environment
         let known_names = self.env.lock().expect("env lock").all_names();
-        if let Err(errors) = crate::analyzer::analyze_with_known(&program, &known_names) {
+        let options = crate::analyzer::AnalysisOptions {
+            known_names: &known_names,
+            source_dir: self.source_dir.as_deref(),
+            ..Default::default()
+        };
+        if let Err(errors) = crate::analyzer::analyze_with(&program, &options) {
             let real_errors: Vec<_> = errors.into_iter().filter(|e| !e.is_warning()).collect();
             if !real_errors.is_empty() {
                 return Err(crate::FjError::Semantic(real_errors));
@@ -2045,8 +2121,8 @@ impl Interpreter {
             .expect("env lock")
             .lookup(name)
             .ok_or_else(|| RuntimeError::UndefinedVariable(name.to_string()))?;
-        match func {
-            Value::Function(fv) => match self.call_function(&fv, args) {
+        match &func {
+            Value::Function(fv) => match self.call_function(fv, args) {
                 Ok(v) => Ok(v),
                 Err(EvalError::Runtime(e)) => Err(e),
                 Err(EvalError::RuntimeWithSpan(e, span)) => {
@@ -2065,8 +2141,8 @@ impl Interpreter {
     /// If no `main` function is defined, this is a no-op.
     pub fn call_main(&mut self) -> Result<Value, RuntimeError> {
         let main_fn = self.env.lock().expect("env lock").lookup("main");
-        match main_fn {
-            Some(Value::Function(fv)) => match self.call_function(&fv, vec![]) {
+        match &main_fn {
+            Some(Value::Function(fv)) => match self.call_function(fv, vec![]) {
                 Ok(v) => Ok(v),
                 Err(EvalError::Runtime(e)) => Err(e),
                 Err(EvalError::RuntimeWithSpan(e, span)) => {
@@ -2351,7 +2427,7 @@ impl Interpreter {
                 self.env.lock().expect("env lock").define(name.clone(), val);
                 Ok(Value::Null)
             }
-            Stmt::Expr { expr, .. } => self.eval_expr(expr),
+            Stmt::Expr { expr, .. } => self.eval_own_statement(expr),
             Stmt::Return { value, .. } => {
                 let val = match value {
                     Some(e) => self.eval_expr(e)?,
@@ -2371,8 +2447,54 @@ impl Interpreter {
         }
     }
 
+    /// Evaluates an expression that stands on its own: a statement, the last
+    /// expression of a block, the body of a closure, or an arm of a `match`
+    /// that itself stands on its own.
+    ///
+    /// The value is the same as with [`Self::eval_expr`]. The difference is
+    /// for a builtin collection method written for its effect: `xs.push(v)`
+    /// on its own updates `xs`, as `xs = xs.push(v)` does.
+    pub(super) fn eval_own_statement(&mut self, expr: &Expr) -> EvalResult {
+        match expr {
+            Expr::MethodCall {
+                receiver,
+                method,
+                args,
+                ..
+            } => self.eval_method_call_at(receiver, method, args, true),
+            Expr::Match { subject, arms, .. } => self.eval_match_at(subject, arms, true),
+            Expr::Grouped { expr, .. } => self.eval_own_statement(expr),
+            _ => self.eval_expr(expr),
+        }
+    }
+
+    /// RE003 for evaluation that has used up the stack of the host. Kept
+    /// out of [`Self::eval_expr`], which runs for every expression.
+    #[cold]
+    #[inline(never)]
+    fn host_stack_exhausted(&self) -> EvalError {
+        RuntimeError::StackOverflow {
+            depth: self.call_depth,
+            backtrace: self.format_backtrace(),
+        }
+        .into()
+    }
+
     /// Evaluates an expression.
     pub fn eval_expr(&mut self, expr: &Expr) -> EvalResult {
+        // A literal or a name does not recurse: about half of all
+        // expressions take this way out.
+        match expr {
+            Expr::Literal { kind, .. } => return Ok(self.eval_literal(kind)),
+            Expr::Ident { name, .. } => return self.eval_ident(name),
+            _ => {}
+        }
+        // Evaluation recurses on the stack of the host. Stop with an error
+        // before that stack runs out; the limit on the number of calls does
+        // not see a call made from deep inside an expression.
+        if crate::interpreter::budget::stack_exhausted() {
+            return Err(self.host_stack_exhausted());
+        }
         match expr {
             Expr::Literal { kind, .. } => Ok(self.eval_literal(kind)),
             Expr::Ident { name, .. } => self.eval_ident(name),
@@ -2418,7 +2540,7 @@ impl Interpreter {
             Expr::ArrayRepeat { value, count, .. } => {
                 let val = self.eval_expr(value)?;
                 let n = match self.eval_expr(count)? {
-                    Value::Int(n) => n as usize,
+                    Value::Int(n) => checked_len("an array", n, std::mem::size_of::<Value>())?,
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "array repeat count must be integer".into(),
@@ -2827,7 +2949,15 @@ impl Interpreter {
                 if b == 0 {
                     return Err(RuntimeError::DivisionByZero.into());
                 }
-                Ok(Value::Int(a % b))
+                // `i64::MIN % -1` overflows, like the division.
+                a.checked_rem(b).map(Value::Int).ok_or_else(|| {
+                    RuntimeError::IntegerOverflow {
+                        op: "%".into(),
+                        lhs: a,
+                        rhs: b,
+                    }
+                    .into()
+                })
             }
             BinOp::Pow => {
                 if b < 0 {
@@ -2897,7 +3027,10 @@ impl Interpreter {
     /// Evaluates a binary operation on two strings.
     fn eval_str_binop(&self, a: &str, op: BinOp, b: &str) -> EvalResult {
         match op {
-            BinOp::Add => Ok(Value::Str(format!("{a}{b}"))),
+            BinOp::Add => {
+                crate::interpreter::budget::check_request(a.len() + b.len())?;
+                Ok(Value::Str(format!("{a}{b}")))
+            }
             BinOp::Eq => Ok(Value::Bool(a == b)),
             BinOp::Ne => Ok(Value::Bool(a != b)),
             BinOp::Lt => Ok(Value::Bool(a < b)),
@@ -2928,7 +3061,15 @@ impl Interpreter {
     fn eval_unary(&mut self, op: UnaryOp, operand: &Expr) -> EvalResult {
         let val = self.eval_expr(operand)?;
         match (op, &val) {
-            (UnaryOp::Neg, Value::Int(v)) => Ok(Value::Int(v.wrapping_neg())),
+            // The smallest i64 has no negative: an overflow like `0 - v`.
+            (UnaryOp::Neg, Value::Int(v)) => v.checked_neg().map(Value::Int).ok_or_else(|| {
+                RuntimeError::IntegerOverflow {
+                    op: "-".into(),
+                    lhs: 0,
+                    rhs: *v,
+                }
+                .into()
+            }),
             (UnaryOp::Neg, Value::Float(v)) => Ok(Value::Float(-v)),
             (UnaryOp::Not, Value::Bool(v)) => Ok(Value::Bool(!v)),
             (UnaryOp::Not, _) => Ok(Value::Bool(!val.is_truthy())),
@@ -2963,21 +3104,21 @@ impl Interpreter {
             arg_vals.push((arg.name.clone(), self.eval_expr(&arg.value)?));
         }
 
-        match func {
+        match &func {
             Value::Function(fv) => {
                 let ordered = if has_named {
                     self.reorder_named_args(&fv.params, arg_vals)?
                 } else {
                     arg_vals.into_iter().map(|(_, v)| v).collect()
                 };
-                self.call_function(&fv, ordered)
+                self.call_function(fv, ordered)
             }
             Value::BuiltinFn(name) => {
                 let vals: Vec<Value> = arg_vals.into_iter().map(|(_, v)| v).collect();
                 if let Some(ref mut session) = self.profile_session {
-                    session.enter_fn(&name, "", 0);
+                    session.enter_fn(name, "", 0);
                 }
-                let result = self.call_builtin(&name, vals);
+                let result = self.call_builtin(name, vals);
                 if let Some(ref mut session) = self.profile_session {
                     session.exit_fn();
                 }
@@ -3049,6 +3190,19 @@ impl Interpreter {
     }
 
     fn call_function(&mut self, fv: &FnValue, args: Vec<Value>) -> EvalResult {
+        self.call_function_keeping(fv, args, false)
+            .map(|(value, _)| value)
+    }
+
+    /// Calls `fv` and returns its result. With `keep_self`, also returns the
+    /// value its `self` parameter has when the call ends, so that the caller
+    /// of a `&mut self` method can store it back into the receiver.
+    fn call_function_keeping(
+        &mut self,
+        fv: &FnValue,
+        args: Vec<Value>,
+        keep_self: bool,
+    ) -> Result<(Value, Option<Value>), EvalError> {
         if args.len() != fv.params.len() {
             return Err(RuntimeError::ArityMismatch {
                 expected: fv.params.len(),
@@ -3073,7 +3227,7 @@ impl Interpreter {
             }
             self.async_tasks
                 .insert(task_id, (fv.body.clone(), call_env));
-            return Ok(Value::Future { task_id });
+            return Ok((Value::Future { task_id }, None));
         }
 
         // V18: If gen fn, eagerly collect all yielded values into an array
@@ -3108,7 +3262,7 @@ impl Interpreter {
 
             let yields = self.generator_yields.take().unwrap_or_default();
             self.generator_yields = prev_yields;
-            return Ok(Value::array_from_vec(yields));
+            return Ok((Value::array_from_vec(yields), None));
         }
 
         self.call_depth += 1;
@@ -3119,6 +3273,11 @@ impl Interpreter {
         };
         self.call_stack.push(fn_name.clone());
 
+        if let Err(over) = crate::interpreter::budget::check() {
+            self.call_stack.pop();
+            self.call_depth -= 1;
+            return Err(over.into());
+        }
         if self.call_depth > self.max_recursion_depth {
             let backtrace = self.format_backtrace();
             self.call_stack.pop();
@@ -3153,6 +3312,7 @@ impl Interpreter {
         }
 
         // Save and swap environment
+        let self_env = keep_self.then(|| Arc::clone(&call_env));
         let prev_env = Arc::clone(&self.env);
         self.env = call_env;
 
@@ -3175,7 +3335,9 @@ impl Interpreter {
             }
         }
 
-        let result = match self.eval_expr(&fv.body) {
+        // The body of a closure may be a bare expression: it stands on its
+        // own, like the last expression of a block.
+        let result = match self.eval_own_statement(&fv.body) {
             Ok(v) => Ok(v),
             Err(EvalError::Control(cf)) if matches!(*cf, ControlFlow::Return(_)) => match *cf {
                 ControlFlow::Return(v) => Ok(v),
@@ -3183,6 +3345,7 @@ impl Interpreter {
             },
             Err(e) => Err(e),
         };
+        let final_self = self_env.and_then(|env| env.lock().expect("env lock").get_local("self"));
 
         // Restore environment
         self.env = prev_env;
@@ -3199,7 +3362,7 @@ impl Interpreter {
             self.record_fn_exit(&fn_name, ret_str.as_deref());
         }
 
-        result
+        result.map(|value| (value, final_self))
     }
 }
 

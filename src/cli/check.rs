@@ -5,7 +5,6 @@
 use super::util::read_source;
 use crate::EXIT_COMPILE;
 use fajar_lang::FjDiagnostic;
-use fajar_lang::analyzer::analyze;
 use fajar_lang::lexer::tokenize;
 use fajar_lang::parser::parse;
 use std::path::PathBuf;
@@ -108,7 +107,7 @@ pub(crate) fn cmd_check(path: &PathBuf) -> ExitCode {
         }
     };
 
-    match analyze(&program) {
+    match super::util::analyze_file(&program, &filename, false) {
         Ok(()) => {
             println!("OK: {} — no errors found", path.display());
             ExitCode::SUCCESS
@@ -150,7 +149,7 @@ pub(crate) fn cmd_check_strict(path: &PathBuf) -> ExitCode {
         }
     };
 
-    match fajar_lang::analyzer::analyze_strict(&program) {
+    match super::util::analyze_file(&program, &filename, true) {
         Ok(()) => {
             println!(
                 "OK: {} — no errors found (strict ownership)",

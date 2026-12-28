@@ -47,6 +47,28 @@ fn expect_strict_error(source: &str, error_code: &str) {
 }
 
 /// Helper: check that source passes strict-mode analysis without errors.
+/// Asserts that the borrow rules accept `source` in strict mode.
+///
+/// References are not implemented in any engine, so every `&x`, `&mut x`
+/// and `*r` is reported as SE027. The borrow rules are still applied: the
+/// program must have no error other than SE027.
+fn expect_strict_borrows_ok(source: &str) {
+    use fajar_lang::analyzer::type_check::SemanticError;
+    let tokens = fajar_lang::lexer::tokenize(source).expect("lex failed");
+    let program = fajar_lang::parser::parse(tokens).expect("parse failed");
+    let other: Vec<SemanticError> = fajar_lang::analyzer::analyze_strict(&program)
+        .err()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !e.is_warning())
+        .filter(|e| !matches!(e, SemanticError::ReferencesNotImplemented { .. }))
+        .collect();
+    assert!(
+        other.is_empty(),
+        "the borrow rules rejected the program: {other:?}"
+    );
+}
+
 fn expect_strict_ok(source: &str) {
     let tokens = fajar_lang::lexer::tokenize(source).expect("lex failed");
     let program = fajar_lang::parser::parse(tokens).expect("parse failed");
@@ -90,6 +112,46 @@ fn safety_overflow_pow_large() {
 fn safety_overflow_div_min_by_neg1() {
     let err = eval("let x = -9223372036854775807 - 1\nx / -1").unwrap_err();
     assert!(matches!(err, RuntimeError::IntegerOverflow { .. }));
+}
+
+#[test]
+fn safety_overflow_negating_the_smallest_integer() {
+    // It wrapped around to itself: `-x` was negative for a negative `x`.
+    let err = eval("let x = -9223372036854775807 - 1\n-x").unwrap_err();
+    assert!(matches!(err, RuntimeError::IntegerOverflow { .. }));
+    assert_eq!(
+        eval("let x = -9223372036854775807\n-x").unwrap(),
+        Value::Int(i64::MAX)
+    );
+}
+
+#[test]
+fn safety_overflow_abs_of_the_smallest_integer() {
+    // A Rust panic in a debug build, the same negative number in a release build.
+    let err = eval("let x = -9223372036854775807 - 1\nabs(x)").unwrap_err();
+    assert!(matches!(err, RuntimeError::IntegerOverflow { .. }));
+    assert_eq!(
+        eval("let x = -9223372036854775807\nabs(x)").unwrap(),
+        Value::Int(i64::MAX)
+    );
+}
+
+#[test]
+fn safety_clamp_with_bounds_the_wrong_way_round_is_an_error() {
+    // `clamp` of the standard library panics on these.
+    for source in [
+        "clamp(1, 7, 1)",
+        "clamp(1.0, 7.0, 1.0)",
+        "clamp(1.0, sqrt(-1.0), 2.0)",
+    ] {
+        let err = eval(source).unwrap_err();
+        assert!(
+            matches!(err, RuntimeError::TypeError(_)),
+            "{source}: {err:?}"
+        );
+    }
+    assert_eq!(eval("clamp(9, 1, 7)").unwrap(), Value::Int(7));
+    assert_eq!(eval("clamp(1.5, 1.5, 1.5)").unwrap(), Value::Float(1.5));
 }
 
 #[test]
@@ -161,7 +223,7 @@ fn safety_checked_add_some() {
         eval("checked_add(1, 2)").unwrap(),
         Value::Enum {
             variant: "Some".into(),
-            data: Some(Box::new(Value::Int(3))),
+            data: Some(std::sync::Arc::new(Value::Int(3))),
         }
     );
 }
@@ -183,7 +245,7 @@ fn safety_checked_sub_some() {
         eval("checked_sub(10, 3)").unwrap(),
         Value::Enum {
             variant: "Some".into(),
-            data: Some(Box::new(Value::Int(7))),
+            data: Some(std::sync::Arc::new(Value::Int(7))),
         }
     );
 }
@@ -362,7 +424,7 @@ fn safety_try_propagates_err() {
         eval(src).unwrap(),
         Value::Enum {
             variant: "Err".into(),
-            data: Some(Box::new(Value::Str("fail".into()))),
+            data: Some(std::sync::Arc::new(Value::Str("fail".into()))),
         }
     );
 }
@@ -1056,7 +1118,7 @@ fn strict_copy_float_no_move() {
 #[test]
 fn strict_copy_ref_no_move() {
     // References themselves are Copy
-    expect_strict_ok(
+    expect_strict_borrows_ok(
         r#"
         let x: i64 = 42
         let r1 = &x
@@ -1069,7 +1131,7 @@ fn strict_copy_ref_no_move() {
 
 #[test]
 fn strict_multiple_imm_borrows_ok() {
-    expect_strict_ok(
+    expect_strict_borrows_ok(
         r#"
         let x: i64 = 42
         let r1 = &x
@@ -1084,7 +1146,7 @@ fn strict_multiple_imm_borrows_ok() {
 #[test]
 fn strict_nll_reborrow_after_release() {
     // After NLL releases immutable borrows, we can take new immutable borrows
-    expect_strict_ok(
+    expect_strict_borrows_ok(
         r#"
         let x: i64 = 42
         let r1 = &x

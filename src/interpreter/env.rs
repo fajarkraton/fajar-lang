@@ -91,6 +91,32 @@ impl Environment {
         false
     }
 
+    /// Runs `change` on the value of `name` in the nearest scope that
+    /// defines it, and returns what `change` returns.
+    ///
+    /// Returns `None` when no enclosing scope defines `name`. The value is
+    /// changed where it is stored: nothing is copied out and back.
+    pub fn update<R>(&mut self, name: &str, change: impl FnOnce(&mut Value) -> R) -> Option<R> {
+        if let Some(value) = self.bindings.get_mut(name) {
+            return Some(change(value));
+        }
+        let mut current = self.parent.clone();
+        while let Some(parent_ref) = current {
+            let mut guard = parent_ref.lock().expect("env lock");
+            if let Some(value) = guard.bindings.get_mut(name) {
+                return Some(change(value));
+            }
+            current = guard.parent.clone();
+        }
+        None
+    }
+
+    /// Returns the value of `name` in the current scope only (does not
+    /// check parent scopes).
+    pub fn get_local(&self, name: &str) -> Option<Value> {
+        self.bindings.get(name).cloned()
+    }
+
     /// Returns `true` if the variable exists in the current scope only
     /// (does not check parent scopes).
     pub fn has_local(&self, name: &str) -> bool {
@@ -109,10 +135,11 @@ impl Environment {
 
     /// Nullifies all local bindings in the current scope (simulates drop).
     ///
-    /// Called at scope exit before the environment is released.
-    /// This ensures owned values are explicitly cleared, providing a hook
-    /// point for future custom destructor support. Variables that have
-    /// already been moved (set to `Value::Null`) are not affected.
+    /// Not called at scope exit: a closure created in the scope may still
+    /// hold this environment, and would then read its captured variables as
+    /// null (HONEST_AUDIT_V37 interp-vm-5). The values are released when the
+    /// last holder of the environment goes away. Variables that have already
+    /// been moved (set to `Value::Null`) are not affected.
     pub fn drop_locals(&mut self) {
         for value in self.bindings.values_mut() {
             if !matches!(value, Value::Null) {
@@ -343,6 +370,56 @@ mod tests {
     }
 
     // ── S9.3 Drop insertion ──
+
+    #[test]
+    fn update_changes_a_binding_of_the_current_scope_in_place() {
+        let mut env = Environment::new();
+        env.define("x".into(), Value::Int(1));
+        let seen = env.update("x", |value| {
+            let before = value.clone();
+            *value = Value::Int(2);
+            before
+        });
+        assert_eq!(seen, Some(Value::Int(1)));
+        assert_eq!(env.lookup("x"), Some(Value::Int(2)));
+    }
+
+    #[test]
+    fn update_reaches_a_binding_of_an_enclosing_scope() {
+        let parent = Arc::new(Mutex::new(Environment::new()));
+        parent.lock().unwrap().define("x".into(), Value::Int(1));
+        let mut child = Environment::new_with_parent(Arc::clone(&parent));
+        child.define("y".into(), Value::Int(5));
+        assert_eq!(child.update("x", |value| *value = Value::Int(7)), Some(()));
+        assert_eq!(parent.lock().unwrap().lookup("x"), Some(Value::Int(7)));
+        assert!(!child.has_local("x"));
+    }
+
+    #[test]
+    fn update_prefers_the_nearest_scope() {
+        let parent = Arc::new(Mutex::new(Environment::new()));
+        parent.lock().unwrap().define("x".into(), Value::Int(1));
+        let mut child = Environment::new_with_parent(Arc::clone(&parent));
+        child.define("x".into(), Value::Int(2));
+        child.update("x", |value| *value = Value::Int(9));
+        assert_eq!(child.get_local("x"), Some(Value::Int(9)));
+        assert_eq!(parent.lock().unwrap().lookup("x"), Some(Value::Int(1)));
+    }
+
+    #[test]
+    fn update_returns_none_for_an_undefined_name() {
+        let mut env = Environment::new();
+        assert_eq!(env.update("missing", |value| value.clone()), None);
+    }
+
+    #[test]
+    fn get_local_does_not_look_into_enclosing_scopes() {
+        let parent = Arc::new(Mutex::new(Environment::new()));
+        parent.lock().unwrap().define("x".into(), Value::Int(1));
+        let child = Environment::new_with_parent(parent);
+        assert_eq!(child.get_local("x"), None);
+        assert_eq!(child.lookup("x"), Some(Value::Int(1)));
+    }
 
     #[test]
     fn drop_locals_nullifies_owned() {

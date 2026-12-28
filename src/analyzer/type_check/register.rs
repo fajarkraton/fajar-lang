@@ -2469,6 +2469,9 @@ impl TypeChecker {
                     }
                 }
             }
+            Item::MacroRulesDef(def) => {
+                self.user_macros.insert(def.name.clone());
+            }
             _ => {}
         }
     }
@@ -2867,6 +2870,80 @@ impl TypeChecker {
         }
     }
 
+    /// Returns the file that `use <module>` brings in, if there is one:
+    /// `<module>.fj` next to the file under analysis, where the interpreter
+    /// looks, and after that in the working directory, `src/` and `lib/`.
+    fn imported_file(&self, module: &str) -> Option<std::path::PathBuf> {
+        let name = format!("{module}.fj");
+        let beside = self.source_dir.as_ref().map(|dir| dir.join(&name));
+        let elsewhere = ["", "src", "lib"]
+            .into_iter()
+            .map(|dir| std::path::Path::new(dir).join(&name));
+        beside
+            .into_iter()
+            .chain(elsewhere)
+            .find(|file| file.exists())
+    }
+
+    /// Brings in `file` for the `use` declaration at `span`: its items are
+    /// registered here, and the file is analysed as a program of its own.
+    /// Whatever is wrong in it is reported at the `use` declaration (SE026).
+    ///
+    /// The file used to be registered only: a type error, an undefined name
+    /// or a context violation in it passed `fj check` of the importing file.
+    fn import_file(&mut self, file: &std::path::Path, span: Span) {
+        let canonical = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+        if self.importing.contains(&canonical) {
+            return; // already being analysed further out: files that import each other
+        }
+        let shown = file.display().to_string();
+        let failed = |line: u32, col: u32, message: String| SemanticError::ImportedFileError {
+            file: shown.clone(),
+            line,
+            col,
+            message,
+            span,
+        };
+        let source = match std::fs::read_to_string(file) {
+            Ok(source) => source,
+            Err(e) => {
+                return self
+                    .errors
+                    .push(failed(0, 0, format!("cannot read the file: {e}")));
+            }
+        };
+        let parsed = crate::lexer::tokenize(&source)
+            .map_err(|errors| errors.iter().map(|e| e.to_string()).collect::<Vec<_>>())
+            .and_then(|tokens| {
+                crate::parser::parse(tokens)
+                    .map_err(|errors| errors.iter().map(|e| e.to_string()).collect())
+            });
+        let program = match parsed {
+            Ok(program) => program,
+            Err(messages) => {
+                return self
+                    .errors
+                    .extend(messages.into_iter().map(|m| failed(0, 0, m)));
+            }
+        };
+
+        self.importing.push(canonical);
+        for item in &program.items {
+            self.register_item(item);
+        }
+        let mut checker = TypeChecker::new();
+        checker.strict_ownership = self.strict_ownership;
+        checker.source_dir = file.parent().map(std::path::Path::to_path_buf);
+        checker.importing = self.importing.clone();
+        if let Err(errors) = checker.analyze(&program) {
+            for error in errors.iter().filter(|e| !e.is_warning()) {
+                let (line, col) = line_and_column(&source, error.span().start);
+                self.errors.push(failed(line, col, error.to_string()));
+            }
+        }
+        self.importing.pop();
+    }
+
     /// Registers use declarations by aliasing qualified names to short names.
     fn register_use_decl(&mut self, use_decl: &UseDecl) {
         let path = &use_decl.path;
@@ -2874,27 +2951,8 @@ impl TypeChecker {
         // V15 I2.3: File-based module import.
         // If `use <name>` with single segment, try to find <name>.fj and register its symbols.
         if path.len() == 1 && matches!(use_decl.kind, UseKind::Simple) {
-            let mod_name = &path[0];
-            // Try to find the file relative to CWD or common locations
-            let candidates = [
-                std::path::PathBuf::from(format!("{mod_name}.fj")),
-                std::path::PathBuf::from(format!("src/{mod_name}.fj")),
-                std::path::PathBuf::from(format!("lib/{mod_name}.fj")),
-            ];
-            for candidate in &candidates {
-                if candidate.exists() {
-                    if let Ok(source) = std::fs::read_to_string(candidate) {
-                        if let Ok(tokens) = crate::lexer::tokenize(&source) {
-                            if let Ok(program) = crate::parser::parse(tokens) {
-                                // Register all function definitions from the imported file
-                                for item in &program.items {
-                                    self.register_item(item);
-                                }
-                            }
-                        }
-                    }
-                    break;
-                }
+            if let Some(file) = self.imported_file(&path[0]) {
+                self.import_file(&file, use_decl.span);
             }
         }
 
@@ -2982,4 +3040,13 @@ fn resolve_type_name(name: &str) -> Type {
         "char" => Type::Char,
         other => Type::Named(other.to_string()),
     }
+}
+
+/// Returns the 1-indexed line and column of the byte offset `at` in
+/// `source`.
+fn line_and_column(source: &str, at: usize) -> (u32, u32) {
+    let before = source.get(..at).unwrap_or(source);
+    let line = before.matches('\n').count() + 1;
+    let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+    (line as u32, col as u32)
 }

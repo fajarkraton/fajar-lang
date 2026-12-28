@@ -39,9 +39,15 @@ enum Command {
     Run {
         /// Path to the .fj source file. If omitted, uses fj.toml entry point.
         file: Option<PathBuf>,
-        /// Use bytecode VM instead of tree-walking interpreter.
+        /// Use bytecode VM instead of tree-walking interpreter (experimental:
+        /// it runs a subset of the language).
         #[arg(long)]
         vm: bool,
+        /// Ceiling on the memory the program may hold, in megabytes. A
+        /// program that passes it ends with RE012. Default: the environment
+        /// variable FJ_MAX_MEMORY_MB, or no ceiling.
+        #[arg(long, value_name = "MB")]
+        max_memory: Option<usize>,
         /// Use Cranelift JIT native compilation (requires `native` feature).
         #[arg(long)]
         native: bool,
@@ -172,10 +178,15 @@ enum Command {
         /// Code model: default, small, medium, large, kernel.
         #[arg(long, name = "code-model", default_value = "default")]
         code_model: String,
-        /// Link-time optimization: none, thin, or full. --release defaults to thin.
+        /// Whole-program optimization: none, thin, or full. A program is one
+        /// module, so the compiler optimizes it as a whole and no special
+        /// linker is needed; thin and full do the same. --release defaults
+        /// to thin.
         #[arg(long, default_value = "none")]
         lto: String,
-        /// Profile-guided optimization: none, generate, `generate=<dir>`, `use=<file.profdata>`.
+        /// Profile-guided optimization: none, generate, `generate=<file>`,
+        /// `use=<file.profdata>`. Build with generate, run the program, merge
+        /// its raw profile with `llvm-profdata merge`, build with use.
         #[arg(long, default_value = "none")]
         pgo: String,
         /// Target board for BSP (e.g., stm32f407, esp32, rp2040).
@@ -199,7 +210,8 @@ enum Command {
         /// Release build: uses LLVM backend with -O2 for best codegen quality.
         #[arg(long)]
         release: bool,
-        /// Enable runtime security hardening (bounds checks, overflow checks).
+        /// Not implemented: the build fails. (Meant for stack canaries and
+        /// checked arithmetic; no program links with that runtime yet.)
         #[arg(long)]
         security: bool,
         /// Enable security linter pre-pass before compilation.
@@ -330,13 +342,16 @@ enum Command {
         #[arg(long)]
         offline: bool,
     },
-    /// V12: Update all dependencies to latest compatible versions.
+    /// Not implemented: fails and leaves fj.lock unchanged. (Meant to
+    /// update all dependencies to their latest compatible versions.)
     Update,
     /// V12: Display dependency tree.
     Tree,
-    /// V12: Check dependencies for known vulnerabilities.
+    /// Not implemented: fails. (Meant to check dependencies for known
+    /// vulnerabilities; no advisory database is configured.)
     Audit,
-    /// Run the self-hosting bootstrap verification chain (Stage 0 → Stage 1 → Stage 2).
+    /// Not implemented: fails. The self-hosting chain is run by the test
+    /// suite (`cargo test --release --test selfhost_phase17_self_compile`).
     Bootstrap,
     /// Launch a Fajar Lang program with GUI windowing (requires `gui` feature).
     Gui {
@@ -347,7 +362,8 @@ enum Command {
     HwInfo,
     /// Output hardware profile as machine-readable JSON.
     HwJson,
-    /// Generate Software Bill of Materials (CycloneDX or SPDX).
+    /// Not implemented: fails. (Meant to generate a Software Bill of
+    /// Materials from the dependencies of the project.)
     Sbom {
         /// Output format: "cyclonedx" (default) or "spdx".
         #[arg(long, default_value = "cyclonedx")]
@@ -356,7 +372,8 @@ enum Command {
         #[arg(long, short)]
         output: Option<PathBuf>,
     },
-    /// Verify a Fajar Lang source file using formal verification.
+    /// Run the analyzer on a source file, then fail: formal verification
+    /// (contracts, integer overflow, memory safety) is not implemented.
     Verify {
         /// Path to the .fj source file.
         file: PathBuf,
@@ -397,11 +414,87 @@ enum Command {
     },
 }
 
+/// The allocator of the `fj` binary: the system allocator, with every
+/// allocation and release reported to `interpreter::budget`. That count is
+/// what a memory ceiling (`--max-memory`, `FJ_MAX_MEMORY_MB`) is compared
+/// against. Past the hard limit of the budget an allocation is refused,
+/// which ends the process instead of taking the machine's memory.
+struct CountingAllocator;
+
+// SAFETY: every request is forwarded unchanged to `System`, which upholds
+// the `GlobalAlloc` contract. This type adds bookkeeping only: it counts
+// `layout.size()` on a successful allocation and subtracts the same size on
+// release. Returning null for a refused allocation is what the contract
+// allows for an allocation failure. `alloc_zeroed` and `realloc` are
+// forwarded too, so that zeroed pages stay lazy and a large block can grow
+// in place; they count the size, or the change of size, in the same way.
+unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        if !fajar_lang::interpreter::budget::reserve(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: `layout` is the caller's, passed on as received.
+        let pointer = unsafe { std::alloc::System.alloc(layout) };
+        if pointer.is_null() {
+            fajar_lang::interpreter::budget::release(layout.size());
+        }
+        pointer
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        if !fajar_lang::interpreter::budget::reserve(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: `layout` is the caller's, passed on as received.
+        let pointer = unsafe { std::alloc::System.alloc_zeroed(layout) };
+        if pointer.is_null() {
+            fajar_lang::interpreter::budget::release(layout.size());
+        }
+        pointer
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: std::alloc::Layout) {
+        // SAFETY: `pointer` and `layout` come from a matching allocation
+        // above, which obtained the block from `System` with this layout.
+        unsafe { std::alloc::System.dealloc(pointer, layout) };
+        fajar_lang::interpreter::budget::release(layout.size());
+    }
+
+    unsafe fn realloc(
+        &self,
+        pointer: *mut u8,
+        layout: std::alloc::Layout,
+        new_size: usize,
+    ) -> *mut u8 {
+        let old_size = layout.size();
+        let grows_by = new_size.saturating_sub(old_size);
+        if grows_by > 0 && !fajar_lang::interpreter::budget::reserve(grows_by) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: `pointer` and `layout` describe a block from `System`
+        // (see `alloc`), and the caller guarantees that `new_size` is valid
+        // for this layout's alignment.
+        let moved = unsafe { std::alloc::System.realloc(pointer, layout, new_size) };
+        if moved.is_null() {
+            // The old block is untouched: undo the reservation.
+            fajar_lang::interpreter::budget::release(grows_by);
+        } else if new_size < old_size {
+            fajar_lang::interpreter::budget::release(old_size - new_size);
+        }
+        moved
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+/// The stack of the thread that runs every command: 16 MB.
+const MAIN_STACK_BYTES: usize = 16 * 1024 * 1024;
+
 fn main() -> ExitCode {
     // SQ11.7: Increase thread stack size to 16MB for deeply recursive
     // programs (self-hosted compiler tokenizing large files).
-    let stack_size = 16 * 1024 * 1024; // 16 MB
-    let builder = std::thread::Builder::new().stack_size(stack_size);
+    let builder = std::thread::Builder::new().stack_size(MAIN_STACK_BYTES);
     let handler = builder
         .spawn(main_inner)
         .expect("failed to spawn main thread with larger stack");
@@ -412,12 +505,25 @@ fn main() -> ExitCode {
 }
 
 fn main_inner() -> ExitCode {
+    // This thread has a stack of known size: the interpreter stops with
+    // RE003 before it runs out.
+    fajar_lang::interpreter::budget::declare_thread_stack(MAIN_STACK_BYTES);
+
+    // A memory ceiling for every command; `fj run --max-memory` overrides it.
+    if let Some(megabytes) = std::env::var("FJ_MAX_MEMORY_MB")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+    {
+        fajar_lang::interpreter::budget::set_limit_mb(megabytes);
+    }
+
     let cli = Cli::parse();
 
     match cli.command {
         Command::Run {
             file,
             vm,
+            max_memory,
             native,
             llvm,
             profile,
@@ -427,6 +533,9 @@ fn main_inner() -> ExitCode {
             check_only,
             effect_stats,
         } => {
+            if let Some(megabytes) = max_memory {
+                fajar_lang::interpreter::budget::set_limit_mb(megabytes);
+            }
             let path = match file {
                 Some(f) => f,
                 None => match resolve_project_entry() {
@@ -543,9 +652,23 @@ fn main_inner() -> ExitCode {
             if let Some(ref board_name) = board {
                 return cmd_build_bsp(&path, board_name, output.as_deref());
             }
-            // WASI P2 component target
+            // No WebAssembly is generated from a program: this target used to
+            // write the same 39-byte component skeleton for every source.
             if target == "wasm32-wasi-p2" || target == "wasm32-wasip2" {
-                return cmd_build_wasi_p2(&path, output.as_deref(), verbose);
+                return cli::util::not_implemented(
+                    &format!("fj build --target {target}"),
+                    "no WebAssembly is generated from the program. The component \
+                     model code lives in https://github.com/fajarkraton/fajar-wasi-p2",
+                );
+            }
+            // No program links with the hardening runtime, and the LLVM
+            // backend ignored the option.
+            if security {
+                return cli::util::not_implemented(
+                    "fj build --security",
+                    "the runtime with stack canaries and checked arithmetic is not \
+                     linked, so no program builds with it",
+                );
             }
             // V14 Phase 1: AST-driven GPU codegen for SPIR-V/PTX.
             // Reads .fj source, parses it, finds @gpu fns, and generates shader code.
@@ -867,6 +990,9 @@ pub(crate) const EXIT_RUNTIME: u8 = 1;
 pub(crate) const EXIT_COMPILE: u8 = 2;
 /// Exit code for usage errors (file not found, bad arguments).
 pub(crate) const EXIT_USAGE: u8 = 3;
+/// Exit code for a command, or an option of one, that exists on the command
+/// line but whose work is not implemented.
+pub(crate) const EXIT_NOT_IMPLEMENTED: u8 = 4;
 
 /// Resolves the entry point from fj.toml in the current or parent directory.
 /// Checks if the incremental cache indicates the source is unchanged.

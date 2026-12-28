@@ -688,111 +688,146 @@ fn scan_identifier_or_keyword(cursor: &mut Cursor<'_>) -> TokenKind {
     TokenKind::Ident(cursor.source()[start..cursor.pos()].to_string())
 }
 
+/// Where a number literal starts, for error reporting.
+struct NumberStart {
+    /// Byte offset of the first digit.
+    pos: usize,
+    /// 1-indexed line of the first digit.
+    line: u32,
+    /// 1-indexed column of the first digit.
+    col: u32,
+}
+
+impl NumberStart {
+    /// LE004 for the literal that ends at the cursor.
+    fn invalid(&self, cursor: &Cursor<'_>, reason: String) -> LexError {
+        LexError::InvalidNumber {
+            reason,
+            line: self.line,
+            col: self.col,
+            span: Span::new(self.pos, cursor.pos()),
+        }
+    }
+
+    /// LE006 for the literal that ends at the cursor.
+    fn overflow(&self, cursor: &Cursor<'_>) -> LexError {
+        LexError::NumberOverflow {
+            line: self.line,
+            col: self.col,
+            span: Span::new(self.pos, cursor.pos()),
+        }
+    }
+}
+
+/// The radix selected by the character after a leading `0`, if any.
+fn radix_of_prefix(ch: Option<char>) -> Option<u32> {
+    match ch {
+        Some('x' | 'X') => Some(16),
+        Some('b' | 'B') => Some(2),
+        Some('o' | 'O') => Some(8),
+        _ => None,
+    }
+}
+
+/// The name and the prefix of a radix, for messages.
+fn radix_name(radix: u32) -> (&'static str, &'static str) {
+    match radix {
+        16 => ("hex", "0x"),
+        2 => ("binary", "0b"),
+        8 => ("octal", "0o"),
+        _ => ("decimal", ""),
+    }
+}
+
+/// Returns `true` for the type names the specification shows as literal
+/// suffixes (`42i32`, `2.5f32`). Suffixes are not implemented.
+fn is_type_suffix(text: &str) -> bool {
+    matches!(
+        text,
+        "i8" | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "f32"
+            | "f64"
+    )
+}
+
 /// Scans a number literal (integer or float).
 ///
 /// Supports: decimal, hex (0x), binary (0b), octal (0o), float, scientific notation.
 /// Underscore separators are allowed (e.g., `1_000_000`).
+///
+/// Letters, digits and `_` written directly after the literal belong to it
+/// and make it invalid (LE004): `0b102`, `0o18`, `123abc`, `42i32`. They used
+/// to be read as a second token, which silently changed the value.
 fn scan_number(cursor: &mut Cursor<'_>, errors: &mut Vec<LexError>) -> Option<TokenKind> {
-    let start = cursor.pos();
-    let start_line = cursor.line();
-    let start_col = cursor.col();
+    let start = NumberStart {
+        pos: cursor.pos(),
+        line: cursor.line(),
+        col: cursor.col(),
+    };
     let first = cursor.advance()?; // consume first digit
-
-    // Check for prefix: 0x, 0b, 0o
-    if first == '0' {
-        match cursor.peek() {
-            Some('x' | 'X') => {
-                cursor.advance(); // consume 'x'
-                let digits = cursor.eat_while(|c| c.is_ascii_hexdigit() || c == '_');
-                let clean: String = digits.chars().filter(|&c| c != '_').collect();
-                if clean.is_empty() {
-                    errors.push(LexError::InvalidNumber {
-                        reason: "expected hex digits after 0x".into(),
-                        line: start_line,
-                        col: start_col,
-                        span: Span::new(start, cursor.pos()),
-                    });
-                    return None;
-                }
-                return match i64::from_str_radix(&clean, 16) {
-                    Ok(v) => Some(TokenKind::IntLit(v)),
-                    Err(_) => match u64::from_str_radix(&clean, 16) {
-                        Ok(v) => Some(TokenKind::IntLit(v as i64)),
-                        Err(_) => {
-                            errors.push(LexError::NumberOverflow {
-                                line: start_line,
-                                col: start_col,
-                                span: Span::new(start, cursor.pos()),
-                            });
-                            None
-                        }
-                    },
-                };
-            }
-            Some('b' | 'B') => {
-                cursor.advance(); // consume 'b'
-                let digits = cursor.eat_while(|c| c == '0' || c == '1' || c == '_');
-                let clean: String = digits.chars().filter(|&c| c != '_').collect();
-                if clean.is_empty() {
-                    errors.push(LexError::InvalidNumber {
-                        reason: "expected binary digits after 0b".into(),
-                        line: start_line,
-                        col: start_col,
-                        span: Span::new(start, cursor.pos()),
-                    });
-                    return None;
-                }
-                return match i64::from_str_radix(&clean, 2) {
-                    Ok(v) => Some(TokenKind::IntLit(v)),
-                    Err(_) => match u64::from_str_radix(&clean, 2) {
-                        Ok(v) => Some(TokenKind::IntLit(v as i64)),
-                        Err(_) => {
-                            errors.push(LexError::NumberOverflow {
-                                line: start_line,
-                                col: start_col,
-                                span: Span::new(start, cursor.pos()),
-                            });
-                            None
-                        }
-                    },
-                };
-            }
-            Some('o' | 'O') => {
-                cursor.advance(); // consume 'o'
-                let digits = cursor.eat_while(|c| ('0'..='7').contains(&c) || c == '_');
-                let clean: String = digits.chars().filter(|&c| c != '_').collect();
-                if clean.is_empty() {
-                    errors.push(LexError::InvalidNumber {
-                        reason: "expected octal digits after 0o".into(),
-                        line: start_line,
-                        col: start_col,
-                        span: Span::new(start, cursor.pos()),
-                    });
-                    return None;
-                }
-                return match i64::from_str_radix(&clean, 8) {
-                    Ok(v) => Some(TokenKind::IntLit(v)),
-                    Err(_) => match u64::from_str_radix(&clean, 8) {
-                        Ok(v) => Some(TokenKind::IntLit(v as i64)),
-                        Err(_) => {
-                            errors.push(LexError::NumberOverflow {
-                                line: start_line,
-                                col: start_col,
-                                span: Span::new(start, cursor.pos()),
-                            });
-                            None
-                        }
-                    },
-                };
-            }
-            _ => {}
+    let radix = if first == '0' {
+        radix_of_prefix(cursor.peek())
+    } else {
+        None
+    };
+    let scanned = match radix {
+        Some(radix) => scan_radix_int(cursor, &start, radix),
+        None => scan_decimal(cursor, &start),
+    };
+    // The glued tail is consumed in every case, and reported unless the
+    // literal is already an error: one error per literal.
+    let glued = glued_tail_error(cursor, &start, radix);
+    match (scanned, glued) {
+        (Ok(token), None) => Some(token),
+        (Ok(_), Some(error)) | (Err(error), _) => {
+            errors.push(error);
+            None
         }
     }
+}
 
-    // Decimal digits (including first digit already consumed)
+/// Scans the digits of a `0x`, `0b` or `0o` literal. The cursor is on the
+/// radix letter.
+///
+/// A value above `i64::MAX` that fits in 64 bits is kept as that bit pattern.
+fn scan_radix_int(
+    cursor: &mut Cursor<'_>,
+    start: &NumberStart,
+    radix: u32,
+) -> Result<TokenKind, LexError> {
+    cursor.advance(); // consume the radix letter
+    let clean: String = cursor
+        .eat_while(|c| c.is_digit(radix) || c == '_')
+        .chars()
+        .filter(|&c| c != '_')
+        .collect();
+    if clean.is_empty() {
+        let (name, prefix) = radix_name(radix);
+        let reason = format!("expected {name} digits after {prefix}");
+        return Err(start.invalid(cursor, reason));
+    }
+    match u64::from_str_radix(&clean, radix) {
+        Ok(v) => Ok(TokenKind::IntLit(v as i64)),
+        Err(_) => Err(start.overflow(cursor)),
+    }
+}
+
+/// Scans the rest of a decimal integer or float literal. The first digit is
+/// already consumed.
+fn scan_decimal(cursor: &mut Cursor<'_>, start: &NumberStart) -> Result<TokenKind, LexError> {
     cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
 
-    // Check for float: decimal point followed by digit
+    // Float: decimal point followed by a digit
     let mut is_float = false;
     if cursor.peek() == Some('.') && cursor.peek_second().is_some_and(|c| c.is_ascii_digit()) {
         is_float = true;
@@ -807,51 +842,53 @@ fn scan_number(cursor: &mut Cursor<'_>, errors: &mut Vec<LexError>) -> Option<To
         if cursor.peek().is_some_and(|c| c == '+' || c == '-') {
             cursor.advance(); // consume sign
         }
-        let exp_digits = cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
-        let clean_exp: String = exp_digits.chars().filter(|&c| c != '_').collect();
-        if clean_exp.is_empty() {
-            errors.push(LexError::InvalidNumber {
-                reason: "expected digits after exponent".into(),
-                line: start_line,
-                col: start_col,
-                span: Span::new(start, cursor.pos()),
-            });
-            return None;
+        let exponent = cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
+        if !exponent.chars().any(|c| c.is_ascii_digit()) {
+            return Err(start.invalid(cursor, "expected digits after exponent".into()));
         }
     }
 
-    let text = cursor.source()[start..cursor.pos()].to_string();
-    let clean: String = text.chars().filter(|&c| c != '_').collect();
-
+    let clean: String = cursor.source()[start.pos..cursor.pos()]
+        .chars()
+        .filter(|&c| c != '_')
+        .collect();
     if is_float {
         match clean.parse::<f64>() {
-            Ok(v) => Some(TokenKind::FloatLit(v)),
-            Err(_) => {
-                errors.push(LexError::InvalidNumber {
-                    reason: "invalid float literal".into(),
-                    line: start_line,
-                    col: start_col,
-                    span: Span::new(start, cursor.pos()),
-                });
-                None
-            }
+            // A literal too large for f64 parses as infinity.
+            Ok(v) if v.is_infinite() => Err(start.overflow(cursor)),
+            Ok(v) => Ok(TokenKind::FloatLit(v)),
+            Err(_) => Err(start.invalid(cursor, "invalid float literal".into())),
         }
     } else {
-        match clean.parse::<i64>() {
-            Ok(v) => Some(TokenKind::IntLit(v)),
-            Err(_) => match clean.parse::<u64>() {
-                Ok(v) => Some(TokenKind::IntLit(v as i64)),
-                Err(_) => {
-                    errors.push(LexError::NumberOverflow {
-                        line: start_line,
-                        col: start_col,
-                        span: Span::new(start, cursor.pos()),
-                    });
-                    None
-                }
-            },
+        // A value above `i64::MAX` that fits in 64 bits is kept as that bit
+        // pattern (`-9223372036854775808` is written this way).
+        match clean.parse::<u64>() {
+            Ok(v) => Ok(TokenKind::IntLit(v as i64)),
+            Err(_) => Err(start.overflow(cursor)),
         }
     }
+}
+
+/// Consumes letters, digits and `_` written directly after a number literal
+/// and returns the error for them, if there are any.
+fn glued_tail_error(
+    cursor: &mut Cursor<'_>,
+    start: &NumberStart,
+    radix: Option<u32>,
+) -> Option<LexError> {
+    let tail = cursor.eat_while(is_ident_continue).to_string();
+    let first = tail.chars().next()?;
+    let reason = if is_type_suffix(&tail) {
+        format!(
+            "type suffix `{tail}` is not supported; write `<value> as {tail}` or annotate the binding"
+        )
+    } else if let (Some(radix), true) = (radix, first.is_ascii_digit()) {
+        let (name, _) = radix_name(radix);
+        format!("digit '{first}' is not valid in a {name} literal")
+    } else {
+        format!("unexpected character '{first}' directly after the number")
+    };
+    Some(start.invalid(cursor, reason))
 }
 
 /// Scans a regular string literal (double-quoted, with escape processing).
@@ -1855,6 +1892,121 @@ mod tests {
         let err = tokenize("'ab'").unwrap_err();
         assert_eq!(err.len(), 1);
         assert!(matches!(&err[0], LexError::MultiCharLiteral { .. }));
+    }
+
+    // ── V37 Phase 0.3: malformed and out-of-range literals ─────────────
+    //
+    // HONEST_AUDIT_V37 frontend-4: `0b102` was read as `0b10` followed by
+    // `2`, `0o18` as `0o1` and `8`, `123abc` as `123` and the name `abc`.
+
+    /// Helper: the single error of `source`, which must be LE004.
+    fn invalid_number_reason(source: &str) -> String {
+        let errors = tokenize(source).expect_err("the literal must be rejected");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        match &errors[0] {
+            LexError::InvalidNumber { reason, .. } => reason.clone(),
+            other => panic!("expected LE004, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn tokenize_rejects_a_digit_outside_the_radix_of_a_binary_literal() {
+        let reason = invalid_number_reason("0b102");
+        assert!(reason.contains("'2'"), "{reason}");
+    }
+
+    #[test]
+    fn tokenize_rejects_a_digit_outside_the_radix_of_an_octal_literal() {
+        let reason = invalid_number_reason("0o18");
+        assert!(reason.contains("'8'"), "{reason}");
+    }
+
+    #[test]
+    fn tokenize_rejects_a_letter_outside_the_radix_of_a_hex_literal() {
+        let reason = invalid_number_reason("0xFFG");
+        assert!(reason.contains("'G'"), "{reason}");
+    }
+
+    #[test]
+    fn tokenize_rejects_a_name_glued_to_a_decimal_literal() {
+        let reason = invalid_number_reason("123abc");
+        assert!(reason.contains("'a'"), "{reason}");
+    }
+
+    #[test]
+    fn tokenize_rejects_a_name_glued_to_a_float_literal() {
+        let reason = invalid_number_reason("1.5x");
+        assert!(reason.contains("'x'"), "{reason}");
+    }
+
+    #[test]
+    fn tokenize_rejects_a_type_suffix_and_says_so() {
+        for source in ["42i32", "42u8", "2.5f32", "0xFFu8", "1_000usize"] {
+            let reason = invalid_number_reason(source);
+            assert!(reason.contains("suffix"), "{source}: {reason}");
+        }
+    }
+
+    #[test]
+    fn tokenize_reports_a_malformed_literal_once_and_resumes_after_it() {
+        // One error for the literal, none for its tail, and the next line is
+        // still tokenized (the second error proves it).
+        let errors = tokenize("let a = 123abc\nlet b = 0o19").unwrap_err();
+        assert_eq!(errors.len(), 2, "{errors:?}");
+    }
+
+    #[test]
+    fn tokenize_still_accepts_what_may_follow_a_number() {
+        assert_tokens!(
+            "0..10",
+            TokenKind::IntLit(0),
+            TokenKind::DotDot,
+            TokenKind::IntLit(10)
+        );
+        assert_tokens!(
+            "t.0",
+            TokenKind::Ident("t".into()),
+            TokenKind::Dot,
+            TokenKind::IntLit(0)
+        );
+        assert_tokens!(
+            "1.max(2)",
+            TokenKind::IntLit(1),
+            TokenKind::Dot,
+            TokenKind::Ident("max".into()),
+            TokenKind::LParen,
+            TokenKind::IntLit(2),
+            TokenKind::RParen
+        );
+        assert_tokens!(
+            "3 as i32",
+            TokenKind::IntLit(3),
+            TokenKind::As,
+            TokenKind::I32
+        );
+        assert_tokens!("1_000_000", TokenKind::IntLit(1_000_000));
+        assert_tokens!("0xFF_FF", TokenKind::IntLit(0xFFFF));
+        assert_tokens!("1e3", TokenKind::FloatLit(1000.0));
+        assert_tokens!("2.5e-1", TokenKind::FloatLit(0.25));
+    }
+
+    #[test]
+    fn tokenize_rejects_a_float_literal_too_large_for_f64() {
+        for source in ["1e999", "1.5e400", "123456789e301"] {
+            let errors = tokenize(source).expect_err("the literal must be rejected");
+            assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+            assert!(
+                matches!(&errors[0], LexError::NumberOverflow { .. }),
+                "{source}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tokenize_accepts_the_largest_and_smallest_f64_literals() {
+        assert_tokens!("1.7976931348623157e308", TokenKind::FloatLit(f64::MAX));
+        // Too small to represent rounds to zero; that is not an overflow.
+        assert_tokens!("1e-999", TokenKind::FloatLit(0.0));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
+use super::value_deep::{Level, fmt_iteratively, nested_eq};
 use crate::parser::ast::{Expr, Param};
 use crate::runtime::ml::TensorValue;
 use crate::runtime::ml::quantize::QuantizedValue;
@@ -178,7 +179,9 @@ pub enum LayerValue {
 /// let v = Value::Str("hello".into());
 /// assert_eq!(format!("{v}"), "hello");
 /// ```
-#[derive(Debug, Clone)]
+// `Clone` and `Drop` are in value_deep.rs: both must not recurse once per
+// level of a deeply nested value.
+#[derive(Debug)]
 pub enum Value {
     /// The null value (for void expressions).
     Null,
@@ -213,7 +216,7 @@ pub enum Value {
         /// Variant name (e.g., `"Circle"`).
         variant: String,
         /// Optional associated data.
-        data: Option<Box<Value>>,
+        data: Option<Arc<Value>>,
     },
     /// A user-defined function (closure).
     Function(FnValue),
@@ -310,8 +313,10 @@ impl PartialEq for Value {
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a == b,
-            (Value::Array(a), Value::Array(b)) => a == b,
-            (Value::Tuple(a), Value::Tuple(b)) => a == b,
+            // Containers: by recursion while they are shallow, by a loop
+            // when they are nested deeply (value_deep.rs).
+            (Value::Array(a), Value::Array(b)) => nested_eq(self, other, || a == b),
+            (Value::Tuple(a), Value::Tuple(b)) => nested_eq(self, other, || a == b),
             (
                 Value::Struct {
                     name: n1,
@@ -321,7 +326,7 @@ impl PartialEq for Value {
                     name: n2,
                     fields: f2,
                 },
-            ) => n1 == n2 && f1 == f2,
+            ) => n1 == n2 && nested_eq(self, other, || f1 == f2),
             (
                 Value::Enum {
                     variant: v1,
@@ -331,8 +336,8 @@ impl PartialEq for Value {
                     variant: v2,
                     data: d2,
                 },
-            ) => v1 == v2 && d1 == d2,
-            (Value::Map(a), Value::Map(b)) => a == b,
+            ) => v1 == v2 && nested_eq(self, other, || d1 == d2),
+            (Value::Map(a), Value::Map(b)) => nested_eq(self, other, || a == b),
             (Value::BuiltinFn(a), Value::BuiltinFn(b)) => a == b,
             (Value::Pointer(a), Value::Pointer(b)) => a == b,
             (Value::Tensor(a), Value::Tensor(b)) => a == b,
@@ -351,7 +356,7 @@ impl PartialEq for Value {
                     trait_name: t2,
                     ..
                 },
-            ) => t1 == t2 && c1 == c2,
+            ) => t1 == t2 && nested_eq(self, other, || c1 == c2),
             // Futures are equal if same task ID
             (Value::Future { task_id: a }, Value::Future { task_id: b }) => a == b,
             (Value::Generator { name: a, .. }, Value::Generator { name: b, .. }) => a == b,
@@ -367,12 +372,25 @@ impl PartialEq for Value {
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Value::Null => write!(f, "null"),
-            Value::Int(v) => write!(f, "{v}"),
-            Value::Float(v) => write!(f, "{v}"),
-            Value::Bool(v) => write!(f, "{v}"),
-            Value::Char(c) => write!(f, "{c}"),
-            Value::Str(s) => write!(f, "{s}"),
+            // Written part by part: by recursion while the value is
+            // shallow, by a loop when it is nested deeply (value_deep.rs).
+            Value::Array(_)
+            | Value::Tuple(_)
+            | Value::Struct { .. }
+            | Value::Map(_)
+            | Value::Enum { data: Some(_), .. } => match Level::enter() {
+                Some(_level) => self.fmt_parts(f),
+                None => fmt_iteratively(self, f),
+            },
+            _ => self.fmt_without_parts(f),
+        }
+    }
+}
+
+impl Value {
+    /// Writes a container, with the text of each of its parts.
+    fn fmt_parts(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Value::Array(elems) => {
                 write!(f, "[")?;
                 for (i, elem) in elems.iter().enumerate() {
@@ -410,14 +428,6 @@ impl fmt::Display for Value {
                 }
                 Ok(())
             }
-            Value::Function(fv) => {
-                if fv.name.is_empty() {
-                    write!(f, "<closure>")
-                } else {
-                    write!(f, "<fn {}>", fv.name)
-                }
-            }
-            Value::BuiltinFn(name) => write!(f, "<builtin {name}>"),
             Value::Map(map) => {
                 write!(f, "{{")?;
                 for (i, (k, v)) in map.iter().enumerate() {
@@ -428,6 +438,38 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
+            _ => self.fmt_without_parts(f),
+        }
+    }
+
+    /// Writes a value that is not written part by part.
+    pub(crate) fn fmt_without_parts(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Null => write!(f, "null"),
+            Value::Int(v) => write!(f, "{v}"),
+            Value::Float(v) => write!(f, "{v}"),
+            Value::Bool(v) => write!(f, "{v}"),
+            Value::Char(c) => write!(f, "{c}"),
+            Value::Str(s) => write!(f, "{s}"),
+            Value::Enum {
+                variant,
+                data: None,
+            } => write!(f, "{variant}"),
+            // These have parts. Nothing calls this function for them; the
+            // loop writes them without recursion.
+            Value::Array(_)
+            | Value::Tuple(_)
+            | Value::Struct { .. }
+            | Value::Map(_)
+            | Value::Enum { data: Some(_), .. } => fmt_iteratively(self, f),
+            Value::Function(fv) => {
+                if fv.name.is_empty() {
+                    write!(f, "<closure>")
+                } else {
+                    write!(f, "<fn {}>", fv.name)
+                }
+            }
+            Value::BuiltinFn(name) => write!(f, "<builtin {name}>"),
             Value::Pointer(addr) => write!(f, "0x{addr:08x}"),
             Value::Tensor(t) => write!(f, "{t}"),
             Value::Quantized(q) => write!(f, "{q}"),
@@ -563,7 +605,7 @@ mod tests {
     fn value_enum_display() {
         let e = Value::Enum {
             variant: "Circle".into(),
-            data: Some(Box::new(Value::Float(5.0))),
+            data: Some(std::sync::Arc::new(Value::Float(5.0))),
         };
         assert_eq!(format!("{e}"), "Circle(5)");
     }

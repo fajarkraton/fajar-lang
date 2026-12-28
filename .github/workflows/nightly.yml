@@ -5,24 +5,32 @@ on:
     - cron: "0 2 * * *"
   workflow_dispatch:
 
+# The scheduled run (HONEST_AUDIT_V37 Phase 0.10). It tests on three
+# systems with the pinned toolchain, fuzzes longer than CI does, and tries
+# the newest nightly compiler without gating on it. When anything is red it
+# opens or updates one issue: this workflow was red for 36 nights in a row
+# and nobody was told.
+#
+# GitHub switches a scheduled workflow off after 60 days without a commit
+# in the repository. To switch it on again: `gh workflow enable nightly.yml`.
+
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
   RUST_MIN_STACK: "8388608"
 
 jobs:
   nightly-test:
     name: Nightly Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: "-D warnings"
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14, windows-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rustfmt, clippy
+      - uses: ./.github/actions/pinned-rust
 
       - name: Cache cargo
         uses: actions/cache@v5
@@ -31,13 +39,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-nightly-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-nightly-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
 
       - name: Check formatting
         run: cargo fmt -- --check
 
-      - name: Clippy (nightly)
-        run: cargo clippy -- -D warnings
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
 
       # NEW-1 class (re-audit 2026-05-07, found missing here by
       # HONEST_AUDIT_V36 follow-up 2026-06-12 after ≥10 consecutive red
@@ -50,14 +58,46 @@ jobs:
       - name: Run all tests
         run: cargo test --lib --bins --tests --examples
 
+  # The newest nightly compiler. Not gating; see the canary job in ci.yml.
+  nightly-canary:
+    name: Newest nightly (not gating)
+    runs-on: ubuntu-24.04
+    outputs:
+      red: ${{ steps.verdict.outputs.red }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          components: clippy
+      - name: Clippy on the newest nightly
+        id: clippy
+        continue-on-error: true
+        run: cargo +nightly clippy --all-targets -- -D warnings
+      - name: Library tests on the newest nightly
+        id: tests
+        continue-on-error: true
+        run: cargo +nightly test --lib
+      - name: Verdict
+        id: verdict
+        shell: bash
+        run: |
+          rustc +nightly --version
+          echo "clippy: ${{ steps.clippy.outcome }}, tests: ${{ steps.tests.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.clippy.outcome }}" != "success" ] || [ "${{ steps.tests.outcome }}" != "success" ]; then
+            echo "red=true" >> "$GITHUB_OUTPUT"
+          fi
+
   nightly-fuzz:
     name: Nightly Fuzz (extended)
     runs-on: ubuntu-24.04
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-08-15
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@master
         with:
-          components: rustfmt, clippy
+          toolchain: nightly-2026-08-15
 
       - name: Cache cargo
         uses: actions/cache@v5
@@ -67,7 +107,7 @@ jobs:
             ~/.cargo/git
             ~/.cargo/bin
             fuzz/target
-          key: ${{ runner.os }}-nightly-fuzz-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-nightly-fuzz-2026-08-15-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Install cargo-fuzz
         # Idempotent install + drop --locked (rustix 0.36.5 in cargo-fuzz
@@ -75,18 +115,53 @@ jobs:
         run: command -v cargo-fuzz >/dev/null 2>&1 || cargo install cargo-fuzz
 
       - name: Fuzz lexer (120s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_lexer -- -max_total_time=120
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_lexer -- -max_total_time=120
       - name: Fuzz parser (120s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_parser -- -max_total_time=120
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_parser -- -max_total_time=120
       - name: Fuzz analyzer (120s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_analyzer -- -max_total_time=120
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_analyzer -- -max_total_time=120
       - name: Fuzz interpreter (120s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_interpreter -- -max_total_time=120
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_interpreter -- -max_total_time=120
       - name: Fuzz effect (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_effect -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_effect -- -max_total_time=60
       - name: Fuzz f-string (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_fstring -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_fstring -- -max_total_time=60
       - name: Fuzz REPL (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_repl -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_repl -- -max_total_time=60
       - name: Fuzz macro (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_macro -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_macro -- -max_total_time=60
+
+  report:
+    name: Report a red night
+    if: always()
+    needs: [nightly-test, nightly-canary, nightly-fuzz]
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          red=""
+          [ "${{ needs.nightly-test.result }}" = "success" ] || red="$red tests(${{ needs.nightly-test.result }})"
+          [ "${{ needs.nightly-fuzz.result }}" = "success" ] || red="$red fuzz(${{ needs.nightly-fuzz.result }})"
+          [ "${{ needs.nightly-canary.outputs.red }}" != "true" ] || red="$red newest-nightly"
+          if [ -z "$red" ]; then
+            echo "the night is green"
+            exit 0
+          fi
+          title="The nightly run is red"
+          body="Red:$red
+          Commit: ${{ github.sha }}
+          Run: $RUN_URL"
+          number="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+

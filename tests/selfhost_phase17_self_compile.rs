@@ -40,7 +40,19 @@ use std::process::Command;
 // Since these tests are #![cfg(unix)] (NEW-3 gate above), `/tmp` is
 // guaranteed to exist. Use it consistently.
 fn tmp_dir() -> PathBuf {
-    PathBuf::from("/tmp")
+    // `/tmp` by default (see the note above). `FJ_SELFHOST_TMP` redirects the
+    // harness where `/tmp` is not writable (sandboxed sessions, some CI
+    // runners).
+    std::env::var_os("FJ_SELFHOST_TMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+/// Points the `"/tmp/..."` string literals of an fj probe source at
+/// [`tmp_dir`], so that fj writes where the Rust harness reads. The identity
+/// when `FJ_SELFHOST_TMP` is unset.
+fn in_scratch(fj_source: &str) -> String {
+    fj_source.replace("\"/tmp/", &format!("\"{}/", tmp_dir().display()))
 }
 
 fn fj_binary() -> PathBuf {
@@ -90,7 +102,7 @@ fn main() {{
             "stdlib/parser_ast.fj",
             "stdlib/codegen_driver.fj"
         ]),
-        driver
+        in_scratch(&driver)
     );
     let tmp_fj = tmp_dir().join(format!("{label}_self_compile.fj"));
     std::fs::write(&tmp_fj, &combined).unwrap();
@@ -185,7 +197,7 @@ fn main() {
             "stdlib/parser_ast.fj",
             "stdlib/codegen_driver.fj"
         ]),
-        driver
+        in_scratch(driver)
     );
     let tmp_fj = tmp_dir().join("phase17_self_compile.fj");
     std::fs::write(&tmp_fj, &combined).unwrap();
@@ -326,7 +338,7 @@ fn main() {
             "stdlib/parser_ast.fj",
             "stdlib/codegen_driver.fj"
         ]),
-        driver
+        in_scratch(driver)
     );
     let tmp_fj = tmp_dir().join("all_three_phase17_probe.fj");
     std::fs::write(&tmp_fj, &combined).unwrap();
@@ -476,7 +488,7 @@ fn main() {
             "stdlib/parser_ast.fj",
             "stdlib/codegen_driver.fj"
         ]),
-        probe_driver
+        in_scratch(probe_driver)
     );
     let tmp_probe = tmp_dir().join("fjc_triple_probe.fj");
     std::fs::write(&tmp_probe, &combined).unwrap();

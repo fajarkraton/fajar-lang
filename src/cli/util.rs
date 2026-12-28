@@ -2,9 +2,107 @@
 //!
 //! Extracted from `main.rs` (REFACTOR_2026_07 Phase 2); pure code motion.
 
-use crate::EXIT_USAGE;
+use crate::{EXIT_COMPILE, EXIT_USAGE};
+use fajar_lang::FjDiagnostic;
+use fajar_lang::analyzer::{AnalysisOptions, SemanticError, analyze_with};
+use fajar_lang::lexer::tokenize;
+use fajar_lang::parser::ast::Program;
+use fajar_lang::parser::parse;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+/// Reports that `what`, a command or an option of one, is not implemented,
+/// and returns the exit code for that.
+///
+/// Several commands used to print a result they had not computed and to
+/// exit with status 0 (HONEST_AUDIT_V37 Phase 0.8). Until the work exists
+/// they say so here.
+pub(crate) fn not_implemented(what: &str, detail: &str) -> ExitCode {
+    eprintln!("error: `{what}` is not implemented: {detail}");
+    ExitCode::from(crate::EXIT_NOT_IMPLEMENTED)
+}
+
+/// Runs the analyzer on the program of the source file `filename`.
+///
+/// The analyzer is told where the file is, so that `use <name>` finds
+/// `<name>.fj` next to it: the place the interpreter loads it from.
+pub(crate) fn analyze_file(
+    program: &Program,
+    filename: &str,
+    strict_ownership: bool,
+) -> Result<(), Vec<SemanticError>> {
+    let dir = std::path::Path::new(filename).parent().map(|dir| {
+        if dir.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            dir
+        }
+    });
+    analyze_with(
+        program,
+        &AnalysisOptions {
+            strict_ownership,
+            source_dir: dir,
+            ..AnalysisOptions::default()
+        },
+    )
+}
+
+/// A program that passed the whole front end: lexing, parsing and semantic
+/// analysis.
+pub(crate) struct CheckedProgram {
+    /// Source text, kept for the diagnostics of later phases.
+    pub(crate) source: String,
+    /// Display name of the source file.
+    pub(crate) filename: String,
+    /// The analyzed AST.
+    pub(crate) program: Program,
+}
+
+/// Runs the front end (lex, parse, analyze) on source text.
+///
+/// Every command that executes a program or emits code for it obtains the
+/// program here, so that no execution path can skip the analyzer
+/// (HONEST_AUDIT_V37 Phase 0.1). Diagnostics are printed to stderr; on
+/// failure the exit code to return is handed back. Warnings alone do not
+/// fail the front end.
+pub(crate) fn check_source(source: String, filename: String) -> Result<CheckedProgram, ExitCode> {
+    let tokens = match tokenize(&source) {
+        Ok(tokens) => tokens,
+        Err(errors) => {
+            for e in &errors {
+                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
+            }
+            return Err(ExitCode::from(EXIT_COMPILE));
+        }
+    };
+    let program = match parse(tokens) {
+        Ok(program) => program,
+        Err(errors) => {
+            for e in &errors {
+                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
+            }
+            return Err(ExitCode::from(EXIT_COMPILE));
+        }
+    };
+    if let Err(errors) = analyze_file(&program, &filename, false) {
+        for e in &errors {
+            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
+        }
+        return Err(ExitCode::from(EXIT_COMPILE));
+    }
+    Ok(CheckedProgram {
+        source,
+        filename,
+        program,
+    })
+}
+
+/// Reads `path` and runs the front end on it. See [`check_source`].
+pub(crate) fn front_end(path: &PathBuf) -> Result<CheckedProgram, ExitCode> {
+    let source = read_source(path)?;
+    check_source(source, path.display().to_string())
+}
 
 /// Reads a source file, returning its contents or printing an error.
 pub(crate) fn read_source(path: &PathBuf) -> Result<String, ExitCode> {

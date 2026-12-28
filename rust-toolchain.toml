@@ -1,0 +1,14 @@
+# The Rust toolchain this repository is built, linted and tested with.
+#
+# cargo (through rustup) installs and uses this version by itself. CI uses
+# the same one (.github/actions/pinned-rust) and fails if another is active.
+# A newer compiler brings new lints: CI on the floating "stable" was red
+# from 2026-08-25 without a single change in the repository
+# (HONEST_AUDIT_V37 build-ci-release-1).
+#
+# To raise the pin: change the channel here, fix what the new version
+# reports, and let the same pull request show a green "CI OK".
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

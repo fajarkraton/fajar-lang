@@ -20,3 +20,23 @@ if [ "$CARGO_MAJOR" != "$CLAUDE_MAJOR" ]; then
 fi
 
 echo "PASS: Version sync OK (major $CARGO_MAJOR)"
+
+# The licence of fj is the one in Cargo.toml. Package definitions and the
+# website said MIT for years (HONEST_AUDIT_V37 examples-docs-12, -4).
+# editors/ is not checked: the editor extensions carry their own LICENSE.
+CARGO_LICENSE=$(grep '^license' Cargo.toml | head -1 | sed 's/license = "\(.*\)"/\1/')
+STALE=$(grep -rnE 'license "MIT"|licenses\.mit|MIT License|"license": *"MIT"' \
+    packaging snap website 2>/dev/null || true)
+if [ "$CARGO_LICENSE" != "Apache-2.0" ] || [ -n "$STALE" ]; then
+    echo "FAIL: Cargo.toml says '$CARGO_LICENSE'; these files name another licence:"
+    echo "$STALE"
+    exit 1
+fi
+echo "PASS: Licence statements agree ($CARGO_LICENSE)"
+
+# The website states the release it describes.
+if ! grep -q "v$CARGO_VER" website/index.html; then
+    echo "FAIL: website/index.html does not mention v$CARGO_VER"
+    exit 1
+fi
+echo "PASS: website/index.html names v$CARGO_VER"

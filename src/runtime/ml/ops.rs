@@ -325,13 +325,26 @@ pub fn arange(start: f64, end: f64, step: f64) -> Result<TensorValue, TensorErro
     }
     let mut data = Vec::new();
     let mut v = start;
+    // Adding a step that is too small for numbers of this size changes
+    // nothing: the loop would fill the memory with one number.
+    let stuck = |v: f64| {
+        if v + step == v {
+            Err(TensorError::InvalidData {
+                reason: format!("arange: the step {step} is too small to move on from {v}"),
+            })
+        } else {
+            Ok(())
+        }
+    };
     if step > 0.0 {
         while v < end {
+            stuck(v)?;
             data.push(v);
             v += step;
         }
     } else {
         while v > end {
+            stuck(v)?;
             data.push(v);
             v += step;
         }
@@ -368,7 +381,13 @@ pub fn linspace(start: f64, end: f64, steps: usize) -> Result<TensorValue, Tenso
 pub fn xavier(rows: usize, cols: usize) -> TensorValue {
     use ndarray_rand::RandomExt;
     use ndarray_rand::rand_distr::Uniform;
-    let limit = (6.0 / (rows + cols) as f64).sqrt();
+    // Nothing to draw, and no finite limit to draw it within.
+    if rows == 0 || cols == 0 {
+        let mut t = TensorValue::zeros(&[rows, cols]);
+        t.set_requires_grad(true);
+        return t;
+    }
+    let limit = (6.0 / (rows as f64 + cols as f64)).sqrt();
     let arr = ArrayD::random(vec![rows, cols], Uniform::new(-limit, limit));
     let mut t = TensorValue::new(arr, false);
     t.set_requires_grad(true);
@@ -1201,12 +1220,27 @@ pub fn clamp_tensor(a: &TensorValue, min: f64, max: f64) -> TensorValue {
 }
 
 /// Conditional select: where cond > 0, take from x; else take from y.
-pub fn where_tensor(cond: &TensorValue, x: &TensorValue, y: &TensorValue) -> TensorValue {
+pub fn where_tensor(
+    cond: &TensorValue,
+    x: &TensorValue,
+    y: &TensorValue,
+) -> Result<TensorValue, TensorError> {
+    // Three shapes that differ were a panic in `Zip`.
+    if cond.shape() != x.shape() || cond.shape() != y.shape() {
+        return Err(TensorError::InvalidData {
+            reason: format!(
+                "where_tensor: the three tensors must have one shape, got {:?}, {:?} and {:?}",
+                cond.shape(),
+                x.shape(),
+                y.shape()
+            ),
+        });
+    }
     let result = ndarray::Zip::from(cond.data())
         .and(x.data())
         .and(y.data())
         .map_collect(|&c, &xv, &yv| if c > 0.0 { xv } else { yv });
-    TensorValue::new(result, false)
+    Ok(TensorValue::new(result, false))
 }
 
 /// Gamma function via Lanczos approximation.
@@ -1252,6 +1286,12 @@ pub fn var_axis(a: &TensorValue, axis: usize) -> Result<TensorValue, TensorError
             reason: format!("var_axis: axis {axis} >= ndim {}", data.ndim()),
         });
     }
+    // The variance of nothing: ndarray panics on an axis without elements.
+    if data.len_of(ndarray::Axis(axis)) == 0 {
+        return Err(TensorError::InvalidData {
+            reason: format!("var_axis: axis {axis} has no elements"),
+        });
+    }
     let result = data.var_axis(ndarray::Axis(axis), 1.0);
     Ok(TensorValue::from_ndarray(result))
 }
@@ -1262,6 +1302,12 @@ pub fn std_axis(a: &TensorValue, axis: usize) -> Result<TensorValue, TensorError
     if axis >= data.ndim() {
         return Err(TensorError::InvalidData {
             reason: format!("std_axis: axis {axis} >= ndim {}", data.ndim()),
+        });
+    }
+    // The variance of nothing: ndarray panics on an axis without elements.
+    if data.len_of(ndarray::Axis(axis)) == 0 {
+        return Err(TensorError::InvalidData {
+            reason: format!("std_axis: axis {axis} has no elements"),
         });
     }
     let result = data.std_axis(ndarray::Axis(axis), 1.0);
@@ -1450,6 +1496,11 @@ pub fn topk_indices(a: &TensorValue, k: usize) -> Result<TensorValue, TensorErro
         });
     }
     let d = *shape.last().unwrap_or(&1);
+    if d == 0 {
+        return Err(TensorError::InvalidData {
+            reason: "topk_indices: the last dimension has no elements".into(),
+        });
+    }
     if k > d {
         return Err(TensorError::InvalidData {
             reason: format!("topk_indices: k={k} > last dim={d}"),
@@ -1515,6 +1566,12 @@ pub fn channel_cv(a: &TensorValue, axis: usize) -> Result<f64, TensorError> {
     if axis >= data.ndim() {
         return Err(TensorError::InvalidData {
             reason: format!("channel_cv: axis {axis} >= ndim {}", data.ndim()),
+        });
+    }
+    // The variance of nothing: ndarray panics on an axis without elements.
+    if data.len_of(ndarray::Axis(axis)) == 0 {
+        return Err(TensorError::InvalidData {
+            reason: format!("channel_cv: axis {axis} has no elements"),
         });
     }
     let var = data.var_axis(ndarray::Axis(axis), 1.0);

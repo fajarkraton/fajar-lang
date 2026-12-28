@@ -606,14 +606,14 @@ impl Interpreter {
                     .into());
                 }
                 let mut iter = args.into_iter();
-                let receiver = iter.next().unwrap_or(Value::Null);
+                let mut receiver = iter.next().unwrap_or(Value::Null);
                 let elem = iter.next().unwrap_or(Value::Null);
-                match receiver {
-                    Value::Array(mut a) => {
+                match receiver.take_array() {
+                    Some(mut a) => {
                         std::sync::Arc::make_mut(&mut a).push(elem);
                         Ok(Value::Array(a))
                     }
-                    _ => Err(RuntimeError::TypeError("push() requires an array".into()).into()),
+                    None => Err(RuntimeError::TypeError("push() requires an array".into()).into()),
                 }
             }
             "pop" => {
@@ -824,7 +824,15 @@ impl Interpreter {
                     .into());
                 }
                 match &args[0] {
-                    Value::Int(n) => Ok(Value::Int(n.abs())),
+                    // The smallest i64 has no absolute value in i64.
+                    Value::Int(n) => n.checked_abs().map(Value::Int).ok_or_else(|| {
+                        RuntimeError::IntegerOverflow {
+                            op: "-".into(),
+                            lhs: 0,
+                            rhs: *n,
+                        }
+                        .into()
+                    }),
                     Value::Float(f) => Ok(Value::Float(f.abs())),
                     _ => Err(RuntimeError::TypeError(format!(
                         "abs() not supported for {}",
@@ -852,7 +860,22 @@ impl Interpreter {
                     }
                     .into());
                 }
+                // Bounds the wrong way round (or a bound that is not a
+                // number) were a panic in `clamp` of the standard library.
+                let disorder = |lo: &dyn std::fmt::Display, hi: &dyn std::fmt::Display| {
+                    RuntimeError::TypeError(format!(
+                        "clamp(): the lower bound {lo} is not below the upper bound {hi}"
+                    ))
+                };
                 match (&args[0], &args[1], &args[2]) {
+                    (Value::Float(_), Value::Float(lo), Value::Float(hi))
+                        if lo.partial_cmp(hi).is_none_or(|order| order.is_gt()) =>
+                    {
+                        Err(disorder(lo, hi).into())
+                    }
+                    (Value::Int(_), Value::Int(lo), Value::Int(hi)) if lo > hi => {
+                        Err(disorder(lo, hi).into())
+                    }
                     (Value::Float(v), Value::Float(lo), Value::Float(hi)) => {
                         Ok(Value::Float(v.clamp(*lo, *hi)))
                     }
@@ -1276,8 +1299,8 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let mut opt = match args[0].clone() {
-                    Value::Optimizer(o) => o,
+                let mut opt = match &args[0] {
+                    Value::Optimizer(o) => o.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "optimizer_step: first arg must be an optimizer".into(),
@@ -1285,8 +1308,8 @@ impl Interpreter {
                         .into());
                     }
                 };
-                let mut tensor = match args[1].clone() {
-                    Value::Tensor(t) => t,
+                let mut tensor = match &args[1] {
+                    Value::Tensor(t) => t.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "optimizer_step: second arg must be a tensor".into(),
@@ -1386,11 +1409,11 @@ impl Interpreter {
                 match std::fs::write(&path, &bytes) {
                     Ok(()) => Ok(Value::Enum {
                         variant: "Ok".into(),
-                        data: Some(Box::new(Value::Int(bytes.len() as i64))),
+                        data: Some(std::sync::Arc::new(Value::Int(bytes.len() as i64))),
                     }),
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -1440,11 +1463,11 @@ impl Interpreter {
                 match std::fs::write(&path, &bytes) {
                     Ok(()) => Ok(Value::Enum {
                         variant: "Ok".into(),
-                        data: Some(Box::new(Value::Int(bytes.len() as i64))),
+                        data: Some(std::sync::Arc::new(Value::Int(bytes.len() as i64))),
                     }),
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -1464,24 +1487,9 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let in_f = match &args[0] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "layer_dense: in_features must be int".into(),
-                        )
-                        .into());
-                    }
-                };
-                let out_f = match &args[1] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "layer_dense: out_features must be int".into(),
-                        )
-                        .into());
-                    }
-                };
+                let in_f = Self::count_arg("layer_dense: in_features", &args[0], 8)?;
+                let out_f = Self::count_arg("layer_dense: out_features", &args[1], 8)?;
+                Self::checked_shape(vec![in_f, out_f])?;
                 Ok(Value::Layer(Box::new(LayerValue::Dense(
                     crate::runtime::ml::layers::Dense::new(in_f, out_f),
                 ))))
@@ -1495,12 +1503,7 @@ impl Interpreter {
                     .into());
                 }
                 let extract_usize = |idx: usize, name: &str| -> Result<usize, EvalError> {
-                    match &args[idx] {
-                        Value::Int(n) => Ok(*n as usize),
-                        _ => Err(
-                            RuntimeError::TypeError(format!("Conv2d: {name} must be int")).into(),
-                        ),
-                    }
+                    Self::count_arg(&format!("Conv2d: {name}"), &args[idx], 8)
                 };
                 let in_ch = extract_usize(0, "in_channels")?;
                 let out_ch = extract_usize(1, "out_channels")?;
@@ -1515,6 +1518,14 @@ impl Interpreter {
                 } else {
                     0
                 };
+                if stride == 0 {
+                    return Err(RuntimeError::TypeError(
+                        "Conv2d: stride must be at least 1".into(),
+                    )
+                    .into());
+                }
+                // The weights: out_channels x (in_channels x kernel x kernel).
+                Self::checked_shape(vec![out_ch, in_ch, kernel, kernel])?;
                 Ok(Value::Layer(Box::new(LayerValue::Conv2d(
                     crate::runtime::ml::layers::Conv2d::new(in_ch, out_ch, kernel, stride, padding),
                 ))))
@@ -1528,26 +1539,17 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let d_model = match &args[0] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "MultiHeadAttention: d_model must be int".into(),
-                        )
-                        .into());
-                    }
-                };
-                let num_heads = match &args[1] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "MultiHeadAttention: num_heads must be int".into(),
-                        )
-                        .into());
-                    }
-                };
+                let d_model = Self::count_arg("MultiHeadAttention: d_model", &args[0], 8)?;
+                let num_heads = Self::count_arg("MultiHeadAttention: num_heads", &args[1], 8)?;
+                // Four weight matrices of d_model x d_model.
+                Self::checked_shape(vec![4, d_model, d_model])?;
+                let layer =
+                    crate::runtime::ml::layers::MultiHeadAttention::try_new(d_model, num_heads)
+                        .map_err(|why| {
+                            RuntimeError::TypeError(format!("MultiHeadAttention: {why}"))
+                        })?;
                 Ok(Value::Layer(Box::new(LayerValue::Attention(Box::new(
-                    crate::runtime::ml::layers::MultiHeadAttention::new(d_model, num_heads),
+                    layer,
                 )))))
             }
             "layer_forward" | "forward" => {
@@ -1648,7 +1650,7 @@ impl Interpreter {
                     .into());
                 }
                 let steps = match &args[0] {
-                    Value::Int(n) => *n as usize,
+                    Value::Int(n) => super::checked_len("a diffusion schedule", *n, 32)?,
                     _ => {
                         return Err(
                             RuntimeError::TypeError("diffusion_create(steps: i64)".into()).into(),
@@ -1747,7 +1749,7 @@ impl Interpreter {
                     .into());
                 }
                 let state_dim = match &args[0] {
-                    Value::Int(n) => *n as usize,
+                    Value::Int(n) => super::checked_len("an agent state", *n, 8)?,
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "rl_agent_create(state_dim, action_dim)".into(),
@@ -1756,7 +1758,7 @@ impl Interpreter {
                     }
                 };
                 let action_dim = match &args[1] {
-                    Value::Int(n) => *n as usize,
+                    Value::Int(n) => super::checked_len("an agent action space", *n, 8)?,
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "rl_agent_create(state_dim, action_dim)".into(),
@@ -1874,12 +1876,10 @@ impl Interpreter {
                     }
                 };
                 // Append stage
-                let mut stages: Vec<Value> = match pipe.remove("stages") {
-                    Some(Value::Array(a)) => {
-                        std::sync::Arc::try_unwrap(a).unwrap_or_else(|rc| (*rc).clone())
-                    }
-                    _ => vec![],
-                };
+                let mut stages: Vec<Value> = pipe
+                    .remove("stages")
+                    .and_then(|mut stages| stages.take_array_items())
+                    .unwrap_or_default();
                 let mut stage = std::collections::HashMap::new();
                 stage.insert("name".to_string(), Value::Str(name));
                 stage.insert("fn".to_string(), Value::Str(fn_name));
@@ -2042,8 +2042,8 @@ impl Interpreter {
                             "actor_spawn: function '{fn_name}' not found"
                         ))
                     })?;
-                let handler_fv = match handler {
-                    Value::Function(fv) => fv,
+                let handler_fv = match &handler {
+                    Value::Function(fv) => fv.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(format!(
                             "actor_spawn: '{fn_name}' is not a function"
@@ -2134,8 +2134,8 @@ impl Interpreter {
                                 "actor_send: handler '{fn_name}' not found"
                             ))
                         })?;
-                    if let Value::Function(fv) = handler_fn {
-                        self.call_function(&fv, vec![message])
+                    if let Value::Function(fv) = &handler_fn {
+                        self.call_function(fv, vec![message])
                     } else {
                         // Fallback: send to actor thread asynchronously
                         match handle.tx.send(message) {
@@ -2287,12 +2287,7 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let size = match &args[0] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError("const_alloc(size: i64)".into()).into());
-                    }
-                };
+                let size = Self::count_arg("const_alloc: size", &args[0], 1)?;
                 let _target = crate::const_alloc::TargetInfo::x86_64();
                 let alloc = crate::const_alloc::ConstAllocation {
                     name: "const_buffer".to_string(),
@@ -2735,7 +2730,7 @@ impl Interpreter {
                         if path.contains("..") {
                             return Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(
+                                data: Some(std::sync::Arc::new(Value::Str(
                                     "path traversal blocked: '..' not allowed".into(),
                                 ))),
                             });
@@ -2743,11 +2738,11 @@ impl Interpreter {
                         match std::fs::read_to_string(path) {
                             Ok(content) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Str(content))),
+                                data: Some(std::sync::Arc::new(Value::Str(content))),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -2770,7 +2765,7 @@ impl Interpreter {
                         if path.contains("..") {
                             return Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(
+                                data: Some(std::sync::Arc::new(Value::Str(
                                     "path traversal blocked: '..' not allowed".into(),
                                 ))),
                             });
@@ -2778,11 +2773,11 @@ impl Interpreter {
                         match std::fs::write(path, content) {
                             Ok(()) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Null)),
+                                data: Some(std::sync::Arc::new(Value::Null)),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -2843,11 +2838,11 @@ impl Interpreter {
                         match result {
                             Ok(()) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Null)),
+                                data: Some(std::sync::Arc::new(Value::Null)),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -2909,7 +2904,7 @@ impl Interpreter {
                     }
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -2955,7 +2950,7 @@ impl Interpreter {
                     }
                     Err(e) => Ok(Value::Enum {
                         variant: "Err".into(),
-                        data: Some(Box::new(Value::Str(e.to_string()))),
+                        data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                     }),
                 }
             }
@@ -3000,12 +2995,12 @@ impl Interpreter {
                                 bytes.iter().map(|b| Value::Int(*b as i64)).collect();
                             Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::array_from_vec(arr))),
+                                data: Some(std::sync::Arc::new(Value::array_from_vec(arr))),
                             })
                         }
                         Err(e) => Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e.to_string()))),
+                            data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                         }),
                     },
                     _ => Err(RuntimeError::TypeError(
@@ -3034,11 +3029,11 @@ impl Interpreter {
                         match std::fs::write(path, &data) {
                             Ok(()) => Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Null)),
+                                data: Some(std::sync::Arc::new(Value::Null)),
                             }),
                             Err(e) => Ok(Value::Enum {
                                 variant: "Err".into(),
-                                data: Some(Box::new(Value::Str(e.to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(e.to_string()))),
                             }),
                         }
                     }
@@ -3109,14 +3104,15 @@ impl Interpreter {
                         got: 2,
                     })
                 })?;
-                match (map_val, key_val) {
-                    (Value::Map(mut m), Value::Str(k)) => {
-                        m.insert(k, value);
-                        Ok(Value::Map(m))
-                    }
-                    // Auto-create map if first arg is Null (from `let m = {}`)
-                    (Value::Null, Value::Str(k)) => {
-                        let mut m = HashMap::new();
+                // Auto-create map if first arg is Null (from `let m = {}`)
+                let (mut map_val, mut key_val) = (map_val, key_val);
+                let map = match map_val.take_map() {
+                    Some(m) => Some(m),
+                    None if matches!(map_val, Value::Null) => Some(HashMap::new()),
+                    None => None,
+                };
+                match (map, key_val.take_string()) {
+                    (Some(mut m), Some(k)) => {
                         m.insert(k, value);
                         Ok(Value::Map(m))
                     }
@@ -3137,7 +3133,7 @@ impl Interpreter {
                     (Value::Map(m), Value::Str(k)) => match m.get(k) {
                         Some(v) => Ok(Value::Enum {
                             variant: "Some".into(),
-                            data: Some(Box::new(v.clone())),
+                            data: Some(std::sync::Arc::new(v.clone())),
                         }),
                         None => Ok(Value::Enum {
                             variant: "None".into(),
@@ -3186,8 +3182,9 @@ impl Interpreter {
                         got: 1,
                     })
                 })?;
-                match (map_val, key_val) {
-                    (Value::Map(mut m), Value::Str(k)) => {
+                let (mut map_val, mut key_val) = (map_val, key_val);
+                match (map_val.take_map(), key_val.take_string()) {
+                    (Some(mut m), Some(k)) => {
                         m.remove(&k);
                         Ok(Value::Map(m))
                     }
@@ -3265,7 +3262,9 @@ impl Interpreter {
                 }
                 Ok(Value::Enum {
                     variant: "Some".to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 })
             }
             "Ok" => {
@@ -3278,7 +3277,9 @@ impl Interpreter {
                 }
                 Ok(Value::Enum {
                     variant: "Ok".to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 })
             }
             "Err" => {
@@ -3291,7 +3292,9 @@ impl Interpreter {
                 }
                 Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 })
             }
             // Hardware detection builtins (v1.1)
@@ -3575,7 +3578,7 @@ impl Interpreter {
             "cap_unwrap" => {
                 // Consume capability, return inner value. Further access fails.
                 match args.into_iter().next() {
-                    Some(Value::Cap { inner }) => {
+                    Some(Value::Cap { ref inner }) => {
                         let mut guard = inner.lock().expect("cap lock");
                         match guard.take() {
                             Some(v) => Ok(v),
@@ -3611,7 +3614,16 @@ impl Interpreter {
                     Some(Value::Int(n)) => *n,
                     _ => 0,
                 };
-                Ok(Value::Int(rows * cols * rows)) // O(n²m) naive matmul cost
+                // O(n²m) naive matmul cost
+                let cost = rows
+                    .checked_mul(cols)
+                    .and_then(|product| product.checked_mul(rows))
+                    .ok_or_else(|| RuntimeError::IntegerOverflow {
+                        op: "*".into(),
+                        lhs: rows,
+                        rhs: cols,
+                    })?;
+                Ok(Value::Int(cost))
             }
             "schedule_ai_task" => {
                 // Simulated scheduling: return priority-based slot assignment
@@ -3624,7 +3636,16 @@ impl Interpreter {
                     _ => 0,
                 };
                 // Higher priority → lower slot number (scheduled sooner)
-                Ok(Value::Int(1000 - priority * 100 + task_id))
+                let slot = priority
+                    .checked_mul(100)
+                    .and_then(|weight| 1000i64.checked_sub(weight))
+                    .and_then(|slot| slot.checked_add(task_id))
+                    .ok_or_else(|| RuntimeError::IntegerOverflow {
+                        op: "*".into(),
+                        lhs: priority,
+                        rhs: 100,
+                    })?;
+                Ok(Value::Int(slot))
             }
             // Phase 8: OS Services stubs
             "proc_spawn" => Ok(Value::Int(2)),
@@ -3649,14 +3670,16 @@ impl Interpreter {
                 let variant_name = name.rsplit('_').next().unwrap_or(name);
                 return Ok(Value::Enum {
                     variant: variant_name.to_string(),
-                    data: Some(Box::new(args.into_iter().next().unwrap_or(Value::Null))),
+                    data: Some(std::sync::Arc::new(
+                        args.into_iter().next().unwrap_or(Value::Null),
+                    )),
                 });
             }
             // Multiple args — wrap in tuple
             let variant_name = name.rsplit('_').next().unwrap_or(name);
             return Ok(Value::Enum {
                 variant: variant_name.to_string(),
-                data: Some(Box::new(Value::Tuple(args))),
+                data: Some(std::sync::Arc::new(Value::Tuple(args))),
             });
         }
         // V18 1.4: Synchronous HTTP client builtins
@@ -3705,18 +3728,20 @@ impl Interpreter {
                         if let Some(addr) = addrs.next() {
                             return Ok(Value::Enum {
                                 variant: "Ok".into(),
-                                data: Some(Box::new(Value::Str(addr.ip().to_string()))),
+                                data: Some(std::sync::Arc::new(Value::Str(addr.ip().to_string()))),
                             });
                         }
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str("no addresses found".into()))),
+                            data: Some(std::sync::Arc::new(Value::Str(
+                                "no addresses found".into(),
+                            ))),
                         });
                     }
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(format!("dns failed: {e}")))),
+                            data: Some(std::sync::Arc::new(Value::Str(format!("dns failed: {e}")))),
                         });
                     }
                 }
@@ -3768,7 +3793,7 @@ impl Interpreter {
                         Ok(v) => {
                             return Ok(Value::Enum {
                                 variant: "Some".into(),
-                                data: Some(Box::new(v)),
+                                data: Some(std::sync::Arc::new(v)),
                             });
                         }
                         Err(_) => {
@@ -3803,13 +3828,13 @@ impl Interpreter {
                     Ok(idx) => {
                         return Ok(Value::Enum {
                             variant: "Ok".into(),
-                            data: Some(Box::new(Value::Int(idx as i64))),
+                            data: Some(std::sync::Arc::new(Value::Int(idx as i64))),
                         });
                     }
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e))),
+                            data: Some(std::sync::Arc::new(Value::Str(e))),
                         });
                     }
                 }
@@ -3854,7 +3879,7 @@ impl Interpreter {
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e))),
+                            data: Some(std::sync::Arc::new(Value::Str(e))),
                         });
                     }
                 }
@@ -3878,13 +3903,13 @@ impl Interpreter {
                     Ok(v) => {
                         return Ok(Value::Enum {
                             variant: "Ok".into(),
-                            data: Some(Box::new(v)),
+                            data: Some(std::sync::Arc::new(v)),
                         });
                     }
                     Err(e) => {
                         return Ok(Value::Enum {
                             variant: "Err".into(),
-                            data: Some(Box::new(Value::Str(e))),
+                            data: Some(std::sync::Arc::new(Value::Str(e))),
                         });
                     }
                 }
@@ -4304,7 +4329,9 @@ impl Interpreter {
             Err(e) => {
                 return Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("connect failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "connect failed: {e}"
+                    )))),
                 });
             }
         };
@@ -4314,7 +4341,9 @@ impl Interpreter {
         if let Err(e) = stream.write_all(request.as_bytes()) {
             return Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str(format!("write failed: {e}")))),
+                data: Some(std::sync::Arc::new(Value::Str(format!(
+                    "write failed: {e}"
+                )))),
             });
         }
 
@@ -4336,7 +4365,7 @@ impl Interpreter {
         }
         Ok(Value::Enum {
             variant: "Ok".into(),
-            data: Some(Box::new(Value::Str(body))),
+            data: Some(std::sync::Arc::new(Value::Str(body))),
         })
     }
 
@@ -4367,7 +4396,9 @@ impl Interpreter {
             Err(e) => {
                 return Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("connect failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "connect failed: {e}"
+                    )))),
                 });
             }
         };
@@ -4380,7 +4411,9 @@ impl Interpreter {
         if let Err(e) = stream.write_all(request.as_bytes()) {
             return Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str(format!("write failed: {e}")))),
+                data: Some(std::sync::Arc::new(Value::Str(format!(
+                    "write failed: {e}"
+                )))),
             });
         }
 
@@ -4402,7 +4435,7 @@ impl Interpreter {
         }
         Ok(Value::Enum {
             variant: "Ok".into(),
-            data: Some(Box::new(Value::Str(resp_body))),
+            data: Some(std::sync::Arc::new(Value::Str(resp_body))),
         })
     }
 
@@ -4417,12 +4450,14 @@ impl Interpreter {
                 self.tcp_connections.insert(fd, stream);
                 Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Int(fd as i64))),
+                    data: Some(std::sync::Arc::new(Value::Int(fd as i64))),
                 })
             }
             Err(e) => Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str(format!("tcp connect failed: {e}")))),
+                data: Some(std::sync::Arc::new(Value::Str(format!(
+                    "tcp connect failed: {e}"
+                )))),
             }),
         }
     }
@@ -4435,17 +4470,19 @@ impl Interpreter {
             match stream.write_all(data.as_bytes()) {
                 Ok(()) => Ok(Value::Enum {
                     variant: "Ok".into(),
-                    data: Some(Box::new(Value::Int(data.len() as i64))),
+                    data: Some(std::sync::Arc::new(Value::Int(data.len() as i64))),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("tcp send failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "tcp send failed: {e}"
+                    )))),
                 }),
             }
         } else {
             Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str("invalid fd".into()))),
+                data: Some(std::sync::Arc::new(Value::Str("invalid fd".into()))),
             })
         }
     }
@@ -4461,18 +4498,20 @@ impl Interpreter {
                     let s = String::from_utf8_lossy(&buf[..n]).to_string();
                     Ok(Value::Enum {
                         variant: "Ok".into(),
-                        data: Some(Box::new(Value::Str(s))),
+                        data: Some(std::sync::Arc::new(Value::Str(s))),
                     })
                 }
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".into(),
-                    data: Some(Box::new(Value::Str(format!("tcp recv failed: {e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!(
+                        "tcp recv failed: {e}"
+                    )))),
                 }),
             }
         } else {
             Ok(Value::Enum {
                 variant: "Err".into(),
-                data: Some(Box::new(Value::Str("invalid fd".into()))),
+                data: Some(std::sync::Arc::new(Value::Str("invalid fd".into()))),
             })
         }
     }
@@ -5389,7 +5428,7 @@ impl Interpreter {
             }
         };
         let output_len = match &args[3] {
-            Value::Int(n) if *n > 0 => *n as usize,
+            Value::Int(n) if *n > 0 => super::checked_len("a derived key", *n, 1)?,
             _ => {
                 return Err(RuntimeError::TypeError(
                     "pbkdf2_sha256: output_len must be positive i64".into(),
@@ -5440,7 +5479,7 @@ impl Interpreter {
             }
         };
         let output_len = match &args[3] {
-            Value::Int(n) if *n > 0 => *n as usize,
+            Value::Int(n) if *n > 0 => super::checked_len("a derived key", *n, 1)?,
             _ => {
                 return Err(RuntimeError::TypeError(
                     "hkdf_sha256: output_len must be positive i64".into(),
@@ -5466,7 +5505,7 @@ impl Interpreter {
             .into());
         }
         let len = match &args[0] {
-            Value::Int(n) if *n >= 0 => *n as usize,
+            Value::Int(n) if *n >= 0 => super::checked_len("random bytes", *n, 2)?,
             _ => {
                 return Err(RuntimeError::TypeError(
                     "random_bytes: len must be non-negative i64".into(),
@@ -7021,10 +7060,63 @@ impl Interpreter {
                         }
                     }
                 }
-                Ok(shape)
+                Self::checked_shape(shape)
             }
             _ => Err(RuntimeError::TypeError("expected array for shape".into()).into()),
         }
+    }
+
+    /// A count or a size that a program passed as an argument: an integer
+    /// that is not negative, and not more than one value can hold when each
+    /// element takes `element_bytes` bytes. `what` names the argument in
+    /// the error.
+    ///
+    /// `*n as usize` turned -1 into the largest size there is, and what
+    /// followed was a panic ("capacity overflow"), a loop without end or
+    /// a request for all the memory of the machine.
+    fn count_arg(what: &str, value: &Value, element_bytes: usize) -> Result<usize, EvalError> {
+        match value {
+            Value::Int(count) => Ok(super::checked_len(what, *count, element_bytes)?),
+            other => Err(RuntimeError::TypeError(format!(
+                "{what} must be int, got {}",
+                other.type_name()
+            ))
+            .into()),
+        }
+    }
+
+    /// The bits of one quantized number, as a program passed them: 1 to 16.
+    ///
+    /// A codebook has 2 to the power of that many entries. `*n as u8` made
+    /// 255 of -1, and the shift that follows panicked.
+    fn bit_width_arg(what: &str, value: &Value) -> Result<u8, EvalError> {
+        match value {
+            Value::Int(bits) => u8::try_from(*bits)
+                .ok()
+                .filter(|bits| (1..=16).contains(bits))
+                .ok_or_else(|| {
+                    RuntimeError::TypeError(format!("{what} must be from 1 to 16, got {bits}"))
+                        .into()
+                }),
+            other => Err(RuntimeError::TypeError(format!(
+                "{what} must be int, got {}",
+                other.type_name()
+            ))
+            .into()),
+        }
+    }
+
+    /// Checks the number of elements of a tensor shape against the limit
+    /// for one value. `zeros(100000, 100000)` used to end the process in
+    /// the allocator, and a product past `usize` in a panic of ndarray.
+    fn checked_shape(shape: Vec<usize>) -> Result<Vec<usize>, EvalError> {
+        let elements = shape
+            .iter()
+            .try_fold(1usize, |total, &dim| total.checked_mul(dim))
+            .and_then(|total| i64::try_from(total).ok())
+            .unwrap_or(i64::MAX);
+        super::checked_len("a tensor", elements, std::mem::size_of::<f64>())?;
+        Ok(shape)
     }
 
     /// Helper: resolve tensor shape from args.
@@ -7046,7 +7138,7 @@ impl Interpreter {
                     }
                 }
             }
-            Ok(shape)
+            Self::checked_shape(shape)
         } else {
             Err(RuntimeError::ArityMismatch {
                 expected: 2,
@@ -7084,7 +7176,7 @@ impl Interpreter {
             .into());
         }
         let n = match &args[0] {
-            Value::Int(n) if *n > 0 => *n as usize,
+            Value::Int(n) if *n > 0 => Self::checked_shape(vec![*n as usize, *n as usize])?[0],
             _ => return Err(RuntimeError::TypeError("eye: n must be positive int".into()).into()),
         };
         Ok(Value::Tensor(TensorValue::eye(n)))
@@ -7578,6 +7670,16 @@ impl Interpreter {
         let start = to_f64(&args[0], "start")?;
         let end = to_f64(&args[1], "end")?;
         let step = to_f64(&args[2], "step")?;
+        // How many numbers that is, before any of them is made.
+        let count = ((end - start) / step).ceil();
+        if step != 0.0 && count > 0.0 {
+            let count = if count < i64::MAX as f64 {
+                count as i64
+            } else {
+                i64::MAX
+            };
+            super::checked_len("a tensor", count, std::mem::size_of::<f64>())?;
+        }
         tensor_ops::arange(start, end, step)
             .map(Value::Tensor)
             .map_err(|e| RuntimeError::TypeError(e.to_string()).into())
@@ -7604,14 +7706,7 @@ impl Interpreter {
         };
         let start = to_f64(&args[0], "start")?;
         let end = to_f64(&args[1], "end")?;
-        let steps = match &args[2] {
-            Value::Int(i) => *i as usize,
-            _ => {
-                return Err(
-                    RuntimeError::TypeError("tensor_linspace: steps must be int".into()).into(),
-                );
-            }
-        };
+        let steps = Self::count_arg("tensor_linspace: steps", &args[2], 8)?;
         tensor_ops::linspace(start, end, steps)
             .map(Value::Tensor)
             .map_err(|e| RuntimeError::TypeError(e.to_string()).into())
@@ -7626,13 +7721,10 @@ impl Interpreter {
             }
             .into());
         }
-        match (&args[0], &args[1]) {
-            (Value::Int(rows), Value::Int(cols)) => Ok(Value::Tensor(tensor_ops::xavier(
-                *rows as usize,
-                *cols as usize,
-            ))),
-            _ => Err(RuntimeError::TypeError("tensor_xavier: expected (int, int)".into()).into()),
-        }
+        let rows = Self::count_arg("tensor_xavier: rows", &args[0], 8)?;
+        let cols = Self::count_arg("tensor_xavier: cols", &args[1], 8)?;
+        Self::checked_shape(vec![rows, cols])?;
+        Ok(Value::Tensor(tensor_ops::xavier(rows, cols)))
     }
 
     /// `tensor_argmax(tensor)` — Returns the index of the maximum element as an integer.
@@ -7710,6 +7802,13 @@ impl Interpreter {
         }
         match (&args[0], &args[1], &args[2], &args[3]) {
             (Value::Tensor(t), Value::Int(row), Value::Int(col), Value::Int(val_bits)) => {
+                // A row and a column index a matrix: on any other tensor
+                // the index was a panic in ndarray.
+                if t.shape().len() != 2 {
+                    return Err(
+                        RuntimeError::TypeError("tensor_set: expected 2D tensor".into()).into(),
+                    );
+                }
                 let value = f64::from_bits(*val_bits as u64);
                 let mut new_data = t.data().to_owned();
                 let r = *row as usize;
@@ -8024,6 +8123,17 @@ impl Interpreter {
             Value::Int(n) => *n as f64,
             _ => return Err(RuntimeError::TypeError("clamp_tensor(t, min, max)".into()).into()),
         };
+        // Bounds the wrong way round, or a bound that is not a number, were
+        // a panic in `clamp` of the standard library.
+        if min_val
+            .partial_cmp(&max_val)
+            .is_none_or(|order| order.is_gt())
+        {
+            return Err(RuntimeError::TypeError(format!(
+                "clamp_tensor: the lower bound {min_val} is not below the upper bound {max_val}"
+            ))
+            .into());
+        }
         match &args[0] {
             Value::Tensor(t) => Ok(Value::Tensor(tensor_ops::clamp_tensor(t, min_val, max_val))),
             _ => Err(RuntimeError::TypeError("clamp_tensor(tensor, min, max)".into()).into()),
@@ -8041,7 +8151,9 @@ impl Interpreter {
         }
         match (&args[0], &args[1], &args[2]) {
             (Value::Tensor(cond), Value::Tensor(x), Value::Tensor(y)) => {
-                Ok(Value::Tensor(tensor_ops::where_tensor(cond, x, y)))
+                tensor_ops::where_tensor(cond, x, y)
+                    .map(Value::Tensor)
+                    .map_err(|e| RuntimeError::TypeError(e.to_string()).into())
             }
             _ => Err(RuntimeError::TypeError(
                 "where_tensor(cond_tensor, x_tensor, y_tensor)".into(),
@@ -8320,33 +8432,16 @@ impl Interpreter {
             }
             .into());
         }
-        let dim = match &args[0] {
-            Value::Int(n) => *n as usize,
-            _ => {
-                return Err(RuntimeError::TypeError(
-                    "fajarquant_compare(dim, bits, n_samples)".into(),
-                )
-                .into());
-            }
-        };
-        let bits = match &args[1] {
-            Value::Int(n) => *n as u8,
-            _ => {
-                return Err(RuntimeError::TypeError(
-                    "fajarquant_compare(dim, bits, n_samples)".into(),
-                )
-                .into());
-            }
-        };
-        let n_samples = match &args[2] {
-            Value::Int(n) => *n as usize,
-            _ => {
-                return Err(RuntimeError::TypeError(
-                    "fajarquant_compare(dim, bits, n_samples)".into(),
-                )
-                .into());
-            }
-        };
+        let dim = Self::count_arg("fajarquant_compare: dim", &args[0], 8)?;
+        if dim == 0 {
+            return Err(RuntimeError::TypeError(
+                "fajarquant_compare: dim must be at least 1".into(),
+            )
+            .into());
+        }
+        let bits = Self::bit_width_arg("fajarquant_compare: bits", &args[1])?;
+        let n_samples = Self::count_arg("fajarquant_compare: n_samples", &args[2], 8)?;
+        Self::checked_shape(vec![n_samples, dim])?;
         // Generate structured (low-rank) test data
         let mut rng: u64 = 42;
         let data: Vec<ndarray::Array1<f64>> = (0..n_samples)
@@ -8798,10 +8893,7 @@ impl Interpreter {
             }
             .into());
         }
-        let dim = match &args[0] {
-            Value::Int(n) => *n as usize,
-            _ => return Err(RuntimeError::TypeError("dim must be int".into()).into()),
-        };
+        let dim = Self::count_arg("fq_hierarchical_stats: dim", &args[0], 1)?;
         let base_bits = match &args[1] {
             Value::Int(n) => *n as u8,
             _ => return Err(RuntimeError::TypeError("base_bits must be int".into()).into()),
@@ -8815,32 +8907,39 @@ impl Interpreter {
             Value::Int(n) => *n as f64,
             _ => return Err(RuntimeError::TypeError("decay must be number".into()).into()),
         };
-        let n_tokens = match &args[4] {
-            Value::Int(n) => *n as usize,
-            _ => return Err(RuntimeError::TypeError("n_tokens must be int".into()).into()),
-        };
+        let n_tokens = Self::count_arg("fq_hierarchical_stats: n_tokens", &args[4], 8)?;
 
         let schedule = crate::runtime::ml::fajarquant::hierarchical::BitSchedule::exponential_decay(
             base_bits, min_bits, decay, n_tokens,
         );
 
         // Compute total bits used vs flat allocation
-        let total_hierarchical: usize = (0..n_tokens)
-            .map(|age| schedule.bits_for(age) as usize * dim)
+        // In 128 bits: tokens x bits x dim does not always fit in 64.
+        let total_hierarchical: u128 = (0..n_tokens)
+            .map(|age| schedule.bits_for(age) as u128 * dim as u128)
             .sum();
-        let total_flat: usize = n_tokens * base_bits as usize * dim;
+        let total_flat: u128 = n_tokens as u128 * base_bits as u128 * dim as u128;
         let savings_pct = if total_flat > 0 {
             (1.0 - total_hierarchical as f64 / total_flat as f64) * 100.0
         } else {
             0.0
         };
+        let as_int = |total: u128| {
+            i64::try_from(total).map_err(|_| RuntimeError::IntegerOverflow {
+                op: "*".into(),
+                lhs: n_tokens as i64,
+                rhs: dim as i64,
+            })
+        };
+        let total_hierarchical = as_int(total_hierarchical)?;
+        let total_flat = as_int(total_flat)?;
 
         let mut result = std::collections::HashMap::new();
         result.insert(
             "total_bits_hierarchical".to_string(),
-            Value::Int(total_hierarchical as i64),
+            Value::Int(total_hierarchical),
         );
-        result.insert("total_bits_flat".to_string(), Value::Int(total_flat as i64));
+        result.insert("total_bits_flat".to_string(), Value::Int(total_flat));
         result.insert("savings_pct".to_string(), Value::Float(savings_pct));
         result.insert("n_tokens".to_string(), Value::Int(n_tokens as i64));
         Ok(Value::Map(result))
@@ -9251,7 +9350,12 @@ impl Interpreter {
                 fields.insert("bits".into(), Value::Int(*bits));
                 fields.insert("len".into(), Value::Int(0));
                 // keys[layer] = [] (empty arrays, grow on update)
-                let empty_layers: Vec<Value> = (0..*n_layers)
+                let layers = Self::count_arg(
+                    "kv_cache_create: n_layers",
+                    &args[1],
+                    std::mem::size_of::<Value>(),
+                )?;
+                let empty_layers: Vec<Value> = (0..layers)
                     .map(|_| Value::array_from_vec(Vec::new()))
                     .collect();
                 fields.insert("keys".into(), Value::array_from_vec(empty_layers.clone()));
@@ -9669,9 +9773,10 @@ impl Interpreter {
             .into());
         }
         match (&args[0], &args[1], &args[2]) {
-            (Value::Str(path), Value::Int(rows), Value::Int(cols)) => {
-                let rows = *rows as usize;
-                let cols = *cols as usize;
+            (Value::Str(path), Value::Int(_), Value::Int(_)) => {
+                let rows = Self::count_arg("load_calibration: rows", &args[1], 8)?;
+                let cols = Self::count_arg("load_calibration: cols", &args[2], 8)?;
+                Self::checked_shape(vec![rows, cols])?;
                 let bytes = std::fs::read(path)
                     .map_err(|e| RuntimeError::TypeError(format!("load_calibration: {e}")))?;
                 let expected = rows * cols * 8; // f64 = 8 bytes
@@ -9806,26 +9911,31 @@ impl Interpreter {
         let block_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
             &self.env,
         ))));
-        let prev_env = Arc::clone(&self.env);
-        self.env = block_env;
+        let prev_env = std::mem::replace(&mut self.env, block_env);
 
-        // Evaluate statements
+        let result = self.eval_block_body(stmts, tail_expr);
+
+        // Restore the scope on every way out of the block: its end, an
+        // error, and `return`, `break` or `continue`. The last three used to
+        // leave the interpreter in the scope of the block, so code after a
+        // loop read the variables of the loop body.
+        //
+        // The variables of the block are not cleared here: a closure created
+        // in the block may still hold its environment.
+        self.env = prev_env;
+        result
+    }
+
+    /// Evaluates the statements of a block and then its tail expression, in
+    /// the current scope.
+    fn eval_block_body(&mut self, stmts: &[Stmt], tail_expr: &Option<Box<Expr>>) -> EvalResult {
         for stmt in stmts {
             self.eval_stmt(stmt)?;
         }
-
-        // Evaluate tail expression (the block's value)
-        let result = match tail_expr {
-            Some(e) => self.eval_expr(e),
+        match tail_expr {
+            Some(e) => self.eval_own_statement(e),
             None => Ok(Value::Null),
-        };
-
-        // Drop owned locals at scope exit (simulates destructors)
-        self.env.lock().expect("env lock").drop_locals();
-
-        // Restore scope
-        self.env = prev_env;
-        result
+        }
     }
 
     /// Evaluates an if expression.
@@ -9853,6 +9963,7 @@ impl Interpreter {
         label: Option<&str>,
     ) -> EvalResult {
         loop {
+            crate::interpreter::budget::check()?;
             let cond = self.eval_expr(condition)?;
             if !cond.is_truthy() {
                 break;
@@ -9888,6 +9999,7 @@ impl Interpreter {
     /// Evaluates an infinite loop: `loop { body }` with optional label.
     pub(super) fn eval_loop(&mut self, body: &Expr, label: Option<&str>) -> EvalResult {
         loop {
+            crate::interpreter::budget::check()?;
             match self.eval_expr(body) {
                 Ok(_) => {}
                 Err(EvalError::Control(cf)) => match *cf {
@@ -9923,74 +10035,120 @@ impl Interpreter {
         body: &Expr,
         label: Option<&str>,
     ) -> EvalResult {
+        // A range is counted through, not built. `for i in 0..n` used to
+        // allocate all n values before the first turn: 248 bytes each.
+        let mut over = iterable;
+        while let Expr::Grouped { expr, .. } = over {
+            over = expr;
+        }
+        if let Expr::Range {
+            start,
+            end,
+            inclusive,
+            ..
+        } = over
+        {
+            let (first, last) = self.range_bounds(start, end)?;
+            return self.for_loop_range(variable, first, last, *inclusive, body, label);
+        }
+
         let iter_val = self.eval_expr(iterable)?;
 
         // If iterable is already an Iterator, use iterator protocol
-        if let Value::Iterator(iter_rc) = iter_val {
+        if let Value::Iterator(iter_rc) = &iter_val {
+            let iter_rc = Arc::clone(iter_rc);
             return self.for_loop_iterator(variable, iter_rc, body, label);
         }
 
-        // Convert value to iterator or eagerly collect
-        let items: Vec<Value> = match iter_val {
-            Value::Array(arr) => std::sync::Arc::try_unwrap(arr).unwrap_or_else(|rc| (*rc).clone()),
-            Value::Tuple(t) => t,
-            Value::Str(s) => s.chars().map(Value::Char).collect(),
-            Value::Map(m) => m
-                .into_iter()
-                .map(|(k, v)| Value::Tuple(vec![Value::Str(k), v]))
-                .collect(),
-            _ => {
-                return Err(RuntimeError::TypeError(format!(
-                    "cannot iterate over {}",
-                    iter_val.type_name()
-                ))
-                .into());
-            }
-        };
-
-        for item in items {
-            let loop_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
-                &self.env,
-            ))));
-            loop_env
-                .lock()
-                .expect("env lock")
-                .define(variable.to_string(), item);
-
-            let prev_env = Arc::clone(&self.env);
-            self.env = loop_env;
-
-            let result = self.eval_expr(body);
-
-            self.env = prev_env;
-
-            match result {
-                Ok(_) => {}
-                Err(EvalError::Control(cf)) => match *cf {
-                    ControlFlow::Break(v, ref bl) => {
-                        if bl.is_none() || bl.as_deref() == label {
-                            return Ok(v);
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Break(
-                            v,
-                            bl.clone(),
-                        ))));
-                    }
-                    ControlFlow::Continue(ref cl) => {
-                        if cl.is_none() || cl.as_deref() == label {
-                            continue;
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Continue(
-                            cl.clone(),
-                        ))));
-                    }
-                    cf => return Err(EvalError::Control(Box::new(cf))),
-                },
-                Err(e) => return Err(e),
+        for item in Self::for_loop_items(iter_val)? {
+            if let Some(value) = self.for_loop_turn(variable, item, body, label)? {
+                return Ok(value);
             }
         }
-
         Ok(Value::Null)
+    }
+
+    /// The items a `for` loop walks over, for a value that is not a range
+    /// or an iterator.
+    fn for_loop_items(mut iterable: Value) -> Result<Vec<Value>, EvalError> {
+        if let Some(items) = iterable.take_array_items() {
+            return Ok(items);
+        }
+        if let Some(items) = iterable.take_tuple_items() {
+            return Ok(items);
+        }
+        if let Some(text) = iterable.take_string() {
+            return Ok(text.chars().map(Value::Char).collect());
+        }
+        match iterable.take_map() {
+            Some(entries) => Ok(entries
+                .into_iter()
+                .map(|(k, v)| Value::Tuple(vec![Value::Str(k), v]))
+                .collect()),
+            None => Err(RuntimeError::TypeError(format!(
+                "cannot iterate over {}",
+                iterable.type_name()
+            ))
+            .into()),
+        }
+    }
+
+    /// `for v in first..last`: counts through the range without building it.
+    fn for_loop_range(
+        &mut self,
+        variable: &str,
+        first: i64,
+        last: i64,
+        inclusive: bool,
+        body: &Expr,
+        label: Option<&str>,
+    ) -> EvalResult {
+        let mut at = first;
+        while at < last || (inclusive && at == last) {
+            if let Some(value) = self.for_loop_turn(variable, Value::Int(at), body, label)? {
+                return Ok(value);
+            }
+            match at.checked_add(1) {
+                Some(next) => at = next,
+                None => break, // the range ends at the largest i64
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    /// Runs the body of a `for` loop once, with `variable` bound to `item`
+    /// in a scope of its own. Returns the value of the loop when the body
+    /// ends it with `break`.
+    fn for_loop_turn(
+        &mut self,
+        variable: &str,
+        item: Value,
+        body: &Expr,
+        label: Option<&str>,
+    ) -> Result<Option<Value>, EvalError> {
+        crate::interpreter::budget::check()?;
+        let loop_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
+            &self.env,
+        ))));
+        loop_env
+            .lock()
+            .expect("env lock")
+            .define(variable.to_string(), item);
+        let prev_env = std::mem::replace(&mut self.env, loop_env);
+        let result = self.eval_expr(body);
+        self.env = prev_env;
+
+        match result {
+            Ok(_) => Ok(None),
+            Err(EvalError::Control(cf)) => match *cf {
+                ControlFlow::Break(value, ref to) if to.is_none() || to.as_deref() == label => {
+                    Ok(Some(value))
+                }
+                ControlFlow::Continue(ref to) if to.is_none() || to.as_deref() == label => Ok(None),
+                other => Err(EvalError::Control(Box::new(other))),
+            },
+            Err(e) => Err(e),
+        }
     }
 
     /// Runs a for loop using the iterator protocol (call next() until None).
@@ -10001,51 +10159,9 @@ impl Interpreter {
         body: &Expr,
         label: Option<&str>,
     ) -> EvalResult {
-        loop {
-            let item = self.iter_next(&iter_rc)?;
-            let item = match item {
-                Some(v) => v,
-                None => break,
-            };
-
-            let loop_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
-                &self.env,
-            ))));
-            loop_env
-                .lock()
-                .expect("env lock")
-                .define(variable.to_string(), item);
-
-            let prev_env = Arc::clone(&self.env);
-            self.env = loop_env;
-
-            let result = self.eval_expr(body);
-
-            self.env = prev_env;
-
-            match result {
-                Ok(_) => {}
-                Err(EvalError::Control(cf)) => match *cf {
-                    ControlFlow::Break(v, ref bl) => {
-                        if bl.is_none() || bl.as_deref() == label {
-                            return Ok(v);
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Break(
-                            v,
-                            bl.clone(),
-                        ))));
-                    }
-                    ControlFlow::Continue(ref cl) => {
-                        if cl.is_none() || cl.as_deref() == label {
-                            continue;
-                        }
-                        return Err(EvalError::Control(Box::new(ControlFlow::Continue(
-                            cl.clone(),
-                        ))));
-                    }
-                    cf => return Err(EvalError::Control(Box::new(cf))),
-                },
-                Err(e) => return Err(e),
+        while let Some(item) = self.iter_next(&iter_rc)? {
+            if let Some(value) = self.for_loop_turn(variable, item, body, label)? {
+                return Ok(value);
             }
         }
         Ok(Value::Null)
@@ -10115,95 +10231,56 @@ impl Interpreter {
 
     /// Evaluates an assignment expression.
     pub(super) fn eval_assign(&mut self, target: &Expr, op: AssignOp, value: &Expr) -> EvalResult {
-        let new_val = self.eval_expr(value)?;
-
-        match target {
-            Expr::Ident { name, .. } => {
-                let final_val = if op == AssignOp::Assign {
-                    new_val
-                } else {
-                    let old = self.eval_ident(name)?;
-                    self.apply_compound_assign(&old, op, &new_val)?
-                };
-                if !self.env.lock().expect("env lock").assign(name, final_val) {
-                    return Err(RuntimeError::UndefinedVariable(name.clone()).into());
-                }
-                Ok(Value::Null)
-            }
-            Expr::Index { object, index, .. } => {
-                let idx_val = self.eval_expr(index)?;
-                let obj_val = self.eval_expr(object)?;
-
-                match (&obj_val, &idx_val) {
-                    (Value::Array(arr), Value::Int(i)) => {
-                        let idx = *i as usize;
-                        if idx >= arr.len() {
-                            return Err(RuntimeError::IndexOutOfBounds {
-                                index: *i,
-                                collection: "array".into(),
-                                length: arr.len(),
-                            }
-                            .into());
-                        }
-                        let mut new_arr: Vec<Value> = (**arr).clone();
-                        let final_val = if op == AssignOp::Assign {
-                            new_val
-                        } else {
-                            self.apply_compound_assign(&arr[idx], op, &new_val)?
-                        };
-                        new_arr[idx] = final_val;
-                        // Re-assign the whole array back
-                        if let Expr::Ident { name, .. } = object.as_ref() {
-                            if !self
-                                .env
-                                .lock()
-                                .expect("env lock")
-                                .assign(name, Value::array_from_vec(new_arr))
-                            {
-                                return Err(RuntimeError::UndefinedVariable(name.clone()).into());
-                            }
-                        }
-                        Ok(Value::Null)
-                    }
-                    _ => Err(RuntimeError::InvalidAssignTarget.into()),
-                }
-            }
-            Expr::Field { object, field, .. } => {
-                let obj_val = self.eval_expr(object)?;
-                match obj_val {
-                    Value::Struct {
-                        name: sname,
-                        mut fields,
-                    } => {
-                        let final_val = if op == AssignOp::Assign {
-                            new_val
-                        } else {
-                            let old = fields
-                                .get(field)
-                                .ok_or(RuntimeError::TypeError(format!(
-                                    "struct '{sname}' has no field '{field}'"
-                                )))?
-                                .clone();
-                            self.apply_compound_assign(&old, op, &new_val)?
-                        };
-                        fields.insert(field.clone(), final_val);
-                        // Re-assign struct
-                        if let Expr::Ident { name, .. } = object.as_ref() {
-                            let new_struct = Value::Struct {
-                                name: sname,
-                                fields,
-                            };
-                            if !self.env.lock().expect("env lock").assign(name, new_struct) {
-                                return Err(RuntimeError::UndefinedVariable(name.clone()).into());
-                            }
-                        }
-                        Ok(Value::Null)
-                    }
-                    _ => Err(RuntimeError::InvalidAssignTarget.into()),
-                }
-            }
-            _ => Err(RuntimeError::InvalidAssignTarget.into()),
+        if op == AssignOp::Assign && self.append_in_place(target, value)? {
+            return Ok(Value::Null);
         }
+        let new_val = self.eval_expr(value)?;
+        // The target is a variable or a part of one, however deep
+        // (`g[i][j]`, `o.a.b`, `ps[i].v`): the value is stored inside that
+        // variable.
+        let place = self.target_place(target)?;
+        let stored = if op == AssignOp::Assign {
+            new_val
+        } else {
+            let old = self.read_place(&place)?;
+            self.apply_compound_assign(&old, op, &new_val)?
+        };
+        self.write_place(&place, stored)?;
+        Ok(Value::Null)
+    }
+
+    /// Handles `xs = xs.push(v)` for an array `xs` and returns `true` when it
+    /// did.
+    ///
+    /// The statement appends to `xs`, which is what `xs.push(v)` on its own
+    /// does without copying the array. Evaluated as an assignment, each
+    /// append copied the whole array: a loop of n appends took O(n²) steps.
+    fn append_in_place(&mut self, target: &Expr, value: &Expr) -> Result<bool, EvalError> {
+        let (
+            Expr::Ident { name, .. },
+            Expr::MethodCall {
+                receiver,
+                method,
+                args,
+                ..
+            },
+        ) = (target, value)
+        else {
+            return Ok(false);
+        };
+        let same_variable = matches!(receiver.as_ref(), Expr::Ident { name: r, .. } if r == name);
+        if !same_variable || method != "push" || args.len() != 1 {
+            return Ok(false);
+        }
+        let holds_array = matches!(
+            self.env.lock().expect("env lock").lookup(name),
+            Some(Value::Array(_))
+        );
+        if !holds_array {
+            return Ok(false);
+        }
+        self.eval_method_call_at(receiver, method, args, true)?;
+        Ok(true)
     }
 
     /// Applies a compound assignment operator (+=, -=, etc.).
@@ -10247,27 +10324,25 @@ impl Interpreter {
 
     /// Evaluates a match expression.
     pub(super) fn eval_match(&mut self, subject: &Expr, arms: &[MatchArm]) -> EvalResult {
+        self.eval_match_at(subject, arms, false)
+    }
+
+    /// Evaluates a match expression. With `own_statement` the match stands
+    /// on its own, and so does the arm that is chosen (see
+    /// [`Self::eval_own_statement`]).
+    pub(super) fn eval_match_at(
+        &mut self,
+        subject: &Expr,
+        arms: &[MatchArm],
+        own_statement: bool,
+    ) -> EvalResult {
         let subject_val = self.eval_expr(subject)?;
 
         for arm in arms {
             if let Some(bindings) = self.match_pattern(&arm.pattern, &subject_val) {
                 // Check guard if present
                 if let Some(guard) = &arm.guard {
-                    // Create scope with bindings for guard evaluation
-                    let guard_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
-                        &self.env,
-                    ))));
-                    for (k, v) in &bindings {
-                        guard_env
-                            .lock()
-                            .expect("env lock")
-                            .define(k.clone(), v.clone());
-                    }
-                    let prev = Arc::clone(&self.env);
-                    self.env = guard_env;
-                    let guard_val = self.eval_expr(guard)?;
-                    self.env = prev;
-                    if !guard_val.is_truthy() {
+                    if !self.guard_holds(guard, &bindings)? {
                         continue;
                     }
                 }
@@ -10279,9 +10354,12 @@ impl Interpreter {
                 for (k, v) in bindings {
                     arm_env.lock().expect("env lock").define(k, v);
                 }
-                let prev = Arc::clone(&self.env);
-                self.env = arm_env;
-                let result = self.eval_expr(&arm.body);
+                let prev = std::mem::replace(&mut self.env, arm_env);
+                let result = if own_statement {
+                    self.eval_own_statement(&arm.body)
+                } else {
+                    self.eval_expr(&arm.body)
+                };
                 self.env = prev;
                 return result;
             }
@@ -10289,6 +10367,28 @@ impl Interpreter {
 
         // No arm matched
         Ok(Value::Null)
+    }
+
+    /// Evaluates the guard of a match arm in a scope that holds the bindings
+    /// of the arm's pattern.
+    fn guard_holds(
+        &mut self,
+        guard: &Expr,
+        bindings: &HashMap<String, Value>,
+    ) -> Result<bool, EvalError> {
+        let guard_env = Arc::new(Mutex::new(Environment::new_with_parent(Arc::clone(
+            &self.env,
+        ))));
+        for (k, v) in bindings {
+            guard_env
+                .lock()
+                .expect("env lock")
+                .define(k.clone(), v.clone());
+        }
+        let prev = std::mem::replace(&mut self.env, guard_env);
+        let guard_val = self.eval_expr(guard);
+        self.env = prev;
+        Ok(guard_val?.is_truthy())
     }
 
     /// Attempts to match a value against a pattern.
@@ -10300,7 +10400,7 @@ impl Interpreter {
             Pattern::Ident { name, .. } => {
                 // Check if this is a known unit enum variant (e.g., None)
                 if let Some(Value::Enum {
-                    variant,
+                    ref variant,
                     data: None,
                 }) = self.env.lock().expect("env lock").lookup(name)
                 {
@@ -10310,7 +10410,7 @@ impl Interpreter {
                         data: d,
                     } = value
                     {
-                        if &variant == v && d.is_none() {
+                        if variant == v && d.is_none() {
                             Some(HashMap::new())
                         } else {
                             None
@@ -10550,9 +10650,9 @@ impl Interpreter {
     pub(super) fn eval_pipe(&mut self, left: &Expr, right: &Expr) -> EvalResult {
         let arg = self.eval_expr(left)?;
         let func = self.eval_expr(right)?;
-        match func {
-            Value::Function(fv) => self.call_function(&fv, vec![arg]),
-            Value::BuiltinFn(name) => self.call_builtin(&name, vec![arg]),
+        match &func {
+            Value::Function(fv) => self.call_function(fv, vec![arg]),
+            Value::BuiltinFn(name) => self.call_builtin(name, vec![arg]),
             _ => Err(RuntimeError::NotAFunction(format!("{func}")).into()),
         }
     }
@@ -10573,7 +10673,12 @@ impl Interpreter {
     /// Evaluates field access: `obj.field`.
     pub(super) fn eval_field(&mut self, object: &Expr, field: &str) -> EvalResult {
         let obj = self.eval_expr(object)?;
-        match &obj {
+        Self::field_of(&obj, field)
+    }
+
+    /// Returns the field `field` of the value `obj`.
+    pub(super) fn field_of(obj: &Value, field: &str) -> EvalResult {
+        match obj {
             Value::Struct { name, fields } => fields.get(field).cloned().ok_or_else(|| {
                 RuntimeError::TypeError(format!("struct '{name}' has no field '{field}'")).into()
             }),
@@ -10618,8 +10723,12 @@ impl Interpreter {
     pub(super) fn eval_index(&mut self, object: &Expr, index: &Expr) -> EvalResult {
         let obj = self.eval_expr(object)?;
         let idx = self.eval_expr(index)?;
+        Self::index_of(&obj, &idx)
+    }
 
-        match (&obj, &idx) {
+    /// Returns the element of the value `obj` at the index `idx`.
+    pub(super) fn index_of(obj: &Value, idx: &Value) -> EvalResult {
+        match (obj, idx) {
             (Value::Array(arr), Value::Int(i)) => {
                 let idx_usize = *i as usize;
                 arr.get(idx_usize).cloned().ok_or_else(|| {
@@ -10652,45 +10761,47 @@ impl Interpreter {
         }
     }
 
-    /// Evaluates a range expression, producing an Array of integers.
+    /// Evaluates the bounds of a range. A missing start is 0.
+    fn range_bounds(
+        &mut self,
+        start: &Option<Box<Expr>>,
+        end: &Option<Box<Expr>>,
+    ) -> Result<(i64, i64), EvalError> {
+        let mut bound = |expr: &Option<Box<Expr>>| -> Result<Option<i64>, EvalError> {
+            match expr {
+                None => Ok(None),
+                Some(e) => match self.eval_expr(e)? {
+                    Value::Int(v) => Ok(Some(v)),
+                    _ => {
+                        Err(RuntimeError::TypeError("range bounds must be integers".into()).into())
+                    }
+                },
+            }
+        };
+        let first = bound(start)?.unwrap_or(0);
+        match bound(end)? {
+            Some(last) => Ok((first, last)),
+            None => Err(RuntimeError::TypeError("range must have an end bound".into()).into()),
+        }
+    }
+
+    /// Evaluates a range expression used as a value, producing an Array of
+    /// integers. (A `for` loop over a range does not come here: it counts.)
     pub(super) fn eval_range(
         &mut self,
         start: &Option<Box<Expr>>,
         end: &Option<Box<Expr>>,
         inclusive: bool,
     ) -> EvalResult {
-        let start_val = match start {
-            Some(e) => match self.eval_expr(e)? {
-                Value::Int(v) => v,
-                _ => {
-                    return Err(
-                        RuntimeError::TypeError("range bounds must be integers".into()).into(),
-                    );
-                }
-            },
-            None => 0,
-        };
-
-        let end_val = match end {
-            Some(e) => match self.eval_expr(e)? {
-                Value::Int(v) => v,
-                _ => {
-                    return Err(
-                        RuntimeError::TypeError("range bounds must be integers".into()).into(),
-                    );
-                }
-            },
-            None => {
-                return Err(RuntimeError::TypeError("range must have an end bound".into()).into());
-            }
-        };
-
+        let (first, last) = self.range_bounds(start, end)?;
+        let count = (last as i128 - first as i128 + i128::from(inclusive)).max(0);
+        let count = i64::try_from(count).unwrap_or(i64::MAX);
+        super::checked_len("a range", count, std::mem::size_of::<Value>())?;
         let items: Vec<Value> = if inclusive {
-            (start_val..=end_val).map(Value::Int).collect()
+            (first..=last).map(Value::Int).collect()
         } else {
-            (start_val..end_val).map(Value::Int).collect()
+            (first..last).map(Value::Int).collect()
         };
-
         Ok(Value::array_from_vec(items))
     }
 
@@ -10860,7 +10971,7 @@ impl Interpreter {
             (Value::Int(a), Value::Int(b)) => match f(*a, *b) {
                 Some(result) => Ok(Value::Enum {
                     variant: "Some".into(),
-                    data: Some(Box::new(Value::Int(result))),
+                    data: Some(std::sync::Arc::new(Value::Int(result))),
                 }),
                 None => Ok(Value::Enum {
                     variant: "None".into(),
@@ -10922,7 +11033,7 @@ impl Interpreter {
         let val = self.eval_expr(expr)?;
         match &val {
             Value::Enum { variant, data } => match variant.as_str() {
-                "Ok" | "Some" => Ok(data.as_ref().map(|d| *d.clone()).unwrap_or(Value::Null)),
+                "Ok" | "Some" => Ok(data.as_ref().map(|d| (**d).clone()).unwrap_or(Value::Null)),
                 "Err" | "None" => Err(ControlFlow::Return(val).into()),
                 _ => Err(RuntimeError::TypeError(
                     "? operator requires Option or Result value".into(),
@@ -10987,7 +11098,7 @@ impl Interpreter {
                 Ok(match val {
                     Some(v) => Value::Enum {
                         variant: "Some".into(),
-                        data: Some(Box::new(v)),
+                        data: Some(std::sync::Arc::new(v)),
                     },
                     None => Value::Enum {
                         variant: "None".into(),
@@ -10997,7 +11108,7 @@ impl Interpreter {
             }
             "map" => {
                 let func = match args.into_iter().next() {
-                    Some(Value::Function(fv)) => fv,
+                    Some(Value::Function(ref fv)) => fv.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             ".map() requires a function argument".into(),
@@ -11014,7 +11125,7 @@ impl Interpreter {
             }
             "filter" => {
                 let func = match args.into_iter().next() {
-                    Some(Value::Function(fv)) => fv,
+                    Some(Value::Function(ref fv)) => fv.clone(),
                     _ => {
                         return Err(RuntimeError::TypeError(
                             ".filter() requires a function argument".into(),
@@ -13019,7 +13130,7 @@ impl Interpreter {
                             "async_spawn: function '{fn_name}' not found"
                         ))
                     })?;
-                match fn_val {
+                match &fn_val {
                     Value::Function(fv) => {
                         self.async_ops.insert(
                             task_id,
@@ -13092,7 +13203,7 @@ impl Interpreter {
                     Ok(val) => results.push(val),
                     Err(e) => results.push(Value::Enum {
                         variant: "Err".to_string(),
-                        data: Some(Box::new(Value::Str(format!("{e}")))),
+                        data: Some(std::sync::Arc::new(Value::Str(format!("{e}")))),
                     }),
                 }
             } else if let Some((body, env)) = self.async_tasks.remove(tid) {
@@ -13102,7 +13213,7 @@ impl Interpreter {
                     Ok(val) => results.push(val),
                     Err(e) => results.push(Value::Enum {
                         variant: "Err".to_string(),
-                        data: Some(Box::new(Value::Str(format!("{e}")))),
+                        data: Some(std::sync::Arc::new(Value::Str(format!("{e}")))),
                     }),
                 }
                 self.env = prev_env;
@@ -13183,7 +13294,9 @@ impl Interpreter {
             _ => {
                 return Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(Value::Str("timeout: spawn failed".into()))),
+                    data: Some(std::sync::Arc::new(Value::Str(
+                        "timeout: spawn failed".into(),
+                    ))),
                 });
             }
         };
@@ -13196,24 +13309,24 @@ impl Interpreter {
             if start.elapsed() > timeout_dur {
                 return Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(Value::Str("timeout".into()))),
+                    data: Some(std::sync::Arc::new(Value::Str("timeout".into()))),
                 });
             }
             match result {
                 Ok(val) => Ok(Value::Enum {
                     variant: "Ok".to_string(),
-                    data: Some(Box::new(val)),
+                    data: Some(std::sync::Arc::new(val)),
                 }),
                 Err(e) => Ok(Value::Enum {
                     variant: "Err".to_string(),
-                    data: Some(Box::new(Value::Str(format!("{e}")))),
+                    data: Some(std::sync::Arc::new(Value::Str(format!("{e}")))),
                 }),
             }
         } else {
             let join_result = self.builtin_async_join(vec![task_id_val])?;
             Ok(Value::Enum {
                 variant: "Ok".to_string(),
-                data: Some(Box::new(join_result)),
+                data: Some(std::sync::Arc::new(join_result)),
             })
         }
     }
@@ -13452,8 +13565,8 @@ impl Interpreter {
                                 body_str.replace('\"', "\\\"")
                             );
                             match self.eval_source(&call) {
-                                Ok(Value::Str(s)) => {
-                                    response_body = s;
+                                Ok(Value::Str(ref s)) => {
+                                    response_body = s.clone();
                                     status = 200;
                                 }
                                 Ok(Value::Int(code)) => {
@@ -13609,8 +13722,11 @@ impl Interpreter {
                                 let call =
                                     format!("{handler}(\"{method}\", \"{path}\", \"\", \"{{}}\")");
                                 match self.eval_source(&call) {
-                                    Ok(Value::Str(s)) => {
-                                        response_body = s;
+                                    // By reference, as in http_start: a
+                                    // `Value` has a destructor and cannot
+                                    // be taken apart by a pattern.
+                                    Ok(Value::Str(ref s)) => {
+                                        response_body = s.clone();
                                         status = 200;
                                     }
                                     Ok(other) => {

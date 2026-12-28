@@ -35,8 +35,8 @@ jobs:
       - name: Build mdBook
         run: mdbook build book/
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install the pinned Rust toolchain
+        uses: ./.github/actions/pinned-rust
 
       - name: Generate API docs
         run: cargo doc --no-deps --document-private-items

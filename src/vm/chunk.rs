@@ -31,6 +31,10 @@ pub struct Chunk {
     pub functions: Vec<FunctionEntry>,
     /// Source line number for each instruction (for error reporting).
     pub lines: Vec<u32>,
+    /// Local-variable slots that code outside any function needs (the
+    /// variables of top-level `for` loops). The VM reserves them before it
+    /// runs the program.
+    pub top_level_locals: u32,
 }
 
 impl Chunk {
@@ -42,6 +46,7 @@ impl Chunk {
             names: Vec::new(),
             functions: Vec::new(),
             lines: Vec::new(),
+            top_level_locals: 0,
         }
     }
 

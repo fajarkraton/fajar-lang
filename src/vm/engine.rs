@@ -18,6 +18,13 @@ enum DispatchResult {
     Return(Box<Value>),
 }
 
+/// How deep calls may nest before the VM reports RE003, as the
+/// interpreter does.
+const MAX_CALL_DEPTH: usize = 1024;
+
+/// The memory ceiling is checked once per this many instructions.
+const BUDGET_CHECK_INTERVAL: u32 = 1024;
+
 /// A call frame representing an active function invocation.
 #[derive(Debug)]
 struct CallFrame {
@@ -82,6 +89,13 @@ impl VM {
         // Find where top-level code starts (skip function bodies)
         self.ip = self.find_top_level_start();
 
+        // The variables of top-level loops live in slots at the bottom of
+        // the stack, below the values under computation.
+        for _ in 0..self.chunk.top_level_locals {
+            self.push(Value::Null);
+        }
+
+        let mut executed: u32 = 0;
         loop {
             if self.ip >= self.chunk.code.len() {
                 break;
@@ -90,14 +104,27 @@ impl VM {
             let op = self.chunk.code[self.ip];
             self.ip += 1;
 
+            // The memory ceiling is looked at now and then, not on every
+            // instruction.
+            executed = executed.wrapping_add(1);
+            if executed.is_multiple_of(BUDGET_CHECK_INTERVAL) {
+                crate::interpreter::budget::check()?;
+            }
+
             // Skip function bodies at top level
             if self.frames.is_empty() && self.is_in_function_body(self.ip - 1) {
                 continue;
             }
 
+            let depth = self.frames.len();
             match self.dispatch_op(op)? {
                 DispatchResult::Continue => {}
                 DispatchResult::Halt => break,
+                // A function called from top-level code has returned: its
+                // value is the value of the call, and the program goes on.
+                // (It used to end here, without a word.)
+                DispatchResult::Return(val) if self.frames.len() < depth => self.push(*val),
+                // `return` outside any function ends the program.
                 DispatchResult::Return(val) => return Ok(*val),
             }
         }
@@ -164,11 +191,20 @@ impl VM {
     }
 
     fn call_function(&mut self, arity: u8) -> Result<(), RuntimeError> {
+        // Without a limit, recursion that never ends used memory until the
+        // process died; the interpreter stops it with the same error.
+        if self.frames.len() >= MAX_CALL_DEPTH {
+            return Err(RuntimeError::StackOverflow {
+                depth: MAX_CALL_DEPTH,
+                backtrace: String::new(),
+            });
+        }
+        crate::interpreter::budget::check()?;
         // The callee is below the arguments on the stack
         let callee_idx = self.stack.len() - arity as usize - 1;
         let callee = self.stack[callee_idx].clone();
 
-        match callee {
+        match &callee {
             Value::Function(fv) => {
                 // Find function in chunk
                 if let Some(func_idx) = self.find_function_index(&fv.name) {
@@ -204,7 +240,7 @@ impl VM {
                     args.push(self.pop()?);
                 }
                 args.reverse();
-                let result = self.call_builtin(&name, &args)?;
+                let result = self.call_builtin(name, &args)?;
                 self.push(result);
             }
             _ => {
@@ -288,7 +324,18 @@ impl VM {
             Op::Neg => {
                 let v = self.pop()?;
                 match v {
-                    Value::Int(n) => self.push(Value::Int(-n)),
+                    // The smallest i64 has no negative: an overflow, as
+                    // in the interpreter.
+                    Value::Int(n) => match n.checked_neg() {
+                        Some(negated) => self.push(Value::Int(negated)),
+                        None => {
+                            return Err(RuntimeError::IntegerOverflow {
+                                op: "-".into(),
+                                lhs: 0,
+                                rhs: n,
+                            });
+                        }
+                    },
                     Value::Float(f) => self.push(Value::Float(-f)),
                     _ => {
                         return Err(RuntimeError::TypeError(format!(
@@ -343,7 +390,15 @@ impl VM {
             // Variables
             Op::GetLocal(slot) => {
                 let base = self.current_stack_base();
-                let val = self.stack[base + slot as usize].clone();
+                let val = self
+                    .stack
+                    .get(base + slot as usize)
+                    .cloned()
+                    .ok_or_else(|| {
+                        RuntimeError::Unsupported(format!(
+                            "bytecode VM: local slot {slot} read before it was written"
+                        ))
+                    })?;
                 self.push(val);
             }
             Op::SetLocal(slot) => {
@@ -444,15 +499,22 @@ impl VM {
                 let name = self.chunk.names[name_idx as usize].clone();
                 if name == "__len__" {
                     let obj = self.pop()?;
+                    // The length of what a `for` loop walks over. Anything
+                    // else counted as empty: the loop silently did nothing.
                     let len = match &obj {
                         Value::Array(arr) => arr.len() as i64,
-                        Value::Str(s) => s.len() as i64,
-                        _ => 0,
+                        Value::Str(s) => s.chars().count() as i64,
+                        other => {
+                            return Err(RuntimeError::TypeError(format!(
+                                "`for` over {} is not supported by the bytecode VM",
+                                other.type_name()
+                            )));
+                        }
                     };
                     self.push(Value::Int(len));
                 } else {
                     let obj = self.pop()?;
-                    match obj {
+                    match &obj {
                         Value::Struct { fields, .. } => match fields.get(&name) {
                             Some(val) => self.push(val.clone()),
                             None => {
@@ -461,6 +523,20 @@ impl VM {
                                 )));
                             }
                         },
+                        // `tuple.0`
+                        Value::Tuple(items) if name.parse::<usize>().is_ok() => {
+                            let at = name.parse::<usize>().unwrap_or(usize::MAX);
+                            match items.get(at) {
+                                Some(val) => self.push(val.clone()),
+                                None => {
+                                    return Err(RuntimeError::IndexOutOfBounds {
+                                        index: at as i64,
+                                        collection: "tuple".into(),
+                                        length: items.len(),
+                                    });
+                                }
+                            }
+                        }
                         _ => {
                             return Err(RuntimeError::TypeError(format!(
                                 "cannot access field on {}",
@@ -474,45 +550,48 @@ impl VM {
                 let val = self.pop()?;
                 let obj = self.pop()?;
                 let field_name = self.chunk.names[name_idx as usize].clone();
-                match obj {
-                    Value::Struct { name, mut fields } => {
-                        fields.insert(field_name, val);
-                        self.push(Value::Struct { name, fields });
-                    }
-                    _ => {
-                        return Err(RuntimeError::TypeError(format!(
-                            "cannot set field on {}",
-                            obj.type_name()
-                        )));
-                    }
+                let mut obj = obj;
+                if let Value::Struct { fields, .. } = &mut obj {
+                    fields.insert(field_name, val);
+                } else {
+                    return Err(RuntimeError::TypeError(format!(
+                        "cannot set field on {}",
+                        obj.type_name()
+                    )));
                 }
+                self.push(obj);
             }
             Op::GetIndex => {
                 let index = self.pop()?;
                 let obj = self.pop()?;
                 match (&obj, &index) {
                     (Value::Array(arr), Value::Int(i)) => {
-                        let idx = *i as usize;
-                        if idx < arr.len() {
-                            self.push(arr[idx].clone());
-                        } else {
-                            return Err(RuntimeError::TypeError(format!(
-                                "index {} out of bounds for length {}",
-                                i,
-                                arr.len()
-                            )));
+                        let found = usize::try_from(*i).ok().and_then(|at| arr.get(at));
+                        match found {
+                            Some(val) => {
+                                let val = val.clone();
+                                self.push(val);
+                            }
+                            None => {
+                                return Err(RuntimeError::IndexOutOfBounds {
+                                    index: *i,
+                                    collection: "array".into(),
+                                    length: arr.len(),
+                                });
+                            }
                         }
                     }
                     (Value::Str(s), Value::Int(i)) => {
-                        let idx = *i as usize;
-                        if let Some(ch) = s.chars().nth(idx) {
-                            self.push(Value::Char(ch));
-                        } else {
-                            return Err(RuntimeError::TypeError(format!(
-                                "index {} out of bounds for length {}",
-                                i,
-                                s.len()
-                            )));
+                        let found = usize::try_from(*i).ok().and_then(|at| s.chars().nth(at));
+                        match found {
+                            Some(ch) => self.push(Value::Char(ch)),
+                            None => {
+                                return Err(RuntimeError::IndexOutOfBounds {
+                                    index: *i,
+                                    collection: "string".into(),
+                                    length: s.chars().count(),
+                                });
+                            }
                         }
                     }
                     _ => {
@@ -527,9 +606,10 @@ impl VM {
             Op::SetIndex => {
                 let val = self.pop()?;
                 let index = self.pop()?;
-                let obj = self.pop()?;
-                match (obj, &index) {
-                    (Value::Array(mut arr), Value::Int(i)) => {
+                let mut obj = self.pop()?;
+                let kind = obj.type_name();
+                match (obj.take_array(), &index) {
+                    (Some(mut arr), Value::Int(i)) => {
                         let idx = *i as usize;
                         if idx < arr.len() {
                             std::sync::Arc::make_mut(&mut arr)[idx] = val;
@@ -542,10 +622,9 @@ impl VM {
                             )));
                         }
                     }
-                    (obj, _) => {
+                    _ => {
                         return Err(RuntimeError::TypeError(format!(
-                            "cannot set index on {}",
-                            obj.type_name()
+                            "cannot set index on {kind}"
                         )));
                     }
                 }
@@ -553,7 +632,7 @@ impl VM {
             Op::NewEnum(name_idx, has_data) => {
                 let variant = self.chunk.names[name_idx as usize].clone();
                 let data = if has_data {
-                    Some(Box::new(self.pop()?))
+                    Some(std::sync::Arc::new(self.pop()?))
                 } else {
                     None
                 };
@@ -841,13 +920,29 @@ impl VM {
 
 // ── Arithmetic helpers ──────────────────────────────────────────────────
 
+/// The result of a checked integer operation, or RE009: the interpreter
+/// reports an overflow, and so does the VM (it used to wrap, and `MIN / -1`
+/// was a Rust panic).
+fn checked(result: Option<i64>, op: &str, lhs: i64, rhs: i64) -> Result<Value, RuntimeError> {
+    result
+        .map(Value::Int)
+        .ok_or_else(|| RuntimeError::IntegerOverflow {
+            op: op.into(),
+            lhs,
+            rhs,
+        })
+}
+
 fn arith_add(a: Value, b: Value) -> Result<Value, RuntimeError> {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a.wrapping_add(b))),
+    match (&a, &b) {
+        (Value::Int(a), Value::Int(b)) => checked(a.checked_add(*b), "+", *a, *b),
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
-        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 + b)),
-        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a + b as f64)),
-        (Value::Str(a), Value::Str(b)) => Ok(Value::Str(a + &b)),
+        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(*a as f64 + b)),
+        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a + *b as f64)),
+        (Value::Str(a), Value::Str(b)) => {
+            crate::interpreter::budget::check_request(a.len() + b.len())?;
+            Ok(Value::Str(format!("{a}{b}")))
+        }
         (a, b) => Err(RuntimeError::TypeError(format!(
             "cannot add {} and {}",
             a.type_name(),
@@ -858,7 +953,7 @@ fn arith_add(a: Value, b: Value) -> Result<Value, RuntimeError> {
 
 fn arith_sub(a: Value, b: Value) -> Result<Value, RuntimeError> {
     match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a.wrapping_sub(b))),
+        (Value::Int(a), Value::Int(b)) => checked(a.checked_sub(b), "-", a, b),
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a - b)),
         (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 - b)),
         (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a - b as f64)),
@@ -872,7 +967,7 @@ fn arith_sub(a: Value, b: Value) -> Result<Value, RuntimeError> {
 
 fn arith_mul(a: Value, b: Value) -> Result<Value, RuntimeError> {
     match (a, b) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a.wrapping_mul(b))),
+        (Value::Int(a), Value::Int(b)) => checked(a.checked_mul(b), "*", a, b),
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a * b)),
         (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 * b)),
         (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a * b as f64)),
@@ -887,7 +982,8 @@ fn arith_mul(a: Value, b: Value) -> Result<Value, RuntimeError> {
 fn arith_div(a: Value, b: Value) -> Result<Value, RuntimeError> {
     match (a, b) {
         (Value::Int(_), Value::Int(0)) => Err(RuntimeError::DivisionByZero),
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a / b)),
+        (Value::Int(a), Value::Int(b)) => checked(a.checked_div(b), "/", a, b),
+        (Value::Float(_), Value::Float(0.0)) => Err(RuntimeError::DivisionByZero),
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a / b)),
         (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 / b)),
         (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a / b as f64)),
@@ -902,7 +998,8 @@ fn arith_div(a: Value, b: Value) -> Result<Value, RuntimeError> {
 fn arith_rem(a: Value, b: Value) -> Result<Value, RuntimeError> {
     match (a, b) {
         (Value::Int(_), Value::Int(0)) => Err(RuntimeError::DivisionByZero),
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a % b)),
+        (Value::Int(a), Value::Int(b)) => checked(a.checked_rem(b), "%", a, b),
+        (Value::Float(_), Value::Float(0.0)) => Err(RuntimeError::DivisionByZero),
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a % b)),
         (a, b) => Err(RuntimeError::TypeError(format!(
             "cannot compute {} % {}",
@@ -916,7 +1013,8 @@ fn arith_pow(a: Value, b: Value) -> Result<Value, RuntimeError> {
     match (a, b) {
         (Value::Int(a), Value::Int(b)) => {
             if b >= 0 {
-                Ok(Value::Int(a.wrapping_pow(b as u32)))
+                let exponent = u32::try_from(b).ok();
+                checked(exponent.and_then(|e| a.checked_pow(e)), "**", a, b)
             } else {
                 Ok(Value::Float((a as f64).powf(b as f64)))
             }
@@ -1123,6 +1221,180 @@ mod tests {
         let tokens = tokenize(src).expect("lex ok");
         let program = parse(tokens).expect("parse ok");
         run_program_capturing(&program).expect("vm run ok")
+    }
+
+    /// Runs `src` and its `main`, and returns the VM as it was left.
+    fn vm_after(src: &str) -> super::VM {
+        let tokens = tokenize(src).expect("lex ok");
+        let program = parse(tokens).expect("parse ok");
+        let chunk = super::super::compiler::Compiler::new()
+            .compile_checked(&program)
+            .expect("supported");
+        let mut vm = super::VM::new_capturing(chunk);
+        vm.run().expect("top level");
+        vm.call_main().expect("main");
+        vm
+    }
+
+    /// What the compiler refuses in `src`.
+    fn refused(src: &str) -> Vec<&'static str> {
+        let tokens = tokenize(src).expect("lex ok");
+        let program = parse(tokens).expect("parse ok");
+        super::super::compiler::Compiler::new()
+            .compile_checked(&program)
+            .expect_err("must be refused")
+    }
+
+    // ── V37 Phase 0.9 (interp-vm-7, interp-vm-8) ──────────────────────
+
+    #[test]
+    fn the_stack_does_not_grow_with_the_number_of_loop_turns() {
+        // One slot stayed behind per executed assignment, `let` and `for`
+        // turn: 50,000 turns left 200,000 values on the stack.
+        let program = "fn main() {
+    let mut total = 0
+    let mut i = 0
+    while i < 50000 {
+        let step = i % 7
+        total = total + step
+        i = i + 1
+    }
+    for k in 0..50000 {
+        total = total + 1
+    }
+    for v in [1, 2, 3] {
+        total = total + v
+    }
+    println(total)
+}";
+        let vm = vm_after(program);
+        // 149,997 (the remainders) + 50,000 + 6
+        assert_eq!(vm.get_output(), ["200003"]);
+        assert!(vm.stack.len() < 8, "{} values left", vm.stack.len());
+    }
+
+    #[test]
+    fn top_level_loops_do_not_grow_the_stack_either() {
+        let vm = vm_after(
+            "let mut s = 0\nfor i in 0..20000 {\n    s = s + i\n}\nlet mut k = 0\nwhile k < 20000 {\n    k = k + 1\n}\nprintln(s + k)",
+        );
+        assert_eq!(vm.get_output(), ["200010000"]);
+        assert!(vm.stack.len() < 8, "{} values left", vm.stack.len());
+    }
+
+    #[test]
+    fn a_let_inside_an_operand_does_not_overwrite_the_other_operand() {
+        // The slot of `t` was the place where the left operand waited.
+        let (_, out) = vm_eval(
+            "fn main() {\n    let y = 1 + {\n        let t = 2\n        t\n    }\n    println(y)\n}",
+        );
+        assert_eq!(out, vec!["3"]);
+    }
+
+    #[test]
+    fn a_call_at_the_top_level_does_not_end_the_program() {
+        let (_, out) =
+            vm_eval("fn f(x: i64) -> i64 { x + 1 }\nlet y = f(1)\nprintln(y)\nprintln(f(y))");
+        assert_eq!(out, vec!["2", "3"]);
+    }
+
+    #[test]
+    fn break_leaves_nothing_behind_after_a_while_loop() {
+        let vm = vm_after(
+            "fn main() {\n    let mut n = 0\n    let mut rounds = 0\n    while rounds < 1000 {\n        while true {\n            n = n + 1\n            break\n        }\n        rounds = rounds + 1\n    }\n    println(n)\n}",
+        );
+        assert_eq!(vm.get_output(), ["1000"]);
+        assert!(vm.stack.len() < 8, "{} values left", vm.stack.len());
+    }
+
+    #[test]
+    fn integer_overflow_and_division_are_checked_as_in_the_interpreter() {
+        use crate::interpreter::RuntimeError;
+        for (source, op) in [
+            ("println(9223372036854775807 + 1)", "+"),
+            (
+                "let m = -9223372036854775807 - 1\nlet d = -1\nprintln(m / d)",
+                "/",
+            ),
+            (
+                "let m = -9223372036854775807 - 1\nlet d = -1\nprintln(m % d)",
+                "%",
+            ),
+            ("println(3037000500 * 3037000500)", "*"),
+        ] {
+            let tokens = tokenize(source).expect("lex ok");
+            let program = parse(tokens).expect("parse ok");
+            match run_program_capturing(&program) {
+                Err(RuntimeError::IntegerOverflow { op: found, .. }) => assert_eq!(found, op),
+                other => panic!("{source}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_compiler_names_what_it_cannot_compile() {
+        for (source, phrase) in [
+            ("fn main() { let f = 3.7\nprintln(f as i64) }", "a cast"),
+            (
+                "fn main() { let a = [1, 2]\nprintln(a.len()) }",
+                "a method call",
+            ),
+            (
+                "fn main() { let mut a = [1, 2]\na[0] = 5\nprintln(a[0]) }",
+                "an assignment to an element",
+            ),
+            (
+                "fn main() { let t = (1, 2)\nmatch t { (1, b) => println(b), _ => println(0) } }",
+                "a `match` pattern",
+            ),
+            (
+                "fn main() { let n = 3\nmatch n { x if x > 5 => println(1), _ => println(0) } }",
+                "a guard",
+            ),
+            (
+                "fn main() { let r = 0..3\nprintln(len(r)) }",
+                "a range used as a value",
+            ),
+            (
+                "fn main() { let n = 3\nlet a = [7; n]\nprintln(len(a)) }",
+                "`[value; count]`",
+            ),
+            (
+                "fn main() { fn inner() -> i64 { 1 }\nprintln(inner()) }",
+                "a function declared inside",
+            ),
+            (
+                "mod m { pub fn two() -> i64 { 2 } }\nfn main() { println(m::two()) }",
+                "a module with items",
+            ),
+            (
+                "fn main() { 'outer: while true { break 'outer } }",
+                "a loop label",
+            ),
+            ("fn main() { println(1, 2) }", "other than one argument"),
+        ] {
+            let constructs = refused(source);
+            assert!(
+                constructs.iter().any(|c| c.contains(phrase)),
+                "{source}: {constructs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_library_entry_point_refuses_too() {
+        use crate::interpreter::RuntimeError;
+        let tokens = tokenize("fn main() { let f = 3.7\nprintln(f as i64) }").expect("lex ok");
+        let program = parse(tokens).expect("parse ok");
+        match run_program_capturing(&program) {
+            Err(RuntimeError::Unsupported(why)) => {
+                assert!(
+                    why.contains("not supported by the bytecode VM: a cast"),
+                    "{why}"
+                );
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

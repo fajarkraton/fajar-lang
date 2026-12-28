@@ -2,23 +2,21 @@
 
 > **Status: experimental, pre-1.0, research-grade.** A statically-typed systems language exploring compile-time domain isolation between kernel and ML code via `@kernel`/`@device`/`@safe` context annotations. Not production-ready; no external production users yet.
 
-Fajar Lang (`fj`) is a statically-typed systems programming language designed for embedded machine learning and operating system development. Built with a Rust-based compiler featuring native tensor operations, bare-metal support, and compile-time context isolation, Fajar Lang targets ARM64, x86_64, RISC-V, and WebAssembly. Two dogfood operating systems — FajarOS Nova (x86_64) and FajarOS Surya (ARM64) — are written entirely in Fajar Lang as project-internal validators (not production OSes; no userspace ecosystem).
+Fajar Lang (`fj`) is a statically-typed systems programming language designed for embedded machine learning and operating system development. Built with a Rust-based compiler featuring native tensor operations, bare-metal support, and compile-time context isolation, Fajar Lang targets ARM64, x86_64 and RISC-V. Two dogfood operating systems — FajarOS Nova (x86_64) and FajarOS Surya (ARM64) — are written entirely in Fajar Lang as project-internal validators (not production OSes; no userspace ecosystem).
 
 [![CI](https://github.com/fajarkraton/fajar-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/fajarkraton/fajar-lang/actions/workflows/ci.yml)
 [![Release v36.0.0](https://img.shields.io/badge/release-v36.0.0_COMPASS_%C2%A75_CLOSURE-brightgreen)](https://github.com/fajarkraton/fajar-lang/releases/tag/v36.0.0)
-[![Tests](https://img.shields.io/badge/tests-16K%2B_CI_green-brightgreen)](https://github.com/fajarkraton/fajar-lang/actions/workflows/ci.yml)
 [![Stress](https://img.shields.io/badge/stress-5x_at_threads%3D64_PASS-success)](https://github.com/fajarkraton/fajar-lang/actions/workflows/ci.yml)
 [![Unwrap](https://img.shields.io/badge/production_unwrap-0-success)]()
 [![Doc Warnings](https://img.shields.io/badge/cargo_doc-0_warnings-success)]()
 [![Doc Coverage](https://img.shields.io/badge/pub--item_docs-95.93%25-success)]()
 [![Error Codes](https://img.shields.io/badge/error--code_coverage-gap_0-success)]()
-[![Modules](https://img.shields.io/badge/modules-40_%5Bx%5D_%2F_0_%5Bf%5D_%2F_0_%5Bs%5D-success)]()
 [![LOC](https://img.shields.io/badge/LOC-408K_Rust-informational)]()
 [![FajarOS](https://img.shields.io/badge/FajarOS-Nova_v4.0.0_FAJAROS__100PCT__COMPLETE-success)]()
 [![Ring 3](https://img.shields.io/badge/Ring_3-user_mode_works-success)]()
 [![CUDA](https://img.shields.io/badge/CUDA-RTX_4090_GPU_compute-76b900)]()
 [![FajarQuant](https://img.shields.io/badge/FajarQuant-Phase_D_IntLLM_Base_PASS_PPL_54.1-orange)](https://github.com/fajarkraton/fajarquant)
-[![JIT](https://img.shields.io/badge/JIT-128x_vs_interpreter-purple)]()
+[![JIT](https://img.shields.io/badge/JIT-Cranelift_and_LLVM-purple)]()
 [![VS Code](https://img.shields.io/badge/VS_Code-Extension-007ACC?logo=visualstudiocode)](https://marketplace.visualstudio.com/items?itemName=primecore.fajar-lang)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-yellow.svg)](LICENSE)
 [![Made in Indonesia](https://img.shields.io/badge/Made_in-Indonesia-red)]()
@@ -79,13 +77,23 @@ Existing languages force you to choose: **Rust** for systems, **Python** for ML,
 
 ### Install from source
 
+> **Status, 2026-12-28.** An audit of the whole project
+> ([`docs/HONEST_AUDIT_V37.md`](docs/HONEST_AUDIT_V37.md)) found statements
+> on this page that the implementation did not back. The ones it checked
+> are corrected below and say so. A feature that this page lists and the
+> audit did not check is unverified, not confirmed. The reference engine is
+> the interpreter (`fj run`); FajarOS is built with the LLVM backend.
+
+
 ```bash
 git clone https://github.com/fajarkraton/fajar-lang.git
 cd fajar-lang
-cargo build --release
+cargo build --release                       # interpreter and bytecode VM
+cargo build --release --features native     # + Cranelift: `fj run --native`, `fj build`
 ```
 
-The binary is at `target/release/fj`. Add it to your `PATH`:
+The Rust toolchain is pinned in `rust-toolchain.toml`; `cargo` installs it
+by itself. The binary is at `target/release/fj`. Add it to your `PATH`:
 
 ```bash
 export PATH="$PWD/target/release:$PATH"
@@ -111,21 +119,31 @@ fj run hello.fj
 # Tree-walking interpreter (default, great for scripting)
 fj run hello.fj
 
-# Cranelift JIT (fast native execution)
+# Cranelift JIT (needs a build with --features native)
 fj run --native hello.fj
 
-# LLVM JIT (requires llvm-18-dev, full optimizations)
+# LLVM JIT (needs llvm-18-dev and a build with --features llvm)
 fj run --llvm hello.fj
 
-# LLVM AOT with O3 + LTO (production builds)
-fj build --backend llvm --opt-level 3 --lto=thin hello.fj
+# Ahead of time: an executable from Cranelift, or from LLVM (O0 to O3)
+fj build hello.fj
+fj build --backend llvm --opt-level 2 hello.fj
+fj build --release hello.fj                  # LLVM, O2, optimized as a whole program
 
-# LLVM with PGO (maximum performance)
-fj build --backend llvm --pgo=generate hello.fj && ./hello && fj build --backend llvm --pgo=use=default.profdata hello.fj
+# Profile-guided: instrument, run, merge the profile, build with it
+fj build --backend llvm --opt-level 2 --pgo=generate hello.fj && ./hello
+llvm-profdata merge -o hello.profdata default_*.profraw
+fj build --backend llvm --opt-level 2 --pgo=use=hello.profdata hello.fj
 
-# Bytecode VM
+# Bytecode VM: experimental, runs a subset and says what it refuses
 fj run --vm hello.fj
 ```
+
+`--lto` needs no special linker: a program is one module, so the compiler
+optimizes it as a whole (`thin` and `full` do the same). `--pgo=generate`
+needs the LLVM profile runtime (Debian/Ubuntu: `libclang-rt-18-dev`) and
+says so when it is missing. The exit status of a built program is the value
+of `main`, or 0 when `main` returns nothing.
 
 ### LLVM backend (optional)
 
@@ -171,23 +189,22 @@ fj repl
 
 ### Compilation
 
-- **3 backends** — Cranelift (JIT + AOT), LLVM (O0-O3 + LTO + PGO), WebAssembly (WASI P1/P2)
+- **2 native backends** — Cranelift (JIT + AOT) and LLVM (O0-O3), both behind feature flags. No WebAssembly output exists in this crate (audit `module-honesty-6`)
 - **LLVM O2/O3** — production-grade optimizations: target-specific CPU codegen (`--target-cpu=native`), function attributes (inline/noinline/cold), noalias/nonnull/readonly on refs
-- **Link-Time Optimization (LTO)** — thin/full LTO via `--lto=thin`, cross-module inlining, dead code elimination, `--release` auto-enables thin LTO
-- **Profile-Guided Optimization (PGO)** — `--pgo=generate` → run → `--pgo=use=profile.profdata`, branch weight optimization
+- **Whole-program and profile-guided optimization** — `--lto` (done in the compiler: the program is one module), `--pgo=generate` then `--pgo=use=<file>` with `llvm-profdata`; `--release` selects LLVM, O2 and `--lto`
 - **Cross-compilation** — ARM64, RISC-V, x86_64, Wasm, bare-metal targets with `--reloc`, `--code-model`, `--target-features`
-- **WASI deployment** — 8 WASI Preview 1 syscalls, component model (WIT interfaces), `wasi:cli/command` + `wasi:http/proxy` worlds
+- **WASI** — the WASI Preview 2 code lives in the extracted `fajar-wasi-p2` crate; `fj build --target wasm32-wasi-p2` says "not implemented"
 - **Incremental compilation** — file-level dependency graph, content hashing, artifact caching
-- **Security hardening** — stack canaries, CFI, bounds checking, address sanitizer simulation
+- **Security hardening** — not implemented: `--security` says so, and native code has no array bounds checks (audit `cranelift-1`)
 
 ### ML Runtime
 
 - **70+ tensor operations** — matmul, conv2d, transpose, reshape, slice, concat, and more
 - **Autograd** — tape-based reverse-mode automatic differentiation
-- **Neural network layers** — Dense, Conv2d, MultiHeadAttention, BatchNorm, LSTM, GRU, Embedding, Dropout
+- **Neural network layers** — Dense, Conv2d, MultiHeadAttention, BatchNorm, LSTM, GRU, Embedding and Dropout exist in the Rust runtime; most of them cannot be called from a `.fj` program yet (audit `ml-runtime-8`)
 - **Optimizers** — SGD (with momentum), Adam, AdamW, RMSprop, learning rate schedulers
-- **Training** — MNIST 90%+, mixed precision (FP16/BF16), INT8 quantization
-- **GPU support** — CUDA simulation, Vulkan compute, multi-GPU data parallelism
+- **Training** — the shipped training examples end at chance accuracy; no `.fj` program reaches the "MNIST 90%+" that this page used to state (audit `ml-runtime-5`)
+- **GPU** — the `gpu_*` builtins run on the CPU in every released binary; CUDA code sits behind the `cuda` feature, which no release enables (audit `gpu-accel-2`)
 - **Model optimization** — structured pruning, knowledge distillation, compression pipeline
 - **Export** — ONNX, TFLite, GGUF, Safetensors
 
@@ -196,16 +213,15 @@ fj repl
 - **Memory management** — 4-level page tables, virtual/physical mapping, Copy-on-Write fork
 - **Interrupts** — IDT, GDT, IRQ handlers, inline assembly (`asm!`)
 - **Drivers** — VGA, serial, keyboard, PIT, NVMe, USB, VirtIO, I2C, SPI, DMA, CAN-FD
-- **RTOS integration** — FreeRTOS, Zephyr FFI, RTIC compile-time scheduling
-- **IoT** — WiFi, BLE, MQTT, LoRaWAN, OTA firmware updates
-- **Board support** — STM32, ESP32, nRF52, Raspberry Pi, Radxa Dragon Q6A, Jetson
+- **Optional network features** — `mqtt`, `ble`, `websocket`, `https` (feature flags). The RTOS (FreeRTOS, Zephyr, RTIC) and IoT (WiFi, LoRaWAN, OTA) modules that this page listed were removed in April 2026
+- **Board support** — support code for the Radxa Dragon Q6A, STM32 and ESP32. No run on hardware is recorded in this repository; nRF52 and Raspberry Pi were listed here without code behind them (audit `os-runtime-9`)
 
 ### Tooling
 
 - **REPL** — multi-line editing, `:type` inspection, `:help`, analyzer-aware
 - **LSP** — type-driven completion (dot/:: context-aware), scope-aware rename, incremental analysis, cross-file go-to-definition, smart code actions (11 error codes), enhanced hover (fn signatures + struct defs + variable types), call hierarchy, 18 features total
 - **DAP debugger** — breakpoints, stepping, variables, watch expressions, VS Code integration
-- **Formatter** — `fj fmt` with configurable style
+- **Formatter** — `fj fmt` normalises indentation and spacing, keeps your line breaks and comments, and checks that the program is unchanged before it writes (no style options yet)
 - **Test framework** — `@test`, `@should_panic`, `@ignore`, `fj test`
 - **Doc generation** — `///` doc comments, `fj doc` HTML output
 - **Package manager** — `fj.toml`, registry, `fj add/update/tree/audit`, git/path deps, workspaces, feature flags, package signing, SBOM
@@ -368,7 +384,7 @@ A bare-metal x86_64 operating system written 100% in Fajar Lang. Boots to an int
 
 ### FajarOS Surya (ARM64)
 
-A microkernel OS targeting the Radxa Dragon Q6A (Qualcomm QCS6490). Verified on real hardware via SSH.
+A microkernel OS targeting the Radxa Dragon Q6A (Qualcomm QCS6490). It is cross-compiled for ARM64 and boots under QEMU. The verification log in this repository shows Linux on the board, not FajarOS (audit `os-runtime-9`).
 
 | Feature | Details |
 |---------|---------|
@@ -378,21 +394,30 @@ A microkernel OS targeting the Radxa Dragon Q6A (Qualcomm QCS6490). Verified on 
 | Scheduler | Preemptive with 10 syscalls, IPC message passing |
 | AI Inference | QNN SDK (CPU + GPU backends), 24ms per inference |
 | Shell | 65+ commands |
-| Verified | JIT fib(40) in 0.68s (480x speedup), GPIO blink, QNN inference |
+| Reported from the board under Linux, without a log in this repository | JIT fib(40) in 0.68s, QNN inference. ("GPIO blink" was listed here; the GPIO write is a simulated toggle.) |
 
 ---
 
 ## Performance Benchmarks
 
-Benchmarks on Intel Core i9-14900HX (24 cores, Linux 6.17):
+Whole-process wall time on an Intel Core i9-14900HX, release build with
+`--features native,llvm`, measured 2026-12-28 while the machine was under
+heavy load (best of three runs; expect ±20%). Start-up is 7 ms:
 
-| Benchmark | Interpreter | Cranelift JIT | LLVM JIT | Speedup |
-|-----------|------------|---------------|----------|---------|
-| fibonacci(30) | ~500ms | 3.9ms | 3.2ms | 128-156x |
-| Loop 1M iterations | ~293ms | 5.8ms | 4.1ms | 50-71x |
-| Lex 3000 tokens | 120us | - | - | - |
-| Parse 300 statements | 190us | - | - | - |
-| String concat 100 | 73us | - | - | - |
+| Benchmark | Interpreter | Cranelift JIT | LLVM JIT |
+|-----------|------------|---------------|----------|
+| fibonacci(30) | 4.7 s | 12 ms | 12 ms |
+| fibonacci(35) | 54 s | 49 ms | 45 ms |
+| Loop 1M iterations | 0.43 s | 10 ms | 11 ms |
+
+This table used to give "~500ms" and "~293ms" for the interpreter. The
+three rows below were not measured again:
+
+| Benchmark | Interpreter |
+|-----------|------------|
+| Lex 3000 tokens | 120us |
+| Parse 300 statements | 190us |
+| String concat 100 | 73us |
 
 ARM64 benchmarks on Radxa Dragon Q6A (Qualcomm QCS6490, 8-core Kryo 670):
 
@@ -467,7 +492,7 @@ fajar-lang/
     vm/                 Bytecode compiler + VM (45 opcodes)
     codegen/
       cranelift/        Cranelift JIT/AOT (150+ runtime fns, security canary)
-      llvm/             LLVM backend (inkwell, O0-O3 + LTO + PGO)
+      llvm/             LLVM backend (inkwell, O0-O3)
       wasm/             WebAssembly backend
     runtime/
       os/               Memory, IRQ, syscall, paging, drivers
@@ -484,14 +509,14 @@ fajar-lang/
     plugin/             Compiler plugin system (AST-phase)
     playground/         WASM playground (wasm-bindgen)
   stdlib/               Fajar Lang standard library (.fj source)
-  examples/             242 .fj programs; 4 forward-looking in examples/aspirational/
+  examples/             309 .fj files; 4 forward-looking in examples/aspirational/
   tests/                Integration tests (80 files — eval, ML, OS, safety, property)
   benches/              Criterion benchmarks
   packages/             37 standard packages
   editors/vscode/       VS Code extension
   book/                 mdBook documentation (40+ pages)
   playground/           Browser-based playground (Monaco + WASM)
-  docs/                 55+ reference documents
+  docs/                 288 documents (reference, plans, findings, audits)
 ```
 
 ### Companion crates
@@ -516,17 +541,17 @@ the `1/STRATEGIC_COMPASS.md` for the §5.1 verdict text).
 
 ## Performance Benchmarks
 
-Fibonacci(35) single execution — Intel i9-14900HX, Ubuntu 25.10:
+Fibonacci(35) single execution — Intel i9-14900HX. The Fajar Lang rows were measured on 2026-12-28 (see above); the C, Go and Python rows are from `benches/baselines/RESULTS.md`:
 
 | Language | Backend | Time | vs C |
 |----------|---------|------|------|
 | C | gcc -O2 | 0.020s | 1.0x |
 | Go | 1.24 | 0.056s | 2.8x |
-| **Fajar Lang** | **Cranelift JIT** | **0.240s** | **12x** |
+| **Fajar Lang** | **Cranelift JIT** | **0.049s** | **2.5x** |
 | Python | CPython 3.13 | 0.533s | 27x |
-| Fajar Lang | Interpreter | 34.7s | Scripting mode |
+| Fajar Lang | Interpreter | 54s | Scripting mode |
 
-> **Cranelift JIT is faster than Python and within reach of Go.** For maximum performance, use `fj build --backend llvm --opt-level 2` for AOT-compiled binaries comparable to C/Rust.
+> On this benchmark the Cranelift JIT is in the range of Go and faster than CPython. The rows were measured at different times and under different load: read the ratios as rough.
 >
 > Full results: [`benches/baselines/RESULTS.md`](benches/baselines/RESULTS.md)
 
@@ -537,41 +562,41 @@ Fibonacci(35) single execution — Intel i9-14900HX, Ubuntu 25.10:
 | Metric | Value |
 |--------|-------|
 | Release | **v36.0.0 "Compass §5 Closure"** (2026-05-13) — Compass §5 Path E + F extraction: `wasi_p2` and `distributed` modules re-homed to standalone crates ([fajar-wasi-p2](https://github.com/fajarkraton/fajar-wasi-p2), [fajar-distributed](https://github.com/fajarkraton/fajar-distributed)); `run-cluster` CLI removed. Combined with v35.6.0 (context-dimension `@safe` default) and v35.5.0 (type-system D-FULL), Compass §4.4 + §5 are fully closed. Sources: `docs/COMPASS_5_PATH_E_F_EXTRACTION_FINDINGS.md`. **Note**: internal-engineering closure of the design Compass; not a production-deployment milestone. |
-| Compiler LOC | ~407,744 Rust across 348 files in src/ |
-| Tests | **6,591 lib** + 9,516 integ (in 80 files) + 14 doc + 1 ignored = **16,121 total** — 0 failures, 0 flakes locally, 0 clippy, 0 rustdoc warnings (incl. `--document-private-items`); LLVM feature build adds ~162 tests at `--features llvm,native`. Re-verified 2026-06-12 (`docs/HONEST_AUDIT_V36.md`) via `cargo test --lib && cargo test --tests && cargo test --doc`. |
+| Compiler LOC | ~408,500 Rust across 375 files in src/ (`cat $(find src -name '*.rs') \| wc -l`, 2026-12-28) |
+| Tests | **6,689 lib + 3,081 integration (88 files) + 15 doc = 9,785** with default features, 0 failures (`cargo test`, 2026-12-28, Rust 1.98.1); 8,027 library tests with `--features native,llvm`. Earlier versions of this page said 16,121: that sum counted the library tests twice (audit `build-ci-release-11`). |
 | Doc coverage | **95.93% pub-item** + **100% stdlib_v3** — strict-mode rustdoc passes; `scripts/check_doc_coverage.sh` + `scripts/check_stdlib_docs.sh` enforce |
-| Error-code coverage | **gap=0** — 135 cataloged, 125 covered + 12 forward-compat (per §6.6 R6); `python3 scripts/audit_error_codes.py --strict` enforces |
+| Error-code coverage | 133 codes in `docs/ERROR_CODES.md`, each with a test named after it — `python3 scripts/audit_error_codes.py --strict` enforces |
 | Tutorial | `docs/TUTORIAL.md` 10 chapters, basics → robot control loop |
-| Examples | 242 `.fj` programs + 4 forward-looking in `examples/aspirational/` (annotation/syntax not yet implemented; see [aspirational README](examples/aspirational/README.md)) + 6 multi-file real-project folders (`calculator-cli`, `tcp-echo-server`, `embedded-mnist`, `package_demo`, `nova`, `surya`). See `docs/EXAMPLES_SWEEP_2026_05_07.md`. |
+| Examples | 309 `.fj` files under `examples/` (`find examples -name '*.fj' \| wc -l`), including 4 forward-looking ones in `examples/aspirational/` and 6 multi-file project folders (`calculator-cli`, `tcp-echo-server`, `embedded-mnist`, `package_demo`, `nova`, `surya`). Not all of them pass `fj check`: see the audit, `examples-docs` findings. |
 | Benchmarks | 5 vs C/Rust/Go (fibonacci, bubble_sort, sum_loop, matrix_multiply, mandelbrot) — `bash benches/baselines/run_baselines.sh` |
 | FajarQuant | Algorithm research repo at `fajarkraton/fajarquant`. Earlier "49-86% lower MSE vs TurboQuant" claim was a protocol artifact (post-hoc cache mutation); under canonical R-α.1 model surgery the result reverses. See `memory/feedback_research_integrity.md` and CLAUDE.md §6.9. Current FjQ Phase E in flight; published claims gated by `verify_paper_tables.py --strict`. |
 | JIT | Cranelift native compilation (see Performance Benchmarks for actual numbers; "76× on fib(30)" was an early demo, current Cranelift JIT shows 12× over C — see `benches/baselines/RESULTS.md`) |
-| GPU | Real CUDA detection (RTX 4090: 9,728 cores, 16 GB VRAM) |
-| Error codes | 80+ across 10 categories |
+| GPU | Detection of an NVIDIA device through the driver library; computation runs on the CPU in every released binary (audit `gpu-accel-2`) |
+| Error codes | 133 across 12 prefixes (LE, PE, SE, KE, DE, NE, TE, RE, ME, CE, IPC, EE) |
 | Standard packages | 37 (math, nn, hal, http, json, crypto, mqtt, db, ...) — `ls packages/` |
 | Built-in macros | 14 (`vec!`, `format!`, `matches!`, `println!`, `assert_eq!`, `cfg!`, `dbg!`, `todo!`, `env!`, `stringify!`, `concat!`, `assert!`, `include_str!`, `line!`) |
-| Codegen backends | 3 (Cranelift JIT/AOT, LLVM O0-O3+LTO+PGO, WebAssembly+WASI) |
-| LLVM optimizations | O0-O3, Os, Oz, thin/full LTO, PGO generate/use, native CPU targeting |
-| Cross-compile targets | ARM64, RISC-V, x86_64, Wasm, bare-metal (no_std) |
+| Codegen backends | 2 native (Cranelift JIT/AOT, LLVM O0-O3), behind feature flags; plus the interpreter and an experimental bytecode VM |
+| LLVM optimizations | O0-O3, Os, Oz, native CPU targeting, whole-program optimization (`--lto`), PGO generate/use |
+| Cross-compile targets | ARM64, RISC-V, x86_64, bare-metal (no_std) |
 | Package manager | `fj add/update/tree/audit/publish/install`, git/path deps, workspaces, features |
 | Networking | WebSocket (tungstenite+TLS), MQTT (rumqttc), BLE (btleplug), HTTP/HTTPS |
 | Async runtime | Real tokio I/O (sleep, http_get/post, spawn, join, select) |
 | Generators | `yield` keyword, `gen fn`, `GeneratorIter`, `AsyncStream`, `Coroutine` |
 | LSP features | 22 (semantic tokens, inlay hints, type-driven completion, scope-aware rename, workspace symbols, 11 code actions) |
 | Macro system | Token trees, pattern matching (`$x:expr`), repetition (`$()*`), expansion, derive (7 traits) |
-| WASI | P1 (8 syscalls) in-core; P2 (WIT parser, component model, filesystem, streams, HTTP, sockets) via the extracted [`fajar-wasi-p2`](https://github.com/fajarkraton/fajar-wasi-p2) crate — `fj build --target wasm32-wasi-p2` is deprecated, hard-removal at v37 (see Companion crates) |
+| WASI | The WASI Preview 2 code (WIT parser, component model) lives in the extracted [`fajar-wasi-p2`](https://github.com/fajarkraton/fajar-wasi-p2) crate. This crate writes no WebAssembly: `fj build --target wasm32-wasi-p2` says "not implemented" |
 | GUI | winit + softbuffer, bitmap font, button interaction, flex layout |
 | HTTP framework | Router + middleware + handler dispatch + HTTPS (native-tls) |
-| Security | Stack canary, bounds check, overflow check, linter (20 rules), taint analysis |
-| Documentation | 55+ docs, 14 tutorials, 26 references, 15 guides |
+| Security | Context isolation (`@kernel`/`@device`) at compile time; a linter. Stack canaries and bounds checks in native code are not implemented (`--security` says so) |
+| Documentation | 288 Markdown files at the top level of `docs/`; most are dated plans, findings and audits. Start with `docs/TUTORIAL.md`, `docs/FAJAR_LANG_SPEC.md` and `docs/ERROR_CODES.md` |
 | FajarOS Nova (x86_64) | **v4.0.0** — 100% Fajar Lang (ZERO non-fj LOC since v33.2.0), 108K+ LOC, 183 .fj files, 35 kernel tests, **SMEP+SMAP+NX security triple closed**, ASLR, VFS write (RamFS+FAT32+ext2), Ring 3 user mode, NVMe, FajarQuant kernel-native, 14 LLM shell commands, Gemma 3 1B foundation audit-complete |
 | FajarOS Surya (ARM64) | Cross-compiled to aarch64 ELF (82 KB), Q6A BSP (73 tests) |
-| Hardware verified | Intel i9-14900HX, NVIDIA RTX 4090, Qualcomm QCS6490 |
+| Hardware | Developed and tested on an Intel i9-14900HX with an NVIDIA RTX 4090. No run on embedded hardware is recorded in this repository |
 | FFI v2 | C++ templates/STL/smart-ptr, Python async/NumPy, Rust traits, `fj bindgen` |
 | Verification | `@kernel`/`@device` context-isolation enforcement at compile time. **Not certified** to DO-178C / ISO-26262 — those standards require multi-year third-party audit and Fajar Lang has not undergone certification. |
 | Effects | Algebraic effects + handlers — **experimental**, partial. Surface-level features work in examples; not yet stable for production. |
-| GPU codegen | SPIR-V (Vulkan), PTX (CUDA), kernel fusion, auto-dispatch — Cranelift+LLVM-mediated; CUDA verified on RTX 4090. Embedded NPU paths (STM32N6 Neural-ART, Qualcomm Hexagon) not yet wired. |
-| Maturity status | **Pre-1.0, research-grade, experimental.** Engineering quality gates green locally (tests, clippy, fmt, doc coverage). No external production users yet. Targeted niche per `docs/1/STRATEGIC_COMPASS.md`: embedded AI safety. |
+| GPU codegen | SPIR-V and PTX emitters exist in the tree. There is no kernel fusion and no automatic dispatch, and the "3x speedup" this page cited has no measurement behind it (audit `gpu-accel-6`). Embedded NPU paths are not wired |
+| Maturity status | **Pre-1.0, research-grade, experimental.** No external production users. The audit of 2026-12-28 lists what is solid (the interpreter after the Phase 0 repairs, the LLVM path that builds FajarOS) and what is not; read it before relying on a feature |
 | V27.5 additions | AI scheduler builtins, `@interrupt` ARM64+x86_64 wrappers, `@app`+`@host` annotations, `Cap<T>` linear type, refinement param checks, `fb_set_base`/`fb_scroll`, IPC stub generator |
 | V28-V31 additions | **Compiler:** `@noinline`+`@inline`+`@cold` lexer + 5-layer silent-build prevention (V29.P1), `@no_vectorize` codegen attribute IR+disasm verified (V31.B.P2), `FJ_EMIT_IR` env var (pre-opt LLVM IR dump). **CLAUDE.md:** §6.10 FS Roundtrip Coverage Rule, §6.11 Training Script Interruption-Safety Rule. **FajarOS Nova v3.4.0→v3.7.0:** SMEP re-enabled (V29.P2), SMAP re-enabled (V29.P3), NX triple closure (V29.P3.P6), Gemma 3 1B Path D audit (V30.GEMMA3 12 phases PASS), ext2+FAT32 disk harness (V30.TRACK4). **FajarQuant Phase D IntLLM:** Mini v2 PPL 80.0, **Base c.1 PASS at val_loss 3.99 / PPL 54.1 by 0.21 nat margin** (Chinchilla-optimal 21.16 tok/p, 8h03m on RTX 4090 Laptop), Track B 5-layer interruption-safety (ckpt_every/--resume/StepWatchdog/HF timeout+retry/test-train-watchdog), nohup line-buffering hardening |
 
@@ -657,9 +682,9 @@ We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for the full gu
 # Build
 cargo build
 
-# Test (16,121 total: 6,591 lib + 9,516 integ + 14 doc, verified 2026-05-13)
+# Test (6,689 lib + 3,081 integration (88 files) + 15 doc = 9,785; counted 2026-12-28)
 cargo test --lib              # lib only
-cargo test --tests            # all 80 integration test files
+cargo test --tests            # the library tests and all 88 integration test files
 cargo test --features native  # adds Cranelift native codegen tests
 
 # Lint

@@ -39,9 +39,9 @@ Number: 3-digit sequential (001, 002, ...)
 | LE001 | UnexpectedChar | Karakter tidak dikenali | `@ #` di posisi salah |
 | LE002 | UnterminatedString | String literal tidak ditutup | `"hello` (tanpa closing `"`) |
 | LE003 | UnterminatedComment | Block comment tidak ditutup | `/*` tanpa `*/` |
-| LE004 | InvalidNumberLiteral | Format angka salah | `0xGG`, `0b12` |
+| LE004 | InvalidNumberLiteral | Format angka salah: digit di luar basis, huruf yang menempel pada angka, atau sufiks tipe (belum didukung) | `0xGG`, `0b12`, `0o18`, `123abc`, `42i32` |
 | LE005 | InvalidEscape | Escape sequence tidak valid | `"\q"` (bukan `\n`, `\t`, dll) |
-| LE006 | NumberOverflow | Integer literal melebihi batas | `99999999999999999999` |
+| LE006 | NumberOverflow | Literal angka melebihi batas: integer lebih dari 64 bit, atau float di luar jangkauan `f64` | `99999999999999999999`, `1e999` |
 | LE007 | EmptyCharLiteral | Char literal kosong | `''` (tanpa karakter) |
 | LE008 | MultiCharLiteral | Char literal > 1 karakter | `'ab'` |
 
@@ -74,6 +74,7 @@ error[LE002]: unterminated string literal
 | PE009 | TrailingSeparator | Trailing separator (warning) | *(framework — parser saat ini menerima trailing separator silently)* |
 | PE010 | InvalidAnnotation | Annotation tidak dikenal/struktur salah | *(framework — saat ini di-route via PE001/PE002)* |
 | PE011 | ModuleFileNotFound | `mod foo` tapi `foo.fj` tidak ada | *(framework — file resolution belum di-wire ke parser-driver)* |
+| PE012 | TooDeeplyNested | Kode bersarang terlalu dalam: parser mengizinkan 256 tingkat. Kurung, pemanggilan, indeks, tipe, pola, `else if`, atau operator dalam satu ekspresi (`a + b + c + ...`) dihitung satu tingkat; blok, `if`, loop, lengan `match`, atau literal struct dua; fungsi atau modul empat | 300 kurung bersarang; 130 blok bersarang; 70 fungsi bersarang; `1 + 1 + ...` dengan 300 suku |
 
 > **PE006-PE007/PE009-PE011 framework status (2026-05-03):** Variants
 > dideklarasikan di `src/parser/mod.rs::ParseError` untuk forward
@@ -112,6 +113,56 @@ error[LE002]: unterminated string literal
 | SE021 | LifetimeMismatch / KernelCallFromSafe | Lifetime conflict ATAU `@kernel` dipanggil dari `@safe` |
 | SE022 | IndexOutOfBounds / DeviceCallFromSafe | Compile-time index OOB ATAU `@device` dipanggil dari `@safe` |
 | SE023 | QuantizedNotDequantized | `Quantized<T, B>` dipakai dimana `Tensor<T>` diharapkan — panggil `dequantize()` dulu |
+| SE024 | UseAfterMoveArray | Array `[T]` dipakai setelah dipindahkan (selalu aktif untuk `[T]`) |
+| SE025 | UndefinedMacro | Macro dipanggil tetapi tidak ada: bukan macro bawaan dan tidak didefinisikan dengan `macro_rules!` |
+| SE026 | ImportedFileError | Berkas yang dibawa masuk dengan `use <nama>` tidak bisa dibaca atau berisi error; pesan memuat nama berkas, baris:kolom, dan kode error aslinya |
+| SE027 | ReferencesNotImplemented | `&x`, `&mut x` atau `*r` dipakai pada sebuah nilai: referensi belum diimplementasikan di mesin mana pun |
+
+#### SE025 — UndefinedMacro
+
+Nama macro diperiksa saat kompilasi. Macro bawaan: `vec!`, `format!`,
+`concat!`, `stringify!`, `dbg!`, `todo!`, `env!`, `println!`, `matches!`,
+`assert!`, `assert_eq!`, `cfg!`, `include_str!`, `line!`, `file!`, `column!`.
+Argumen macro adalah ekspresi biasa dan ikut diperiksa (nama, tipe, dan
+aturan konteks `@kernel`/`@device`).
+
+```fajar
+let p = totally_bogus_macro!(1, 2)   // ERROR SE025: undefined macro 'totally_bogus_macro!'
+assert!(undefined_thing > 0)          // ERROR SE001 (di dalam argumen macro)
+```
+
+#### SE027 — ReferencesNotImplemented
+
+Referensi (`&x`, `&mut x`, `*r`) lolos pemeriksa-pinjaman tetapi tidak
+berjalan di mesin mana pun: interpreter berhenti dengan RE002, VM membuang
+referensinya (tulisan lewat `&mut` hilang), dan Cranelift serta LLVM
+memperlakukan `&x` sebagai nilainya dan `*r` sebagai pembacaan dari alamat
+itu, sehingga program yang sudah lolos `fj check` bisa crash. Sampai
+referensi diimplementasikan, analyzer menolaknya.
+
+```fajar
+let n = 5
+let r = &n          // ERROR SE027
+println(*r)
+
+// Yang berfungsi:
+fn bump(x: i64) -> i64 { x + 1 }      // kirim nilainya, kembalikan hasilnya
+let ys = xs.clone()                    // salin bila nilainya masih dipakai
+impl C { fn inc(&mut self) { self.n = self.n + 1 } }   // ubah lewat metode
+```
+
+`&self` dan `&mut self` pada deklarasi metode bukan ekspresi referensi dan
+tetap berlaku.
+
+#### SE026 — ImportedFileError
+
+`use nama` membawa masuk `nama.fj` yang terletak di sebelah berkas yang
+mengimpor. Berkas itu dianalisis penuh; setiap error di dalamnya dilaporkan
+pada baris `use` dengan nama berkas dan posisi aslinya.
+
+```
+SE026: in imported file 'hlp.fj' at 2:5: SE004: type mismatch: expected i64, found str
+```
 
 #### SE023 — QuantizedNotDequantized
 
@@ -209,7 +260,7 @@ error[TE001]: tensor shape mismatch
 |------|------|-----------|
 | RE001 | DivisionByZero | Pembagian dengan nol |
 | RE002 | TypeError | Runtime type error (e.g. invalid coercion) |
-| RE003 | StackOverflow | Rekursi terlalu dalam (max recursion depth) |
+| RE003 | StackOverflow | Rekursi terlalu dalam: melewati batas jumlah pemanggilan, atau stack host habis (pemanggilan dari dalam ekspresi yang bersarang dalam) |
 | RE004 | UndefinedVariable | Variabel tidak dikenal saat eval (REPL/dynamic) |
 | RE005 | NotAFunction | Mencoba memanggil value yang bukan fungsi |
 | RE006 | ArgumentCountMismatch | Jumlah argumen runtime tidak sesuai |
@@ -217,6 +268,8 @@ error[TE001]: tensor shape mismatch
 | RE008 | OtherRuntimeError | Catch-all runtime error (assert fail, panic, dll.) |
 | RE009 | IntegerOverflow | Overflow pada arithmetic |
 | RE010 | IndexOutOfBounds | Akses array/slice di luar batas |
+| RE011 | ValueTooLarge | Satu nilai yang diminta melebihi 2 GiB: `[v; n]`, rentang yang dipakai sebagai nilai, `s.repeat(n)`, tensor (`zeros`, `ones`, `randn`, `eye`), kunci turunan, byte acak |
+| RE012 | MemoryLimitExceeded | Program memakai memori melebihi plafon (`fj run --max-memory <MB>` atau `FJ_MAX_MEMORY_MB`) |
 
 ---
 

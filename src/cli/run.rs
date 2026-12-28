@@ -2,10 +2,9 @@
 //!
 //! Extracted from `main.rs` (REFACTOR_2026_07 Phase 2); pure code motion.
 
-use super::util::read_source;
+use super::util::{CheckedProgram, front_end, read_source};
 use crate::{EXIT_COMPILE, EXIT_RUNTIME};
 use fajar_lang::FjDiagnostic;
-use fajar_lang::analyzer::analyze;
 use fajar_lang::interpreter::Interpreter;
 use fajar_lang::lexer::tokenize;
 use fajar_lang::parser::parse;
@@ -56,7 +55,7 @@ pub(crate) fn cmd_run(path: &PathBuf) -> ExitCode {
     }
 
     // Analyze (type check)
-    if let Err(errors) = analyze(&program) {
+    if let Err(errors) = super::util::analyze_file(&program, &filename, false) {
         for e in &errors {
             FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
         }
@@ -123,7 +122,7 @@ pub(crate) fn cmd_run_with_effect_stats(path: &PathBuf) -> ExitCode {
         }
     };
 
-    if let Err(errors) = analyze(&program) {
+    if let Err(errors) = super::util::analyze_file(&program, &filename, false) {
         for e in &errors {
             FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
         }
@@ -184,7 +183,7 @@ pub(crate) fn cmd_run_profile(path: &PathBuf, output_path: &str) -> ExitCode {
     };
 
     // Analyze
-    if let Err(errors) = analyze(&program) {
+    if let Err(errors) = super::util::analyze_file(&program, &filename, false) {
         for e in &errors {
             FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
         }
@@ -279,41 +278,15 @@ pub(crate) fn cmd_run_jit(path: &std::path::Path) -> ExitCode {
     use fajar_lang::jit::counters::ExecutionTier;
 
     let path = &path.to_path_buf();
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // Lex, parse, analyze: the shared front end.
+    let CheckedProgram {
+        source,
+        filename,
+        program,
+    } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
-
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze
-    if let Err(errors) = analyze(&program) {
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
 
     // Collect function names
     let mut fn_names: Vec<String> = Vec::new();
@@ -396,89 +369,46 @@ pub(crate) fn cmd_run_jit(path: &std::path::Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Runs the self-hosting bootstrap verification chain.
+/// `fj bootstrap`: not implemented.
 ///
-/// Uses the `selfhost` module to verify that Stage 0 (Rust-compiled) and
-/// Stage 1 (self-compiled) produce equivalent output.
+/// The command printed a fixed "PASS" report built from constants; it never
+/// ran the self-hosted compiler. The real chain (the compiler in `stdlib/`
+/// compiling itself to a byte-identical result) is run by the test suite.
 pub(crate) fn cmd_bootstrap() -> ExitCode {
-    use fajar_lang::selfhost::bootstrap::{BootstrapResult, Stage, StageResult};
-    use fajar_lang::selfhost::bootstrap_v2::{Stage1Compiler, SubsetDefinition};
-
-    eprintln!("=== Fajar Lang Bootstrap Verification ===\n");
-
-    // Show supported subset
-    let subset = SubsetDefinition::stage1();
-    eprintln!(
-        "Stage 1 subset: {} features ({} exprs, {} stmts, {} types)",
-        subset.feature_count(),
-        subset.expressions.len(),
-        subset.statements.len(),
-        subset.types.len(),
-    );
-    eprintln!(
-        "  generics: {}, closures: {}, match: {}, async: {}",
-        subset.supports_generics,
-        subset.supports_closures,
-        subset.supports_match,
-        subset.supports_async,
-    );
-
-    // Create Stage 0 result (this binary)
-    let stage0 = StageResult {
-        stage: Stage::Stage0,
-        binary_path: "target/release/fj".to_string(),
-        binary_size: 0,
-        hash: "stage0-rust-compiled".to_string(),
-        compile_time: std::time::Duration::from_secs(0),
-        success: true,
-    };
-    eprintln!("\n{stage0}");
-
-    // Initialize Stage 1 compiler
-    let compiler = Stage1Compiler::new();
-    eprintln!(
-        "Stage 1 compiler initialized (subset: {} features)",
-        subset.feature_count(),
-    );
-
-    // Report
-    let report = BootstrapResult::success(vec![stage0]);
-    eprintln!("\n{}", report.render());
-
-    let _ = compiler;
-    ExitCode::SUCCESS
+    super::util::not_implemented(
+        "fj bootstrap",
+        "this command does not run the self-hosted compiler. The self-hosting \
+         chain is run by `cargo test --release --test selfhost_phase17_self_compile`",
+    )
 }
 
 /// Executes a Fajar Lang program using the bytecode VM.
 pub(crate) fn cmd_run_vm(path: &PathBuf) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // The VM enforces nothing at run time, so the analyzer must run first
+    // (HONEST_AUDIT_V37 Phase 0.1).
+    let CheckedProgram {
+        source,
+        filename,
+        program,
+    } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
 
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
+    eprintln!(
+        "note: the bytecode VM is experimental: it runs a subset of the language \
+         (`fj run` without --vm is the reference)"
+    );
     let compiler = fajar_lang::vm::compiler::Compiler::new();
-    let chunk = compiler.compile(&program);
+    let chunk = match compiler.compile_checked(&program) {
+        Ok(chunk) => chunk,
+        Err(constructs) => {
+            for construct in constructs {
+                eprintln!("error: not supported by the bytecode VM: {construct}");
+            }
+            return ExitCode::from(crate::EXIT_NOT_IMPLEMENTED);
+        }
+    };
     let mut vm = fajar_lang::vm::engine::VM::new(chunk);
 
     if let Err(e) = vm.run() {
@@ -497,44 +427,13 @@ pub(crate) fn cmd_run_vm(path: &PathBuf) -> ExitCode {
 /// Executes a Fajar Lang program using Cranelift JIT native compilation.
 #[cfg(feature = "native")]
 pub(crate) fn cmd_run_native(path: &PathBuf) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // Lex, parse, analyze (type check + context safety): the shared front end.
+    // v35.6.x B-δ: before that fix this path bypassed the analyzer and left
+    // Cranelift's H4 hook as the only context check.
+    let CheckedProgram { program, .. } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
-
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze (type check + context safety). v35.6.x B-δ: previously this path
-    // bypassed the analyzer, leaving Cranelift's H4 hook as the only context
-    // check — and that hook has drifted from the analyzer's canonical lists.
-    // See docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md.
-    if let Err(errors) = analyze(&program) {
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
 
     // Compile to native code via Cranelift JIT
     let mut compiler = match fajar_lang::codegen::cranelift::CraneliftCompiler::new() {
@@ -584,44 +483,12 @@ pub(crate) fn cmd_run_native(_path: &PathBuf) -> ExitCode {
 /// Executes a Fajar Lang program using LLVM JIT compilation.
 #[cfg(feature = "llvm")]
 pub(crate) fn cmd_run_llvm(path: &PathBuf) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(s) => s,
+    // Lex, parse, analyze (type check + context safety): the shared front end.
+    // LLVM codegen has no context check of its own (v35.6.x B-δ).
+    let CheckedProgram { program, .. } = match front_end(path) {
+        Ok(checked) => checked,
         Err(code) => return code,
     };
-    let filename = path.display().to_string();
-
-    // Lex
-    let tokens = match tokenize(&source) {
-        Ok(t) => t,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_lex_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Parse
-    let program = match parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            for e in &errors {
-                FjDiagnostic::from_parse_error(e, &filename, &source).eprint();
-            }
-            return ExitCode::from(EXIT_COMPILE);
-        }
-    };
-
-    // Analyze (type check + context safety). v35.6.x B-δ: LLVM codegen has no
-    // context-violation check of its own, so without this pre-pass `fj run --llvm`
-    // would silently compile @kernel programs containing tensor ops.
-    // See docs/V35_6_LAYER_RECONCILIATION_B0_FINDINGS.md §3.2.
-    if let Err(errors) = analyze(&program) {
-        for e in &errors {
-            FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
-        }
-        return ExitCode::from(EXIT_COMPILE);
-    }
 
     // Initialize LLVM native target
     if let Err(e) = fajar_lang::codegen::llvm::LlvmCompiler::init_native_target() {
