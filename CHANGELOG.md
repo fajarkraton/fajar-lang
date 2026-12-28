@@ -451,6 +451,32 @@ runs the analyzer") has been true since 0.1.
   until needed), because its frames are eight times as large: 974 nested
   calls in a debug build, 954 in a release build.
 
+- **1.2 One gate command.** `python3 scripts/gate.py` runs every check
+  of the repository and prints one line for each step: `PASS`, `FAIL` or
+  `SKIP`. A step that could not do its work is a SKIP: LLVM 18 is not
+  installed, or a test printed a `SKIP:` note and returned (18 tests do
+  that when qemu, a cross compiler, valgrind or the kernel sources are
+  missing, and the test runner reports them as passed). A run with a
+  SKIP and no FAIL ends as `INCOMPLETE`, exit status 3; only a run in
+  which every step passed ends as `PASS`. A failed step prints the end
+  of its log. Tiers: `quick` (seven steps, before a commit) and `full`
+  (eleven: formatting, lints, three audit scripts, all tests, the stress
+  run, lints and tests with both code generators, the self-host tests).
+  The gate checks its own rules first, on results that are made up.
+  - The pre-push hook runs the gate's step `selfhost`. Where LLVM 18 is
+    installed that is a release build with both code generators; the
+    hook used to leave `target/release/fj` without LLVM, which is the
+    compiler the FajarOS Makefile builds the kernel with. Install the
+    hooks again: `bash scripts/install-git-hooks.sh`.
+  - The one `#[ignore]`d test, the leak check of the self-hosted
+    compiler under valgrind, was run by nothing; the step `selfhost`
+    runs it.
+  - Thirteen Cranelift unit tests wrote to `/tmp` by name and failed
+    where `/tmp` is not writable; they use the directory for temporary
+    files of the machine.
+  - CI: the job `lint` runs `gate.py --only gate-self-test,fmt,clippy`.
+    The other jobs keep their own commands.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias

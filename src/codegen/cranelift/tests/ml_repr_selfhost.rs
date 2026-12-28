@@ -1,7 +1,7 @@
 //! Distributed training, mixed precision, union/repr/bitfields, async I/O, section placement, bootstrap (S34/S39/S24/S46/S47).
 
 use super::super::*;
-use super::{compile_and_run, interpret_main};
+use super::{compile_and_run, interpret_main, scratch};
 use crate::lexer::tokenize;
 use crate::parser::parse;
 
@@ -506,7 +506,7 @@ fn native_dce_entry_point_kept() {
 #[test]
 fn native_async_read_file() {
     // Write a test file, then async-read it and verify success
-    std::fs::write("/tmp/fj_async_read_test.txt", "async hello").unwrap();
+    std::fs::write(scratch("/tmp/fj_async_read_test.txt"), "async hello").unwrap();
     let src = r#"
         fn main() -> i64 {
             let handle = async_read_file("/tmp/fj_async_read_test.txt")
@@ -519,7 +519,7 @@ fn native_async_read_file() {
         }
     "#;
     assert_eq!(compile_and_run(src), 0); // 0 = success
-    let _ = std::fs::remove_file("/tmp/fj_async_read_test.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_async_read_test.txt"));
 }
 
 #[test]
@@ -537,10 +537,10 @@ fn native_async_write_file() {
     "#;
     assert_eq!(compile_and_run(src), 0); // 0 = success
     assert_eq!(
-        std::fs::read_to_string("/tmp/fj_async_write_test.txt").unwrap(),
+        std::fs::read_to_string(scratch("/tmp/fj_async_write_test.txt")).unwrap(),
         "async data"
     );
-    let _ = std::fs::remove_file("/tmp/fj_async_write_test.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_async_write_test.txt"));
 }
 
 #[test]
@@ -565,15 +565,15 @@ fn native_async_io_concurrent() {
     "#;
     assert_eq!(compile_and_run(src), 0); // both 0 = success
     assert_eq!(
-        std::fs::read_to_string("/tmp/fj_async_c1.txt").unwrap(),
+        std::fs::read_to_string(scratch("/tmp/fj_async_c1.txt")).unwrap(),
         "one"
     );
     assert_eq!(
-        std::fs::read_to_string("/tmp/fj_async_c2.txt").unwrap(),
+        std::fs::read_to_string(scratch("/tmp/fj_async_c2.txt")).unwrap(),
         "two"
     );
-    let _ = std::fs::remove_file("/tmp/fj_async_c1.txt");
-    let _ = std::fs::remove_file("/tmp/fj_async_c2.txt");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_async_c1.txt"));
+    let _ = std::fs::remove_file(scratch("/tmp/fj_async_c2.txt"));
 }
 
 // ── S18.3: Section placement attributes ───────────────────────────────

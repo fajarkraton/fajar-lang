@@ -21,8 +21,27 @@ mod tensors_generics;
 mod types_patterns_traits;
 mod v04_generics_async;
 
+/// The file that a test calls `/tmp/<name>`, in the directory for
+/// temporary files of this machine (`TMPDIR`, else `/tmp`). The tests
+/// wrote to `/tmp` itself, which is not writable everywhere.
+fn scratch(path: &str) -> String {
+    let name = path.strip_prefix("/tmp/").expect("a path under /tmp");
+    std::env::temp_dir()
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// `source` with every string that starts with `/tmp/` pointing into the
+/// directory for temporary files: see [`scratch`]. The helpers below
+/// compile a program through this.
+fn in_scratch(source: &str) -> String {
+    source.replace("\"/tmp/", &format!("\"{}", scratch("/tmp/")))
+}
+
 /// Helper: compile source and execute `main()` -> i64.
 fn compile_and_run(source: &str) -> i64 {
+    let source = &in_scratch(source);
     let tokens = tokenize(source).expect("lex failed");
     let program = parse(tokens).expect("parse failed");
     let mut compiler = CraneliftCompiler::new().expect("compiler init failed");
@@ -37,6 +56,7 @@ fn compile_and_run(source: &str) -> i64 {
 
 /// Helper: compile source with `fn main() -> f64` and execute.
 fn compile_and_run_f64(source: &str) -> f64 {
+    let source = &in_scratch(source);
     let tokens = tokenize(source).expect("lex failed");
     let program = parse(tokens).expect("parse failed");
     let mut compiler = CraneliftCompiler::new().expect("compiler init failed");
@@ -50,6 +70,7 @@ fn compile_and_run_f64(source: &str) -> f64 {
 }
 
 fn compile_and_run_optimized(source: &str) -> i64 {
+    let source = &in_scratch(source);
     let tokens = tokenize(source).expect("lex failed");
     let program = parse(tokens).expect("parse failed");
     let mut compiler =

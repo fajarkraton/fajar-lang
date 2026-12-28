@@ -1,7 +1,7 @@
 //! Tensor ops, optimization levels, multi-param generics, VolatilePtr (S31, S4.7/S4.8, S15.2).
 
 use super::super::*;
-use super::{compile_and_run, compile_and_run_optimized};
+use super::{compile_and_run, compile_and_run_optimized, scratch};
 use crate::lexer::tokenize;
 use crate::parser::parse;
 
@@ -643,7 +643,7 @@ fn native_tensor_save_load() {
     // ok=1, rows=3, cols=4 -> 1034
     assert_eq!(compile_and_run(src), 1034);
     // cleanup
-    let _ = std::fs::remove_file("/tmp/fj_test_tensor.bin");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_test_tensor.bin"));
 }
 
 #[test]
@@ -663,7 +663,7 @@ fn native_checkpoint_save_load() {
     "#;
     // ok=1, epoch=5, loss=42, rows=2 -> 1*10000 + 5*1000 + 42*10 + 2 = 15422
     assert_eq!(compile_and_run(src), 15422);
-    let _ = std::fs::remove_file("/tmp/fj_test_ckpt.bin");
+    let _ = std::fs::remove_file(scratch("/tmp/fj_test_ckpt.bin"));
 }
 
 #[test]

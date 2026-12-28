@@ -44,13 +44,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-lint-
 
-      - name: Check formatting
-        run: cargo fmt -- --check
-
-      - name: Clippy lints (all targets)
-        # --all-targets covers the library, the binary, tests/*.rs,
-        # #[cfg(test)] modules and benches/ (HONEST_AUDIT_V36 F1).
-        run: cargo clippy --all-targets -- -D warnings
+      # scripts/gate.py is the one definition of each step, for CI and for a
+      # developer. It ends with status 0 only when every step passed, and
+      # prints the end of the log of a step that failed.
+      #   fmt:    cargo fmt -- --check
+      #   clippy: cargo clippy --all-targets -- -D warnings (the library,
+      #           the binary, tests/*.rs, #[cfg(test)] modules and benches/)
+      - name: The gate checks its own rules, the formatting and the lints
+        run: python3 scripts/gate.py --only gate-self-test,fmt,clippy
 
   test:
     name: Test (${{ matrix.os }})

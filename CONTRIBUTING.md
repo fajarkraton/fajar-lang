@@ -92,22 +92,41 @@ uses that version by itself. Run the gate with it and not with a newer
 compiler, which can report lints that the pinned one does not.
 
 ```bash
-cargo fmt -- --check                            # formatting (cargo fmt applies it)
-cargo clippy --all-targets -- -D warnings       # lints: zero warnings
-cargo test                                      # library, integration and doc tests
-cargo test --features native                    # the same with native codegen
-python3 scripts/audit_error_codes.py --strict   # every error code has a test
-python3 scripts/audit_unsafe.py --strict        # every unsafe block is justified
+python3 scripts/gate.py --tier quick   # before a commit: about two minutes
+python3 scripts/gate.py                # everything: the tier `full`
+python3 scripts/gate.py --list         # the steps and what each one runs
 ```
 
-Install the git hooks once per clone:
+The gate prints one line for each step, `PASS`, `FAIL` or `SKIP`, and the
+logs are in `target/gate/`. **SKIP is not PASS.** A step is a SKIP when it
+could not do its work: LLVM 18 is not installed, or a test printed a
+`SKIP:` note and returned because a tool it needs is missing. A run with a
+SKIP and no FAIL ends as `INCOMPLETE` with exit status 3, and says which
+steps those were. Only a run in which every step passed ends as `PASS`.
+
+| Step | What it runs |
+|---|---|
+| `fmt` | `cargo fmt -- --check` |
+| `clippy` | `cargo clippy --all-targets -- -D warnings` |
+| `audit-unsafe`, `audit-error-codes`, `version-sync` | the scripts of the same names |
+| `test-lib` (quick) | `cargo test --lib` |
+| `test` (full) | `cargo test`: library, integration and doc tests, the conformance corpus on three engines |
+| `stress` | the library tests five times with 64 threads |
+| `engines-clippy`, `engines-test` | the same lints and the engine tests with `--features native,llvm`, the conformance corpus on all eight engines (needs LLVM 18) |
+| `selfhost` | the fj compiler compiles itself, with a release build |
+
+A test that cannot do its work in some environment prints a line that
+starts with `SKIP:` and returns; the gate finds those lines.
+
+Install the git hooks once per clone, and again when
+`scripts/git-hooks/` changes:
 
 ```bash
 bash scripts/install-git-hooks.sh
 ```
 
 The pre-commit hook checks the formatting. The pre-push hook runs the
-self-host tests when Rust or `.fj` files changed.
+gate's step `selfhost` when Rust or `.fj` files changed.
 
 CI runs these checks on the pinned toolchain (`.github/workflows/ci.yml`).
 Its job **CI OK** passes only when every gating job passed. It is the check
@@ -205,7 +224,7 @@ perf(vm): optimize bytecode dispatch loop
 2. **Make your changes** following the TDD workflow
 3. **Run the quality gate** locally:
    ```bash
-   cargo test --features native && cargo clippy -- -D warnings && cargo fmt -- --check
+   python3 scripts/gate.py
    ```
 4. **Push your branch** and open a pull request against `develop`
 5. **Fill out the PR template:**

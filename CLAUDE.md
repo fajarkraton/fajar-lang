@@ -671,7 +671,11 @@ Interpreter: tree-walking + bytecode VM. Codegen: Cranelift (embedded) + LLVM (p
 ## 16. Quick Commands
 
 ```bash
-# Build & test (mandatory before commit)
+# The gate: one PASS/FAIL/SKIP line per step; SKIP is not PASS
+python3 scripts/gate.py --tier quick             # before a commit
+python3 scripts/gate.py                          # everything (tier full); --list shows the steps
+
+# Build & test (the commands behind the gate)
 cargo build [--release]
 cargo test --lib                                 # 6,689 lib tests (2026-12-28)
 cargo test --tests                               # the lib tests + 3,081 integration tests in 88 files
