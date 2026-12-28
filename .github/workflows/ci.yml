@@ -103,6 +103,12 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: python3 scripts/audit_unsafe.py --strict
 
+      # The counts of tests, modules, examples and error codes in README.md
+      # and CLAUDE.md are generated: `python3 scripts/numbers.py --write`.
+      - name: The counts in the documents are the ones of the repository
+        if: matrix.os == 'ubuntu-24.04'
+        run: python3 scripts/numbers.py --check
+
   # The tests that run programs on every engine need both native backends.
   # They are compiled out of the default build (`#![cfg(feature = ...)]`),
   # and the feature matrix below runs library tests only: before this job

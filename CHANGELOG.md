@@ -523,6 +523,28 @@ runs the analyzer") has been true since 0.1.
     `check_stdlib_docs.sh` and `check_publish_ready.sh` have no such
     test; no hook, gate step or workflow runs them.
 
+- **1.5 Generated numbers.** `python3 scripts/numbers.py` counts, from
+  the repository itself, the library, integration and doc tests, the
+  subcommands of `fj`, the modules at the root of the library, the lines
+  and files of Rust source, the Cargo features, the examples, the
+  programs of the conformance corpus, the error codes and how many of
+  them a program prints, the CI workflows and the documents of `docs/`.
+  `--write` puts the table between `<!-- numbers:begin -->` and
+  `<!-- numbers:end -->` in `README.md` and `CLAUDE.md`; `--check` fails
+  when a document says something else. The gate checks it (steps
+  `numbers` and, without a build, `numbers-static`), and so does the CI
+  job `test` on Linux.
+  - The same counts typed by hand elsewhere in the two documents are
+    gone: the README's test total, source lines, example count and
+    document count; in `CLAUDE.md` the totals of §3, the heading of
+    §9.1, the comments of §16 and the counts of §17. What stays is dated
+    or historical (the binary size measured on 2026-12-28, the totals of
+    earlier releases in the version history).
+  - How far the hand-typed values had moved in one day of work on these
+    two branches: 88 integration test files were 94, and 9,785 tests
+    were 9,846. "19 feature flags" counted `default`; the table counts
+    the 18 others.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias

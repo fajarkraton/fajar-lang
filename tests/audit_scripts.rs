@@ -218,6 +218,75 @@ fn check_decision_file_fails_on_a_decision_without_its_sections() {
     assert_eq!(status, Some(1));
 }
 
+// ── scripts/numbers.py ────────────────────────────────────────────────────
+
+/// A tree with two modules, one feature, one example, two error codes of
+/// which one has a program, and the documents `README.md` and `CLAUDE.md`
+/// with the text `table`.
+fn numbers(label: &str, arguments: &[&str], table: &str) -> (Option<i32>, String) {
+    let dir = tree(
+        label,
+        &[
+            ("src/lib.rs", "pub mod a;\npub mod b;\nmod private;\n"),
+            ("src/a.rs", "// one\n// two\n"),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"x\"\n\n[features]\ndefault = []\nnative = []\n",
+            ),
+            ("examples/one.fj", "println(1)\n"),
+            ("docs/ERROR_CODES.md", CATALOGUE),
+            ("tests/error_codes/SE001.fj", "// RUN: check\n"),
+            ("README.md", table),
+            ("CLAUDE.md", table),
+        ],
+    );
+    with_script(&dir, "numbers.py");
+    let mut all = vec!["scripts/numbers.py"];
+    all.extend_from_slice(arguments);
+    let result = run("python3", &all, &dir.0);
+    if arguments.contains(&"--write") {
+        let written = std::fs::read_to_string(dir.0.join("README.md")).expect("the document");
+        return (result.0, written);
+    }
+    result
+}
+
+#[test]
+fn numbers_fails_on_a_document_that_states_another_count() {
+    let empty = "# x\n\n<!-- numbers:begin -->\n<!-- numbers:end -->\n";
+    // What the script writes is what it then accepts.
+    let (status, written) = numbers("numbers_write", &["--write", "--static"], empty);
+    assert_eq!(status, Some(0), "{written}");
+    assert!(
+        written.contains("| Modules at the root of the library | 2 |"),
+        "{written}"
+    );
+    assert!(written.contains("| Cargo features | 1 |"), "{written}");
+    assert!(written.contains("| Examples | 1 |"), "{written}");
+    assert!(
+        written.contains("| Error codes | 2, of which a program prints 1 |"),
+        "{written}"
+    );
+    let (status, printed) = numbers("numbers_good", &["--check", "--static"], &written);
+    assert_eq!(status, Some(0), "{printed}");
+
+    // Another count, typed by hand.
+    let stale = written.replace("| Examples | 1 |", "| Examples | 309 |");
+    let (status, printed) = numbers("numbers_stale", &["--check", "--static"], &stale);
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(
+        printed.contains("Examples") && printed.contains("309"),
+        "{printed}"
+    );
+
+    // A row that is missing, and a document without the table.
+    let (status, printed) = numbers("numbers_empty", &["--check", "--static"], empty);
+    assert_eq!(status, Some(1), "{printed}");
+    let (status, printed) = numbers("numbers_no_table", &["--check", "--static"], "# x\n");
+    assert_eq!(status, Some(1), "{printed}");
+    assert!(printed.contains("no table"), "{printed}");
+}
+
 // ── scripts/gate.py ───────────────────────────────────────────────────────
 
 #[test]

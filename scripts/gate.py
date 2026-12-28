@@ -209,6 +209,14 @@ def step_selfhost(name):
     return run(name, [command], env)
 
 
+def step_numbers_static(name):
+    return run(name, [[sys.executable, "scripts/numbers.py", "--check", "--static"]])
+
+
+def step_numbers(name):
+    return run(name, [[sys.executable, "scripts/numbers.py", "--check"]])
+
+
 def step_self_test(name):
     return run(name, [[sys.executable, os.path.join("scripts", "gate.py"), "--self-test"]])
 
@@ -221,8 +229,10 @@ STEPS = [
     ("audit-unsafe", "every `unsafe` is on the allowlist and has a SAFETY comment", step_audit_unsafe),
     ("audit-error-codes", "every error code has a program that prints it, or a stated reason", step_audit_error_codes),
     ("version-sync", "one version and one licence in every file that states them", step_version_sync),
+    ("numbers-static", "the counts in README.md and CLAUDE.md that need no build", step_numbers_static),
     ("test-lib", "cargo test --lib", step_test_lib),
     ("test", "cargo test: library, integration and doc tests, the conformance corpus, the examples", step_test),
+    ("numbers", "every count in README.md and CLAUDE.md, the tests among them", step_numbers),
     ("stress", "the library tests five times with 64 threads", step_stress),
     ("engines-clippy", "clippy with --features native,llvm", step_engines_clippy),
     ("engines-test", "library, conformance and command-line tests on every engine", step_engines_test),
@@ -230,8 +240,11 @@ STEPS = [
 ]
 
 TIERS = {
-    "quick": ["gate-self-test", "fmt", "clippy", "audit-unsafe", "audit-error-codes", "version-sync", "test-lib"],
-    "full": [name for name, _, _ in STEPS if name != "test-lib"],
+    "quick": [
+        "gate-self-test", "fmt", "clippy", "audit-unsafe", "audit-error-codes", "version-sync",
+        "numbers-static", "test-lib",
+    ],
+    "full": [name for name, _, _ in STEPS if name not in ("test-lib", "numbers-static")],
 }
 
 

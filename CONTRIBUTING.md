@@ -109,6 +109,7 @@ steps those were. Only a run in which every step passed ends as `PASS`.
 | `fmt` | `cargo fmt -- --check` |
 | `clippy` | `cargo clippy --all-targets -- -D warnings` |
 | `audit-unsafe`, `audit-error-codes`, `version-sync` | the scripts of the same names |
+| `numbers-static` (quick), `numbers` (full) | `python3 scripts/numbers.py --check`: the counts in `README.md` and `CLAUDE.md` are the ones of the repository. After adding a test, an example or a module: `python3 scripts/numbers.py --write` |
 | `test-lib` (quick) | `cargo test --lib` |
 | `test` (full) | `cargo test`: library, integration and doc tests, the conformance corpus on three engines, every example and every code block of the documentation (`tests/examples/README.md`) |
 | `stress` | the library tests five times with 64 threads |
