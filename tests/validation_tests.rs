@@ -940,7 +940,7 @@ fn v14_w12_3_sbom_module() {
 
 #[test]
 fn v14_w12_4_formatter_module() {
-    assert!(std::path::Path::new("src/formatter/pretty.rs").exists());
+    assert!(std::path::Path::new("src/formatter/layout.rs").exists());
 }
 
 #[test]

@@ -205,7 +205,7 @@ fj repl
 - **REPL** — multi-line editing, `:type` inspection, `:help`, analyzer-aware
 - **LSP** — type-driven completion (dot/:: context-aware), scope-aware rename, incremental analysis, cross-file go-to-definition, smart code actions (11 error codes), enhanced hover (fn signatures + struct defs + variable types), call hierarchy, 18 features total
 - **DAP debugger** — breakpoints, stepping, variables, watch expressions, VS Code integration
-- **Formatter** — `fj fmt` with configurable style
+- **Formatter** — `fj fmt` normalises indentation and spacing, keeps your line breaks and comments, and checks that the program is unchanged before it writes (no style options yet)
 - **Test framework** — `@test`, `@should_panic`, `@ignore`, `fj test`
 - **Doc generation** — `///` doc comments, `fj doc` HTML output
 - **Package manager** — `fj.toml`, registry, `fj add/update/tree/audit`, git/path deps, workspaces, feature flags, package signing, SBOM

@@ -16,23 +16,37 @@ pub(crate) fn cmd_fmt(path: &PathBuf, check: bool) -> ExitCode {
         Err(code) => return code,
     };
 
-    let formatted = match fajar_lang::formatter::format(&source) {
+    // The formatter only returns text that holds the same tokens and
+    // comments as the source and parses to the same syntax tree.
+    let formatted = match fajar_lang::formatter::format_report(&source) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("error: cannot format '{}': {e}", path.display());
             return ExitCode::from(EXIT_COMPILE);
         }
     };
+    if formatted.kept_as_written > 0 {
+        eprintln!(
+            "note: {} of {} items in '{}' are kept as written: their layout could not be \
+             verified against the source",
+            formatted.kept_as_written,
+            formatted.items,
+            path.display()
+        );
+    }
 
     if check {
-        if source == formatted {
+        if source == formatted.text {
             ExitCode::SUCCESS
         } else {
             eprintln!("error: {} is not formatted", path.display());
             ExitCode::from(1)
         }
+    } else if source == formatted.text {
+        println!("unchanged {}", path.display());
+        ExitCode::SUCCESS
     } else {
-        match std::fs::write(path, &formatted) {
+        match replace_file(path, &formatted.text) {
             Ok(()) => {
                 println!("formatted {}", path.display());
                 ExitCode::SUCCESS
@@ -43,6 +57,28 @@ pub(crate) fn cmd_fmt(path: &PathBuf, check: bool) -> ExitCode {
             }
         }
     }
+}
+
+/// Replaces the content of `path` with `text`.
+///
+/// The text is written to a new file next to `path`, which then takes its
+/// place: if writing fails half way, the original is still whole. A symbolic
+/// link is written through instead, so that it stays a link.
+fn replace_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return std::fs::write(path, text);
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".fmt-tmp");
+    let temp = path.with_file_name(name);
+    let written = std::fs::write(&temp, text)
+        .and_then(|()| std::fs::set_permissions(&temp, meta.permissions()))
+        .and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 /// Creates a new Fajar Lang project.

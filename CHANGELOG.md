@@ -47,6 +47,13 @@ Several of them change what existing programs mean; those are listed under
   not finish in 30 s).
 - **0.4 Interpreter: closures.** A closure that outlived the block it was
   created in read its captured variables as `null`.
+- **0.5 `fj fmt`.** The formatter printed the syntax tree, and not all of it:
+  it overwrote files with programs that had lost `pub`, doc comments,
+  `@test`, loop labels, effect declarations and macro bodies, had f-strings
+  unescaped and semicolons stripped, deleted every blank line inside a
+  function, moved comments, and crashed on text outside ASCII. It is replaced
+  by a formatter that keeps every token and comment on its line and changes
+  white space only.
 
 ### Changed
 
@@ -61,6 +68,19 @@ Several of them change what existing programs mean; those are listed under
   before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
 - **0.3** The operand of `return` and `break` must start on the line of the
   keyword.
+- **0.5** `fj fmt` no longer joins or splits lines: `fn f() { 1 }` stays on
+  one line. It normalises indentation (4 spaces per open bracket), the
+  spacing around operators, commas and colons, trailing white space and
+  runs of blank lines. The white space around `<`, `>` and `|`, and before a
+  comment at the end of a line, is kept as written.
+- **0.5** Before `fj fmt` writes, the result is compared with the source
+  (tokens, comments, syntax tree). An item that does not pass is kept as
+  written and reported on standard error. A file that is already formatted
+  is not rewritten (`unchanged <file>`). The file is replaced through a
+  temporary file, with its permissions; a symbolic link is written through.
+- **0.5** `src/formatter/pretty.rs` (the old printer, public as
+  `formatter::pretty::Formatter`) is removed. `formatter::format` keeps its
+  signature; `formatter::format_report` also returns the item counts.
 - **0.4** Assigning to a part of a temporary value (`make().v = 1`) is a
   run-time error (RE007). It used to do nothing.
 - **0.4** `xs = xs.push(v)` and `xs.push(v)` append without copying the array.
@@ -75,9 +95,9 @@ Several of them change what existing programs mean; those are listed under
 ### Added
 
 - `tests/cli_frontend_gate.rs`, `tests/llvm_differential.rs`,
-  `tests/engine_differential.rs`: programs run by the real `fj` binary, one
-  memory-capped process per run with a watchdog, on every engine the build
-  contains.
+  `tests/engine_differential.rs`, `tests/fmt_cli.rs`: programs run by the
+  real `fj` binary, one memory-capped process per run with a watchdog, on
+  every engine the build contains.
 - `scripts/corpus_diff.py`: compares the parse trees or the diagnostics of two
   `fj` binaries over every `.fj` file of any number of repositories. Run it
   before a lexer, parser or analyzer change is merged.
@@ -93,6 +113,9 @@ Several of them change what existing programs mean; those are listed under
   (audit `interp-vm-6`, `cranelift-5`, `cranelift-8`).
 - A `&mut self` method that appends to a field (`self.items.push(v)`) copies
   that array once per call.
+- `fj fmt` has no style options: `src/formatter/config.rs` is not connected
+  to it. It does not line up `=>` or `=` in columns and does not wrap long
+  lines.
 
 - An integer literal above `i64::MAX` (decimal or hex) is still accepted and
   kept as its 64-bit pattern, so it prints and compares as a negative number.
