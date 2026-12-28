@@ -1237,8 +1237,14 @@ impl Interpreter {
     }
 
     /// Registers built-in functions in the global environment.
-    fn register_builtins(&mut self) {
-        let mut all = Vec::with_capacity(320);
+    /// The names of the builtin functions that every program can call, in
+    /// the order in which they are registered. `Some`, `None`, `Ok` and
+    /// `Err` are not among them.
+    ///
+    /// `tests/builtin_sweep.rs` calls each of them with arguments that
+    /// make no sense.
+    pub fn builtin_names() -> Vec<&'static str> {
+        let mut all = Vec::with_capacity(600);
         all.extend(Self::core_builtins());
         all.extend(Self::ml_builtins());
         all.extend(Self::os_builtins());
@@ -1251,6 +1257,11 @@ impl Interpreter {
         all.extend(Self::regex_builtins());
         all.extend(Self::async_builtins());
         all.extend(Self::http_framework_builtins());
+        all
+    }
+
+    fn register_builtins(&mut self) {
+        let all = Self::builtin_names();
 
         for name in &all {
             self.env
@@ -3050,7 +3061,15 @@ impl Interpreter {
     fn eval_unary(&mut self, op: UnaryOp, operand: &Expr) -> EvalResult {
         let val = self.eval_expr(operand)?;
         match (op, &val) {
-            (UnaryOp::Neg, Value::Int(v)) => Ok(Value::Int(v.wrapping_neg())),
+            // The smallest i64 has no negative: an overflow like `0 - v`.
+            (UnaryOp::Neg, Value::Int(v)) => v.checked_neg().map(Value::Int).ok_or_else(|| {
+                RuntimeError::IntegerOverflow {
+                    op: "-".into(),
+                    lhs: 0,
+                    rhs: *v,
+                }
+                .into()
+            }),
             (UnaryOp::Neg, Value::Float(v)) => Ok(Value::Float(-v)),
             (UnaryOp::Not, Value::Bool(v)) => Ok(Value::Bool(!v)),
             (UnaryOp::Not, _) => Ok(Value::Bool(!val.is_truthy())),

@@ -324,9 +324,18 @@ impl VM {
             Op::Neg => {
                 let v = self.pop()?;
                 match v {
-                    // Wraps, as the interpreter does: `-n` panics in a debug
-                    // build when `n` is the smallest i64.
-                    Value::Int(n) => self.push(Value::Int(n.wrapping_neg())),
+                    // The smallest i64 has no negative: an overflow, as
+                    // in the interpreter.
+                    Value::Int(n) => match n.checked_neg() {
+                        Some(negated) => self.push(Value::Int(negated)),
+                        None => {
+                            return Err(RuntimeError::IntegerOverflow {
+                                op: "-".into(),
+                                lhs: 0,
+                                rhs: n,
+                            });
+                        }
+                    },
                     Value::Float(f) => self.push(Value::Float(-f)),
                     _ => {
                         return Err(RuntimeError::TypeError(format!(

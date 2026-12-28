@@ -164,15 +164,20 @@ fn the_smallest_i64_can_be_written_as_a_negated_literal() {
     );
 }
 
-/// The interpreter (the reference) wraps when it negates the smallest i64;
-/// the bytecode VM panicked in debug builds.
+/// Negating the smallest `i64` is an overflow, like `0 - x`: RE009 on the
+/// interpreter (the reference) and on the bytecode VM. The interpreter
+/// used to wrap around to the same negative number, and the VM panicked in
+/// debug builds.
+///
+/// The two code generators have no overflow checks at all (HONEST_AUDIT_V37
+/// llvm-5, backend-matrix-4) and still print the wrapped number.
 #[test]
-fn negating_the_smallest_i64_at_run_time_wraps_on_every_engine() {
-    assert_all_engines_print(
-        "negate_i64_min",
-        "fn main() {\n    let x = -9223372036854775807 - 1\n    println(-x)\n}\n",
-        "-9223372036854775808",
-    );
+fn negating_the_smallest_i64_at_run_time_is_an_overflow() {
+    let source = "fn main() {\n    let x = -9223372036854775807 - 1\n    println(-x)\n}\n";
+    let dir = Scratch::new("negate_i64_min");
+    for engine in [Engine::Interpreter, Engine::Vm] {
+        assert_rejects(engine.name(), run(&dir, engine.flag(), source), "RE009");
+    }
 }
 
 // ══ Interpreter: places, scopes and closures (HONEST_AUDIT_V37 Phase 0.4) ══

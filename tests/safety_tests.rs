@@ -115,6 +115,46 @@ fn safety_overflow_div_min_by_neg1() {
 }
 
 #[test]
+fn safety_overflow_negating_the_smallest_integer() {
+    // It wrapped around to itself: `-x` was negative for a negative `x`.
+    let err = eval("let x = -9223372036854775807 - 1\n-x").unwrap_err();
+    assert!(matches!(err, RuntimeError::IntegerOverflow { .. }));
+    assert_eq!(
+        eval("let x = -9223372036854775807\n-x").unwrap(),
+        Value::Int(i64::MAX)
+    );
+}
+
+#[test]
+fn safety_overflow_abs_of_the_smallest_integer() {
+    // A Rust panic in a debug build, the same negative number in a release build.
+    let err = eval("let x = -9223372036854775807 - 1\nabs(x)").unwrap_err();
+    assert!(matches!(err, RuntimeError::IntegerOverflow { .. }));
+    assert_eq!(
+        eval("let x = -9223372036854775807\nabs(x)").unwrap(),
+        Value::Int(i64::MAX)
+    );
+}
+
+#[test]
+fn safety_clamp_with_bounds_the_wrong_way_round_is_an_error() {
+    // `clamp` of the standard library panics on these.
+    for source in [
+        "clamp(1, 7, 1)",
+        "clamp(1.0, 7.0, 1.0)",
+        "clamp(1.0, sqrt(-1.0), 2.0)",
+    ] {
+        let err = eval(source).unwrap_err();
+        assert!(
+            matches!(err, RuntimeError::TypeError(_)),
+            "{source}: {err:?}"
+        );
+    }
+    assert_eq!(eval("clamp(9, 1, 7)").unwrap(), Value::Int(7));
+    assert_eq!(eval("clamp(1.5, 1.5, 1.5)").unwrap(), Value::Float(1.5));
+}
+
+#[test]
 fn safety_overflow_compound_add_assign() {
     let src = "let mut x = 9223372036854775807\nx += 1";
     let err = eval(src).unwrap_err();

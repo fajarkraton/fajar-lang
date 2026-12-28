@@ -5173,6 +5173,48 @@ println("watchdog ok")
     assert!(out.iter().any(|l| l.contains("watchdog ok")));
 }
 
+/// `watchdog_kick` and `watchdog_stop` used to take their argument for the
+/// address of the watchdog's flag and write one byte there: `true` for a
+/// kick, `false` for a stop, at any address a program named. They answer
+/// by number now, and say `false` for a number that no watchdog has.
+#[test]
+fn a_watchdog_is_known_by_its_number_not_by_an_address() {
+    let code = r#"
+let wd = watchdog_start(60000)
+println(wd > 0 && wd < 1000000)
+println(watchdog_kick(wd))
+println(watchdog_kick(wd + 12345))
+println(watchdog_stop(wd))
+println(watchdog_kick(wd))
+println(watchdog_stop(wd))
+"#;
+    assert_eq!(
+        eval_output(code),
+        ["true", "true", "false", "true", "false", "false"]
+    );
+}
+
+#[test]
+fn a_watchdog_that_does_not_exist_is_not_written_to() {
+    // Each of these was a write to that address: a crash at best.
+    for id in ["0", "-1", "8", "4096", "9223372036854775807"] {
+        for call in ["watchdog_kick", "watchdog_stop"] {
+            let out = eval_output(&format!("println({call}({id}))"));
+            assert_eq!(out, ["false"], "{call}({id})");
+        }
+    }
+}
+
+#[test]
+fn a_watchdog_needs_a_timeout_of_at_least_one_millisecond() {
+    for timeout in ["0", "-1", "-9223372036854775807 - 1"] {
+        let mut interp = Interpreter::new();
+        let result = interp.eval_source(&format!("watchdog_start({timeout})"));
+        let message = format!("{:?}", result.expect_err("a timeout that is not positive"));
+        assert!(message.contains("at least 1"), "{timeout}: {message}");
+    }
+}
+
 #[test]
 fn e2e_process_id_returns_positive() {
     let mut interp = Interpreter::new();

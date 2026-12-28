@@ -400,6 +400,94 @@ fn a_huge_tensor_or_key_is_a_run_time_error_not_a_crash() {
     }
 }
 
+// ── builtins given nonsense (robustness-security-6) ───────────────────────
+
+/// Arguments that a builtin cannot work with are a run-time error. Each of
+/// these ended the interpreter with a Rust panic ("thread ... panicked at
+/// src/..."): a slice in the middle of a character, an address check that
+/// wrapped around, a division by zero, a length cast from a negative
+/// number.
+#[test]
+fn a_builtin_given_nonsense_reports_an_error_not_a_rust_panic() {
+    for (label, source) in [
+        ("hex_non_ascii", "println(hex_decode_str(\"a\u{e9}1\"))\n"),
+        (
+            "ed25519_non_ascii",
+            "println(ed25519_verify(\"a\u{e9}1a\u{e9}1\", \"msg\", \"00\"))\n",
+        ),
+        (
+            "mem_read_negative",
+            "@kernel fn k() -> i64 { mem_read_u32(-1) }\nprintln(k())\n",
+        ),
+        ("attention_zero", "let f = attention\nlet r = f(0, 0)\n"),
+        (
+            "attention_smallest",
+            "let f = attention\nlet r = f(-9223372036854775807 - 1, -1)\n",
+        ),
+        (
+            "rl_agent_smallest",
+            "let f = rl_agent_create\nlet r = f(-9223372036854775807 - 1, -1)\n",
+        ),
+        (
+            "diffusion_negative",
+            "let f = diffusion_create\nlet r = f(-1)\n",
+        ),
+    ] {
+        match fj_on(label, &["run"], source) {
+            Outcome::TimedOut => panic!("{label}: did not end"),
+            Outcome::Exited {
+                success,
+                stdout,
+                stderr,
+            } => {
+                assert!(
+                    !stderr.contains("panicked at"),
+                    "{label}: a Rust panic:\n{stderr}"
+                );
+                // Some of these builtins answer bad input with an empty
+                // result; the others must say what was wrong.
+                assert!(
+                    success || stderr.contains("RE0") || stdout.contains("RE0"),
+                    "{label}: failed without a run-time error code.\nstdout: {stdout}\nstderr: {stderr}"
+                );
+            }
+        }
+    }
+}
+
+// ── long source lines in diagnostics ──────────────────────────────────────
+
+/// A diagnostic shows the part of the line around the error, not all of
+/// it. A generated line of 60,000 characters used to be echoed whole, with
+/// a second line of that length to underline one word in it.
+#[test]
+fn a_diagnostic_on_a_very_long_line_shows_a_window_of_it() {
+    let source = format!(
+        "fn main() {{\n    let a = [{}oops, 2]\n    println(len(a))\n}}\n",
+        "1, ".repeat(20_000)
+    );
+    match fj_on("long_line", &["check"], &source) {
+        Outcome::Exited {
+            success: false,
+            stderr,
+            ..
+        } => {
+            assert!(
+                stderr.contains("SE001"),
+                "{}",
+                &stderr[..stderr.len().min(400)]
+            );
+            assert!(stderr.contains("oops"), "the window must contain the word");
+            assert!(
+                stderr.len() < 4_000,
+                "the diagnostic is {} bytes long",
+                stderr.len()
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 // ── the memory ceiling ────────────────────────────────────────────────────
 
 /// A program that keeps allocating ends in an error when it reaches the

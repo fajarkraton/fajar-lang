@@ -164,7 +164,13 @@ pub struct Finished {
 /// Runs the executable `exe` in `dir` under the watchdog and the memory
 /// limit. `None` when the watchdog had to end it.
 pub fn run_built(dir: &Scratch, exe: &Path, args: &[&str]) -> Option<Finished> {
-    finish(dir, capped_command(exe, args)).map(|(status, stdout, stderr)| Finished {
+    run_capped(dir, capped_command(exe, args), WATCHDOG)
+}
+
+/// Runs `command` in `dir` and gives it `limit` to end. `None` when it had
+/// to be ended. For a child that does more than run one small program.
+pub fn run_capped(dir: &Scratch, command: Command, limit: Duration) -> Option<Finished> {
+    finish_within(dir, command, limit).map(|(status, stdout, stderr)| Finished {
         code: status.code(),
         stdout,
         stderr,
@@ -172,7 +178,16 @@ pub fn run_built(dir: &Scratch, exe: &Path, args: &[&str]) -> Option<Finished> {
 }
 
 /// Runs `command` in `dir` to its end, or to the watchdog (`None`).
-fn finish(dir: &Scratch, mut command: Command) -> Option<(ExitStatus, String, String)> {
+fn finish(dir: &Scratch, command: Command) -> Option<(ExitStatus, String, String)> {
+    finish_within(dir, command, WATCHDOG)
+}
+
+/// Runs `command` in `dir` to its end, or until `limit` has passed (`None`).
+fn finish_within(
+    dir: &Scratch,
+    mut command: Command,
+    limit: Duration,
+) -> Option<(ExitStatus, String, String)> {
     let mut child = command
         .current_dir(&dir.0)
         .env("HOME", &dir.0)
@@ -192,7 +207,7 @@ fn finish(dir: &Scratch, mut command: Command) -> Option<(ExitStatus, String, St
     let status = loop {
         match child.try_wait().expect("poll the program") {
             Some(status) => break status,
-            None if started.elapsed() > WATCHDOG => {
+            None if started.elapsed() > limit => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return None;

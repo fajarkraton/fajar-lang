@@ -848,11 +848,28 @@ pub struct MultiHeadAttention {
 
 impl MultiHeadAttention {
     /// Creates a multi-head attention layer with Xavier-initialized weights.
+    ///
+    /// # Panics
+    ///
+    /// When `num_heads` is zero or does not divide `d_model`. Code that takes
+    /// the sizes from a program uses [`Self::try_new`].
     pub fn new(d_model: usize, num_heads: usize) -> Self {
-        assert!(
-            d_model.is_multiple_of(num_heads),
-            "d_model must be divisible by num_heads"
-        );
+        match Self::try_new(d_model, num_heads) {
+            Ok(layer) => layer,
+            Err(why) => panic!("{why}"),
+        }
+    }
+
+    /// Creates a multi-head attention layer, or says why the sizes are no
+    /// good: `d_model` and `num_heads` must be at least 1 and `num_heads`
+    /// must divide `d_model`.
+    pub fn try_new(d_model: usize, num_heads: usize) -> Result<Self, String> {
+        if d_model == 0 || num_heads == 0 {
+            return Err("d_model and num_heads must be at least 1".to_string());
+        }
+        if !d_model.is_multiple_of(num_heads) {
+            return Err("d_model must be divisible by num_heads".to_string());
+        }
         let d_k = d_model / num_heads;
         let scale = (2.0 / (d_model + d_model) as f64).sqrt();
 
@@ -863,7 +880,7 @@ impl MultiHeadAttention {
             w
         };
 
-        Self {
+        Ok(Self {
             num_heads,
             d_model,
             d_k,
@@ -871,7 +888,7 @@ impl MultiHeadAttention {
             w_k: make_weight(d_model, d_model),
             w_v: make_weight(d_model, d_model),
             w_o: make_weight(d_model, d_model),
-        }
+        })
     }
 
     /// Forward pass: project, split heads, attend per head, concatenate, project output.

@@ -25,7 +25,8 @@ Several of them change what existing programs mean; those are listed under
   read as a subtraction from the line before, so a function ending in `-1`
   returned nothing.
 - **0.3 Bytecode VM.** Negating the smallest `i64` panicked in debug builds;
-  it wraps, as in the interpreter.
+  it is an integer overflow (RE009), as in the interpreter (see "Builtins
+  given nonsense" below).
 - **0.4 Interpreter: assignments.** An assignment to a part of a variable
   deeper than one level (`g[i][j] = v`, `o.inner.v = v`, `ps[i].v = v`,
   `o.items[0] = v`) changed a copy and dropped it. The value is now stored in
@@ -356,6 +357,49 @@ runs the analyzer") has been true since 0.1.
     apart by a pattern (`Value::Array(a) => a`). `Value::take_array`,
     `take_array_items`, `take_tuple_items`, `take_map` and `take_string`
     take the inside of a value instead.
+- **Builtins given nonsense** (audit `robustness-security-6`). A builtin
+  answers arguments that make no sense with a value or a run-time error.
+  - *The seven panics of the audit.* Hex text with a character that is not
+    ASCII (`hex_decode_str`, `ed25519_verify` and the other builtins that
+    decode hex) was sliced in the middle of that character.
+    `mem_read_u32(-1)` passed a bounds test whose sum wrapped around; all
+    seven accessors of the simulated memory now check the sum.
+    `attention(0, 0)` divided by zero and `attention(d, h)` with `h` not
+    dividing `d` hit an assertion; `MultiHeadAttention::try_new` reports
+    both. `rl_agent_create` and `diffusion_create` cast a negative size to
+    a length ("capacity overflow").
+  - *A write to any address.* `watchdog_kick(n)` and `watchdog_stop(n)`
+    took `n` for the address of the watchdog's flag and wrote one byte
+    there, so any program, `@safe` included, could write to any address of
+    the interpreter. A watchdog is now a number in a list; a number that no
+    watchdog has is answered with `false`. The watchdog also could not
+    fire: after one period without a kick it took itself for stopped. It
+    now reports the timeout once. `watchdog_start` wants at least 1 ms.
+  - *What a sweep of all builtins found besides.* `-x` and `abs(x)` for
+    the smallest `i64` (the first wrapped around to the same negative
+    number, the second panicked in a debug build): RE009 now, on the
+    interpreter and the VM. `clamp` and `clamp_tensor` with the bounds the
+    wrong way round. Sizes cast from a negative number or too large for
+    one value in `Dense`, `Conv2d` (which also wants a stride of at least
+    1), `xavier`, `tensor_linspace`, `tensor_arange` (which also filled
+    the memory when its step was too small to move on from the start),
+    `const_alloc`, `kv_cache_create`, `load_calibration`,
+    `fajarquant_compare` and `fq_hierarchical_stats` (which looped for
+    ever): RE002 when negative, RE011 when too large, as for `[v; n]`.
+    Overflow in `tensor_workload_hint` and `schedule_ai_task`. An axis
+    without elements in `var_axis`, `std_axis`, `channel_cv` and
+    `topk_indices`; three shapes that differ in `where_tensor`; a tensor
+    that is not a matrix in `tensor_set`.
+  - *The sweep* is `tests/builtin_sweep.rs`: 539 of the 588 builtins,
+    98,000 calls, in a child process with a memory limit and a time
+    limit. The 49 it does not call are listed there with the reason
+    (network, sleeping, host commands, foreign code, `panic` and `todo`).
+    `Interpreter::builtin_names()` lists the builtins.
+- **Long lines in diagnostics.** A diagnostic echoed the whole source
+  line, and a second line of the same length to underline the error: 180
+  kB for one error in a generated line of 60,000 characters. It now shows
+  160 characters around the error, marks the cuts with `…`, and says at
+  which column of the full line the error is.
 
 ### Added
 
@@ -392,10 +436,17 @@ runs the analyzer") has been true since 0.1.
   a thread with less, and does not declare the size of its stack, can
   still overflow on such input. A map nested in a map thousands of levels
   deep is copied level by level each time it is read: no crash, but time
-  that grows with the square of the depth. Other builtins that take a size
-  are not all
-  checked (audit `robustness-security-6`). A diagnostic prints the whole
-  source line, however long.
+  that grows with the square of the depth.
+- The sweep of the builtins (`tests/builtin_sweep.rs`) calls functions,
+  not methods of values (`s.substring(...)`, `t.reshape(...)`), and it
+  does not call the 49 builtins that reach the network, sleep, start a
+  host command or load foreign code. It passes fixed lists of arguments:
+  what only a longer chain reaches (a layer built with odd sizes and then
+  run) it does not see. A panic that remains ends `fj` with the Rust
+  message and status 1; nothing catches it (audit
+  `robustness-security-6`, the `catch_unwind` part).
+- `tensor_set` changes a copy on the interpreter and returns `null`: the
+  tensor it was given stays as it was.
 - The simulated signing code (`src/package/signing.rs`) and the
   verification-condition code (`src/verify/`) are still in the library; no
   command reaches them. Install does not compare the checksum that publish

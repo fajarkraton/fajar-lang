@@ -32,6 +32,92 @@ fn changes_self(fv: &FnValue) -> bool {
     })
 }
 
+/// The software watchdogs of `watchdog_start`.
+///
+/// A watchdog is known by a number. `watchdog_kick` and `watchdog_stop`
+/// used to take the number for the address of the watchdog's flag and
+/// write to it, so any program could write one byte to any address:
+/// `watchdog_kick(4096)` was a crash, and an address inside the
+/// interpreter was a corruption.
+mod watchdog {
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+    use std::time::Duration;
+
+    /// What `watchdog_kick` and `watchdog_stop` set, and the thread reads.
+    struct Flags {
+        kicked: AtomicBool,
+        stopped: AtomicBool,
+    }
+
+    /// The watchdogs that are running, by number.
+    static RUNNING: Mutex<Vec<(i64, Arc<Flags>)>> = Mutex::new(Vec::new());
+
+    /// The number of the next watchdog.
+    static NEXT: AtomicI64 = AtomicI64::new(1);
+
+    fn running() -> MutexGuard<'static, Vec<(i64, Arc<Flags>)>> {
+        // The list is valid whatever a thread that held the lock did.
+        RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes watchdog `id` off the list. `None` when it is not running.
+    fn take(id: i64) -> Option<Arc<Flags>> {
+        let mut list = running();
+        let at = list.iter().position(|(known, _)| *known == id)?;
+        Some(list.swap_remove(at).1)
+    }
+
+    /// Starts a watchdog that must be kicked every `timeout_ms`.
+    pub(super) fn start(timeout_ms: u64) -> i64 {
+        let flags = Arc::new(Flags {
+            kicked: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
+        });
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        running().push((id, Arc::clone(&flags)));
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(timeout_ms));
+                if flags.stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                // A kick sets the flag and this clears it: when it is
+                // already clear, nothing kicked since the last look.
+                if !flags.kicked.swap(false, Ordering::Relaxed) {
+                    eprintln!("[watchdog] TIMEOUT after {timeout_ms}ms — process not responding");
+                    take(id);
+                    break;
+                }
+            }
+        });
+        id
+    }
+
+    /// Kicks watchdog `id`. `false` when it is not running.
+    pub(super) fn kick(id: i64) -> bool {
+        let list = running();
+        match list.iter().find(|(known, _)| *known == id) {
+            Some((_, flags)) => {
+                flags.kicked.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Stops watchdog `id`. `false` when it is not running.
+    pub(super) fn stop(id: i64) -> bool {
+        match take(id) {
+            Some(flags) => {
+                flags.stopped.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 impl Interpreter {
     /// Evaluates a method call that is used as a value: `obj.method(args)`.
     pub(crate) fn eval_method_call(
@@ -1930,8 +2016,9 @@ impl Interpreter {
         }
     }
 
-    /// Software watchdog — starts a background thread that panics if not kicked within timeout_ms.
-    /// Returns a watchdog ID (i64).
+    /// Software watchdog: starts a background thread that reports, once,
+    /// when the watchdog is not kicked within `timeout_ms`. Returns the
+    /// number of the watchdog, for `watchdog_kick` and `watchdog_stop`.
     pub(super) fn builtin_watchdog_start(&mut self, args: Vec<Value>) -> EvalResult {
         if args.len() != 1 {
             return Err(RuntimeError::ArityMismatch {
@@ -1941,7 +2028,13 @@ impl Interpreter {
             .into());
         }
         let timeout_ms = match &args[0] {
-            Value::Int(n) => *n as u64,
+            Value::Int(n) if *n >= 1 => n.unsigned_abs(),
+            Value::Int(n) => {
+                return Err(RuntimeError::TypeError(format!(
+                    "watchdog_start: the timeout must be at least 1 ms, got {n}"
+                ))
+                .into());
+            }
             _ => {
                 return Err(RuntimeError::TypeError(
                     "watchdog_start: timeout must be integer (ms)".into(),
@@ -1949,84 +2042,34 @@ impl Interpreter {
                 .into());
             }
         };
-        use std::sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        };
-        let alive = Arc::new(AtomicBool::new(true));
-        let alive_clone = alive.clone();
-        let id = Arc::as_ptr(&alive) as i64;
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(std::time::Duration::from_millis(timeout_ms));
-                if !alive_clone.load(Ordering::Relaxed) {
-                    break; // stopped
-                }
-                // If still alive, the watchdog was kicked (reset to true after check)
-                if !alive_clone.swap(false, Ordering::Relaxed) {
-                    // Was already false = not kicked in time
-                    eprintln!("[watchdog] TIMEOUT after {timeout_ms}ms — process not responding");
-                    break;
-                }
-            }
-        });
-        // Store the Arc in a global map so kick/stop can access it
-        self.env
-            .lock()
-            .expect("env lock")
-            .define(format!("__watchdog_{id}"), Value::Int(id));
-        // Store alive flag pointer for kick/stop
-        // We leak the Arc intentionally — it's cleaned up on stop
-        std::mem::forget(alive);
-        Ok(Value::Int(id))
+        Ok(Value::Int(watchdog::start(timeout_ms)))
     }
 
-    /// Kick the watchdog to prevent timeout.
+    /// Kick the watchdog to prevent timeout. `false` when no watchdog with
+    /// this number is running.
     pub(super) fn builtin_watchdog_kick(&self, args: Vec<Value>) -> EvalResult {
-        if args.len() != 1 {
-            return Err(RuntimeError::ArityMismatch {
-                expected: 1,
-                got: args.len(),
-            }
-            .into());
-        }
-        let id = match &args[0] {
-            Value::Int(n) => *n,
-            _ => {
-                return Err(
-                    RuntimeError::TypeError("watchdog_kick: id must be integer".into()).into(),
-                );
-            }
-        };
-        use std::sync::atomic::{AtomicBool, Ordering};
-        // SAFETY: id is a pointer to an Arc<AtomicBool> we leaked in watchdog_start
-        let alive = unsafe { &*(id as *const AtomicBool) };
-        alive.store(true, Ordering::Relaxed);
-        Ok(Value::Bool(true))
+        let id = Self::watchdog_number("watchdog_kick", &args)?;
+        Ok(Value::Bool(watchdog::kick(id)))
     }
 
-    /// Stop the watchdog.
+    /// Stop the watchdog. `false` when no watchdog with this number is
+    /// running.
     pub(super) fn builtin_watchdog_stop(&self, args: Vec<Value>) -> EvalResult {
-        if args.len() != 1 {
-            return Err(RuntimeError::ArityMismatch {
+        let id = Self::watchdog_number("watchdog_stop", &args)?;
+        Ok(Value::Bool(watchdog::stop(id)))
+    }
+
+    /// The one argument of `watchdog_kick` and `watchdog_stop`.
+    fn watchdog_number(builtin: &str, args: &[Value]) -> Result<i64, EvalError> {
+        match args {
+            [Value::Int(id)] => Ok(*id),
+            [_] => Err(RuntimeError::TypeError(format!("{builtin}: id must be integer")).into()),
+            _ => Err(RuntimeError::ArityMismatch {
                 expected: 1,
                 got: args.len(),
             }
-            .into());
+            .into()),
         }
-        let id = match &args[0] {
-            Value::Int(n) => *n,
-            _ => {
-                return Err(
-                    RuntimeError::TypeError("watchdog_stop: id must be integer".into()).into(),
-                );
-            }
-        };
-        use std::sync::atomic::{AtomicBool, Ordering};
-        // SAFETY: id is a pointer to an Arc<AtomicBool> we leaked in watchdog_start
-        let alive = unsafe { &*(id as *const AtomicBool) };
-        alive.store(false, Ordering::Relaxed); // signal thread to exit
-        Ok(Value::Bool(true))
     }
 
     /// Sleep for given milliseconds.

@@ -824,7 +824,15 @@ impl Interpreter {
                     .into());
                 }
                 match &args[0] {
-                    Value::Int(n) => Ok(Value::Int(n.abs())),
+                    // The smallest i64 has no absolute value in i64.
+                    Value::Int(n) => n.checked_abs().map(Value::Int).ok_or_else(|| {
+                        RuntimeError::IntegerOverflow {
+                            op: "-".into(),
+                            lhs: 0,
+                            rhs: *n,
+                        }
+                        .into()
+                    }),
                     Value::Float(f) => Ok(Value::Float(f.abs())),
                     _ => Err(RuntimeError::TypeError(format!(
                         "abs() not supported for {}",
@@ -852,7 +860,22 @@ impl Interpreter {
                     }
                     .into());
                 }
+                // Bounds the wrong way round (or a bound that is not a
+                // number) were a panic in `clamp` of the standard library.
+                let disorder = |lo: &dyn std::fmt::Display, hi: &dyn std::fmt::Display| {
+                    RuntimeError::TypeError(format!(
+                        "clamp(): the lower bound {lo} is not below the upper bound {hi}"
+                    ))
+                };
                 match (&args[0], &args[1], &args[2]) {
+                    (Value::Float(_), Value::Float(lo), Value::Float(hi))
+                        if lo.partial_cmp(hi).is_none_or(|order| order.is_gt()) =>
+                    {
+                        Err(disorder(lo, hi).into())
+                    }
+                    (Value::Int(_), Value::Int(lo), Value::Int(hi)) if lo > hi => {
+                        Err(disorder(lo, hi).into())
+                    }
                     (Value::Float(v), Value::Float(lo), Value::Float(hi)) => {
                         Ok(Value::Float(v.clamp(*lo, *hi)))
                     }
@@ -1464,24 +1487,9 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let in_f = match &args[0] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "layer_dense: in_features must be int".into(),
-                        )
-                        .into());
-                    }
-                };
-                let out_f = match &args[1] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "layer_dense: out_features must be int".into(),
-                        )
-                        .into());
-                    }
-                };
+                let in_f = Self::count_arg("layer_dense: in_features", &args[0], 8)?;
+                let out_f = Self::count_arg("layer_dense: out_features", &args[1], 8)?;
+                Self::checked_shape(vec![in_f, out_f])?;
                 Ok(Value::Layer(Box::new(LayerValue::Dense(
                     crate::runtime::ml::layers::Dense::new(in_f, out_f),
                 ))))
@@ -1495,12 +1503,7 @@ impl Interpreter {
                     .into());
                 }
                 let extract_usize = |idx: usize, name: &str| -> Result<usize, EvalError> {
-                    match &args[idx] {
-                        Value::Int(n) => Ok(*n as usize),
-                        _ => Err(
-                            RuntimeError::TypeError(format!("Conv2d: {name} must be int")).into(),
-                        ),
-                    }
+                    Self::count_arg(&format!("Conv2d: {name}"), &args[idx], 8)
                 };
                 let in_ch = extract_usize(0, "in_channels")?;
                 let out_ch = extract_usize(1, "out_channels")?;
@@ -1515,6 +1518,14 @@ impl Interpreter {
                 } else {
                     0
                 };
+                if stride == 0 {
+                    return Err(RuntimeError::TypeError(
+                        "Conv2d: stride must be at least 1".into(),
+                    )
+                    .into());
+                }
+                // The weights: out_channels x (in_channels x kernel x kernel).
+                Self::checked_shape(vec![out_ch, in_ch, kernel, kernel])?;
                 Ok(Value::Layer(Box::new(LayerValue::Conv2d(
                     crate::runtime::ml::layers::Conv2d::new(in_ch, out_ch, kernel, stride, padding),
                 ))))
@@ -1528,26 +1539,17 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let d_model = match &args[0] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "MultiHeadAttention: d_model must be int".into(),
-                        )
-                        .into());
-                    }
-                };
-                let num_heads = match &args[1] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError(
-                            "MultiHeadAttention: num_heads must be int".into(),
-                        )
-                        .into());
-                    }
-                };
+                let d_model = Self::count_arg("MultiHeadAttention: d_model", &args[0], 8)?;
+                let num_heads = Self::count_arg("MultiHeadAttention: num_heads", &args[1], 8)?;
+                // Four weight matrices of d_model x d_model.
+                Self::checked_shape(vec![4, d_model, d_model])?;
+                let layer =
+                    crate::runtime::ml::layers::MultiHeadAttention::try_new(d_model, num_heads)
+                        .map_err(|why| {
+                            RuntimeError::TypeError(format!("MultiHeadAttention: {why}"))
+                        })?;
                 Ok(Value::Layer(Box::new(LayerValue::Attention(Box::new(
-                    crate::runtime::ml::layers::MultiHeadAttention::new(d_model, num_heads),
+                    layer,
                 )))))
             }
             "layer_forward" | "forward" => {
@@ -1648,7 +1650,7 @@ impl Interpreter {
                     .into());
                 }
                 let steps = match &args[0] {
-                    Value::Int(n) => *n as usize,
+                    Value::Int(n) => super::checked_len("a diffusion schedule", *n, 32)?,
                     _ => {
                         return Err(
                             RuntimeError::TypeError("diffusion_create(steps: i64)".into()).into(),
@@ -1747,7 +1749,7 @@ impl Interpreter {
                     .into());
                 }
                 let state_dim = match &args[0] {
-                    Value::Int(n) => *n as usize,
+                    Value::Int(n) => super::checked_len("an agent state", *n, 8)?,
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "rl_agent_create(state_dim, action_dim)".into(),
@@ -1756,7 +1758,7 @@ impl Interpreter {
                     }
                 };
                 let action_dim = match &args[1] {
-                    Value::Int(n) => *n as usize,
+                    Value::Int(n) => super::checked_len("an agent action space", *n, 8)?,
                     _ => {
                         return Err(RuntimeError::TypeError(
                             "rl_agent_create(state_dim, action_dim)".into(),
@@ -2285,12 +2287,7 @@ impl Interpreter {
                     }
                     .into());
                 }
-                let size = match &args[0] {
-                    Value::Int(n) => *n as usize,
-                    _ => {
-                        return Err(RuntimeError::TypeError("const_alloc(size: i64)".into()).into());
-                    }
-                };
+                let size = Self::count_arg("const_alloc: size", &args[0], 1)?;
                 let _target = crate::const_alloc::TargetInfo::x86_64();
                 let alloc = crate::const_alloc::ConstAllocation {
                     name: "const_buffer".to_string(),
@@ -3617,7 +3614,16 @@ impl Interpreter {
                     Some(Value::Int(n)) => *n,
                     _ => 0,
                 };
-                Ok(Value::Int(rows * cols * rows)) // O(n²m) naive matmul cost
+                // O(n²m) naive matmul cost
+                let cost = rows
+                    .checked_mul(cols)
+                    .and_then(|product| product.checked_mul(rows))
+                    .ok_or_else(|| RuntimeError::IntegerOverflow {
+                        op: "*".into(),
+                        lhs: rows,
+                        rhs: cols,
+                    })?;
+                Ok(Value::Int(cost))
             }
             "schedule_ai_task" => {
                 // Simulated scheduling: return priority-based slot assignment
@@ -3630,7 +3636,16 @@ impl Interpreter {
                     _ => 0,
                 };
                 // Higher priority → lower slot number (scheduled sooner)
-                Ok(Value::Int(1000 - priority * 100 + task_id))
+                let slot = priority
+                    .checked_mul(100)
+                    .and_then(|weight| 1000i64.checked_sub(weight))
+                    .and_then(|slot| slot.checked_add(task_id))
+                    .ok_or_else(|| RuntimeError::IntegerOverflow {
+                        op: "*".into(),
+                        lhs: priority,
+                        rhs: 100,
+                    })?;
+                Ok(Value::Int(slot))
             }
             // Phase 8: OS Services stubs
             "proc_spawn" => Ok(Value::Int(2)),
@@ -7051,6 +7066,46 @@ impl Interpreter {
         }
     }
 
+    /// A count or a size that a program passed as an argument: an integer
+    /// that is not negative, and not more than one value can hold when each
+    /// element takes `element_bytes` bytes. `what` names the argument in
+    /// the error.
+    ///
+    /// `*n as usize` turned -1 into the largest size there is, and what
+    /// followed was a panic ("capacity overflow"), a loop without end or
+    /// a request for all the memory of the machine.
+    fn count_arg(what: &str, value: &Value, element_bytes: usize) -> Result<usize, EvalError> {
+        match value {
+            Value::Int(count) => Ok(super::checked_len(what, *count, element_bytes)?),
+            other => Err(RuntimeError::TypeError(format!(
+                "{what} must be int, got {}",
+                other.type_name()
+            ))
+            .into()),
+        }
+    }
+
+    /// The bits of one quantized number, as a program passed them: 1 to 16.
+    ///
+    /// A codebook has 2 to the power of that many entries. `*n as u8` made
+    /// 255 of -1, and the shift that follows panicked.
+    fn bit_width_arg(what: &str, value: &Value) -> Result<u8, EvalError> {
+        match value {
+            Value::Int(bits) => u8::try_from(*bits)
+                .ok()
+                .filter(|bits| (1..=16).contains(bits))
+                .ok_or_else(|| {
+                    RuntimeError::TypeError(format!("{what} must be from 1 to 16, got {bits}"))
+                        .into()
+                }),
+            other => Err(RuntimeError::TypeError(format!(
+                "{what} must be int, got {}",
+                other.type_name()
+            ))
+            .into()),
+        }
+    }
+
     /// Checks the number of elements of a tensor shape against the limit
     /// for one value. `zeros(100000, 100000)` used to end the process in
     /// the allocator, and a product past `usize` in a panic of ndarray.
@@ -7615,6 +7670,16 @@ impl Interpreter {
         let start = to_f64(&args[0], "start")?;
         let end = to_f64(&args[1], "end")?;
         let step = to_f64(&args[2], "step")?;
+        // How many numbers that is, before any of them is made.
+        let count = ((end - start) / step).ceil();
+        if step != 0.0 && count > 0.0 {
+            let count = if count < i64::MAX as f64 {
+                count as i64
+            } else {
+                i64::MAX
+            };
+            super::checked_len("a tensor", count, std::mem::size_of::<f64>())?;
+        }
         tensor_ops::arange(start, end, step)
             .map(Value::Tensor)
             .map_err(|e| RuntimeError::TypeError(e.to_string()).into())
@@ -7641,14 +7706,7 @@ impl Interpreter {
         };
         let start = to_f64(&args[0], "start")?;
         let end = to_f64(&args[1], "end")?;
-        let steps = match &args[2] {
-            Value::Int(i) => *i as usize,
-            _ => {
-                return Err(
-                    RuntimeError::TypeError("tensor_linspace: steps must be int".into()).into(),
-                );
-            }
-        };
+        let steps = Self::count_arg("tensor_linspace: steps", &args[2], 8)?;
         tensor_ops::linspace(start, end, steps)
             .map(Value::Tensor)
             .map_err(|e| RuntimeError::TypeError(e.to_string()).into())
@@ -7663,13 +7721,10 @@ impl Interpreter {
             }
             .into());
         }
-        match (&args[0], &args[1]) {
-            (Value::Int(rows), Value::Int(cols)) => Ok(Value::Tensor(tensor_ops::xavier(
-                *rows as usize,
-                *cols as usize,
-            ))),
-            _ => Err(RuntimeError::TypeError("tensor_xavier: expected (int, int)".into()).into()),
-        }
+        let rows = Self::count_arg("tensor_xavier: rows", &args[0], 8)?;
+        let cols = Self::count_arg("tensor_xavier: cols", &args[1], 8)?;
+        Self::checked_shape(vec![rows, cols])?;
+        Ok(Value::Tensor(tensor_ops::xavier(rows, cols)))
     }
 
     /// `tensor_argmax(tensor)` — Returns the index of the maximum element as an integer.
@@ -7747,6 +7802,13 @@ impl Interpreter {
         }
         match (&args[0], &args[1], &args[2], &args[3]) {
             (Value::Tensor(t), Value::Int(row), Value::Int(col), Value::Int(val_bits)) => {
+                // A row and a column index a matrix: on any other tensor
+                // the index was a panic in ndarray.
+                if t.shape().len() != 2 {
+                    return Err(
+                        RuntimeError::TypeError("tensor_set: expected 2D tensor".into()).into(),
+                    );
+                }
                 let value = f64::from_bits(*val_bits as u64);
                 let mut new_data = t.data().to_owned();
                 let r = *row as usize;
@@ -8061,6 +8123,17 @@ impl Interpreter {
             Value::Int(n) => *n as f64,
             _ => return Err(RuntimeError::TypeError("clamp_tensor(t, min, max)".into()).into()),
         };
+        // Bounds the wrong way round, or a bound that is not a number, were
+        // a panic in `clamp` of the standard library.
+        if min_val
+            .partial_cmp(&max_val)
+            .is_none_or(|order| order.is_gt())
+        {
+            return Err(RuntimeError::TypeError(format!(
+                "clamp_tensor: the lower bound {min_val} is not below the upper bound {max_val}"
+            ))
+            .into());
+        }
         match &args[0] {
             Value::Tensor(t) => Ok(Value::Tensor(tensor_ops::clamp_tensor(t, min_val, max_val))),
             _ => Err(RuntimeError::TypeError("clamp_tensor(tensor, min, max)".into()).into()),
@@ -8078,7 +8151,9 @@ impl Interpreter {
         }
         match (&args[0], &args[1], &args[2]) {
             (Value::Tensor(cond), Value::Tensor(x), Value::Tensor(y)) => {
-                Ok(Value::Tensor(tensor_ops::where_tensor(cond, x, y)))
+                tensor_ops::where_tensor(cond, x, y)
+                    .map(Value::Tensor)
+                    .map_err(|e| RuntimeError::TypeError(e.to_string()).into())
             }
             _ => Err(RuntimeError::TypeError(
                 "where_tensor(cond_tensor, x_tensor, y_tensor)".into(),
@@ -8357,33 +8432,16 @@ impl Interpreter {
             }
             .into());
         }
-        let dim = match &args[0] {
-            Value::Int(n) => *n as usize,
-            _ => {
-                return Err(RuntimeError::TypeError(
-                    "fajarquant_compare(dim, bits, n_samples)".into(),
-                )
-                .into());
-            }
-        };
-        let bits = match &args[1] {
-            Value::Int(n) => *n as u8,
-            _ => {
-                return Err(RuntimeError::TypeError(
-                    "fajarquant_compare(dim, bits, n_samples)".into(),
-                )
-                .into());
-            }
-        };
-        let n_samples = match &args[2] {
-            Value::Int(n) => *n as usize,
-            _ => {
-                return Err(RuntimeError::TypeError(
-                    "fajarquant_compare(dim, bits, n_samples)".into(),
-                )
-                .into());
-            }
-        };
+        let dim = Self::count_arg("fajarquant_compare: dim", &args[0], 8)?;
+        if dim == 0 {
+            return Err(RuntimeError::TypeError(
+                "fajarquant_compare: dim must be at least 1".into(),
+            )
+            .into());
+        }
+        let bits = Self::bit_width_arg("fajarquant_compare: bits", &args[1])?;
+        let n_samples = Self::count_arg("fajarquant_compare: n_samples", &args[2], 8)?;
+        Self::checked_shape(vec![n_samples, dim])?;
         // Generate structured (low-rank) test data
         let mut rng: u64 = 42;
         let data: Vec<ndarray::Array1<f64>> = (0..n_samples)
@@ -8835,10 +8893,7 @@ impl Interpreter {
             }
             .into());
         }
-        let dim = match &args[0] {
-            Value::Int(n) => *n as usize,
-            _ => return Err(RuntimeError::TypeError("dim must be int".into()).into()),
-        };
+        let dim = Self::count_arg("fq_hierarchical_stats: dim", &args[0], 1)?;
         let base_bits = match &args[1] {
             Value::Int(n) => *n as u8,
             _ => return Err(RuntimeError::TypeError("base_bits must be int".into()).into()),
@@ -8852,32 +8907,39 @@ impl Interpreter {
             Value::Int(n) => *n as f64,
             _ => return Err(RuntimeError::TypeError("decay must be number".into()).into()),
         };
-        let n_tokens = match &args[4] {
-            Value::Int(n) => *n as usize,
-            _ => return Err(RuntimeError::TypeError("n_tokens must be int".into()).into()),
-        };
+        let n_tokens = Self::count_arg("fq_hierarchical_stats: n_tokens", &args[4], 8)?;
 
         let schedule = crate::runtime::ml::fajarquant::hierarchical::BitSchedule::exponential_decay(
             base_bits, min_bits, decay, n_tokens,
         );
 
         // Compute total bits used vs flat allocation
-        let total_hierarchical: usize = (0..n_tokens)
-            .map(|age| schedule.bits_for(age) as usize * dim)
+        // In 128 bits: tokens x bits x dim does not always fit in 64.
+        let total_hierarchical: u128 = (0..n_tokens)
+            .map(|age| schedule.bits_for(age) as u128 * dim as u128)
             .sum();
-        let total_flat: usize = n_tokens * base_bits as usize * dim;
+        let total_flat: u128 = n_tokens as u128 * base_bits as u128 * dim as u128;
         let savings_pct = if total_flat > 0 {
             (1.0 - total_hierarchical as f64 / total_flat as f64) * 100.0
         } else {
             0.0
         };
+        let as_int = |total: u128| {
+            i64::try_from(total).map_err(|_| RuntimeError::IntegerOverflow {
+                op: "*".into(),
+                lhs: n_tokens as i64,
+                rhs: dim as i64,
+            })
+        };
+        let total_hierarchical = as_int(total_hierarchical)?;
+        let total_flat = as_int(total_flat)?;
 
         let mut result = std::collections::HashMap::new();
         result.insert(
             "total_bits_hierarchical".to_string(),
-            Value::Int(total_hierarchical as i64),
+            Value::Int(total_hierarchical),
         );
-        result.insert("total_bits_flat".to_string(), Value::Int(total_flat as i64));
+        result.insert("total_bits_flat".to_string(), Value::Int(total_flat));
         result.insert("savings_pct".to_string(), Value::Float(savings_pct));
         result.insert("n_tokens".to_string(), Value::Int(n_tokens as i64));
         Ok(Value::Map(result))
@@ -9288,7 +9350,12 @@ impl Interpreter {
                 fields.insert("bits".into(), Value::Int(*bits));
                 fields.insert("len".into(), Value::Int(0));
                 // keys[layer] = [] (empty arrays, grow on update)
-                let empty_layers: Vec<Value> = (0..*n_layers)
+                let layers = Self::count_arg(
+                    "kv_cache_create: n_layers",
+                    &args[1],
+                    std::mem::size_of::<Value>(),
+                )?;
+                let empty_layers: Vec<Value> = (0..layers)
                     .map(|_| Value::array_from_vec(Vec::new()))
                     .collect();
                 fields.insert("keys".into(), Value::array_from_vec(empty_layers.clone()));
@@ -9706,9 +9773,10 @@ impl Interpreter {
             .into());
         }
         match (&args[0], &args[1], &args[2]) {
-            (Value::Str(path), Value::Int(rows), Value::Int(cols)) => {
-                let rows = *rows as usize;
-                let cols = *cols as usize;
+            (Value::Str(path), Value::Int(_), Value::Int(_)) => {
+                let rows = Self::count_arg("load_calibration: rows", &args[1], 8)?;
+                let cols = Self::count_arg("load_calibration: cols", &args[2], 8)?;
+                Self::checked_shape(vec![rows, cols])?;
                 let bytes = std::fs::read(path)
                     .map_err(|e| RuntimeError::TypeError(format!("load_calibration: {e}")))?;
                 let expected = rows * cols * 8; // f64 = 8 bytes
