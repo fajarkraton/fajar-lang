@@ -214,6 +214,82 @@ struct Parser {
     in_macro_body: bool,
 }
 
+/// The modifiers that can stand in front of a function.
+#[derive(Debug, Default, Clone, Copy)]
+struct FnModifiers {
+    is_test: bool,
+    should_panic: bool,
+    is_ignored: bool,
+    no_inline: bool,
+    naked: bool,
+    no_mangle: bool,
+    no_vectorize: bool,
+}
+
+impl FnModifiers {
+    /// Returns `true` when at least one modifier was written.
+    fn any(&self) -> bool {
+        self.is_test
+            || self.should_panic
+            || self.is_ignored
+            || self.no_inline
+            || self.naked
+            || self.no_mangle
+            || self.no_vectorize
+    }
+
+    /// Sets the modifiers on `fndef`.
+    fn apply(&self, fndef: &mut FnDef) {
+        fndef.is_test = self.is_test;
+        fndef.should_panic = self.should_panic;
+        fndef.is_ignored = self.is_ignored;
+        fndef.no_inline = self.no_inline;
+        fndef.naked = self.naked;
+        fndef.no_mangle = self.no_mangle;
+        fndef.no_vectorize = self.no_vectorize;
+    }
+}
+
+/// Returns `true` for the annotations that name an execution context.
+fn is_context_annotation(annotation: &Annotation) -> bool {
+    matches!(
+        annotation.name.as_str(),
+        "kernel" | "device" | "safe" | "unsafe" | "npu" | "gpu"
+    )
+}
+
+/// Gives every function in `functions` that has no annotation of its own
+/// the annotation of the `impl` or `trait` block around it.
+fn inherit_annotation(functions: &mut [FnDef], annotation: Option<&Annotation>) {
+    let Some(annotation) = annotation else {
+        return;
+    };
+    for function in functions {
+        if function.annotation.is_none() {
+            function.annotation = Some(annotation.clone());
+        }
+    }
+}
+
+/// Gives every function in `items`, also inside `impl` blocks, traits and
+/// nested modules, the annotation of the module around them, unless it has
+/// one of its own.
+fn inherit_annotation_in_items(items: &mut [Item], annotation: Option<&Annotation>) {
+    for item in items {
+        match item {
+            Item::FnDef(function) => inherit_annotation(std::slice::from_mut(function), annotation),
+            Item::ImplBlock(block) => inherit_annotation(&mut block.methods, annotation),
+            Item::TraitDef(def) => inherit_annotation(&mut def.methods, annotation),
+            Item::ModDecl(module) => {
+                if let Some(inner) = module.body.as_mut() {
+                    inherit_annotation_in_items(inner, annotation);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Parser {
     /// Creates a new parser.
     fn new(tokens: Vec<Token>) -> Self {
@@ -508,31 +584,25 @@ impl Parser {
         // V29.P1: @noinline joins this modifier group — it stacks with
         // primary context annotations like @kernel, matching the pattern
         // used by @test/@should_panic/@ignore.
-        let mut is_test = false;
-        let mut should_panic = false;
-        let mut is_ignored = false;
-        let mut no_inline = false;
-        let mut naked = false;
-        let mut no_mangle = false;
-        let mut no_vectorize = false;
+        let mut modifiers = FnModifiers::default();
         let annotation;
         loop {
             match self.peek_kind() {
                 TokenKind::AtTest => {
                     self.advance();
-                    is_test = true;
+                    modifiers.is_test = true;
                 }
                 TokenKind::AtShouldPanic => {
                     self.advance();
-                    should_panic = true;
+                    modifiers.should_panic = true;
                 }
                 TokenKind::AtIgnore => {
                     self.advance();
-                    is_ignored = true;
+                    modifiers.is_ignored = true;
                 }
                 TokenKind::AtNoInline => {
                     self.advance();
-                    no_inline = true;
+                    modifiers.no_inline = true;
                 }
                 TokenKind::AtNaked => {
                     // FAJAROS_100PCT_FJ_PLAN Phase 6 (Gap G-B):
@@ -542,7 +612,7 @@ impl Parser {
                     // annotations like @unsafe / @kernel (matches @noinline
                     // pattern). Codegen reads fndef.naked flag.
                     self.advance();
-                    naked = true;
+                    modifiers.naked = true;
                 }
                 TokenKind::AtNoMangle => {
                     // FAJAROS_100PCT_FJ_PLAN Phase 7 (Gap G-C):
@@ -551,7 +621,7 @@ impl Parser {
                     // bare method name instead of `Type__method`.
                     // Stacks with primary annotations (modifier pattern).
                     self.advance();
-                    no_mangle = true;
+                    modifiers.no_mangle = true;
                 }
                 TokenKind::AtNoVectorize => {
                     // FAJAROS_100PCT_FJ_PLAN Phase 4.D follow-up
@@ -561,7 +631,7 @@ impl Parser {
                     // Phase 4.1 recipe). Codegen reads fndef.no_vectorize
                     // and emits no-implicit-float + target-features=-avx,-sse.
                     self.advance();
-                    no_vectorize = true;
+                    modifiers.no_vectorize = true;
                 }
                 _ => {
                     // Try non-modifier annotation (only one allowed)
@@ -571,16 +641,16 @@ impl Parser {
             }
         }
 
+        // `@test`, `@naked` and the other function modifiers, and a context
+        // annotation in front of an item that cannot carry one, used to be
+        // accepted and dropped: the code under `@kernel impl` was then not
+        // checked as kernel code.
+        self.reject_misplaced_annotations(&modifiers, annotation.as_ref())?;
+
         match self.peek_kind() {
             TokenKind::Fn => {
                 let mut fndef = self.parse_fn_def(is_pub, annotation)?;
-                fndef.is_test = is_test;
-                fndef.should_panic = should_panic;
-                fndef.is_ignored = is_ignored;
-                fndef.no_inline = no_inline;
-                fndef.naked = naked;
-                fndef.no_mangle = no_mangle;
-                fndef.no_vectorize = no_vectorize;
+                modifiers.apply(&mut fndef);
                 fndef.doc_comment = doc_comment;
                 Ok(Item::FnDef(fndef))
             }
@@ -590,10 +660,7 @@ impl Parser {
                     && self.tokens[self.pos + 1].kind == TokenKind::Fn
                 {
                     let mut fndef = self.parse_fn_def(is_pub, annotation)?;
-                    fndef.is_test = is_test;
-                    fndef.should_panic = should_panic;
-                    fndef.is_ignored = is_ignored;
-                    fndef.no_inline = no_inline;
+                    modifiers.apply(&mut fndef);
                     fndef.doc_comment = doc_comment;
                     Ok(Item::FnDef(fndef))
                 } else {
@@ -607,10 +674,7 @@ impl Parser {
                     && self.tokens[self.pos + 1].kind == TokenKind::Fn
                 {
                     let mut fndef = self.parse_fn_def(is_pub, annotation)?;
-                    fndef.is_test = is_test;
-                    fndef.should_panic = should_panic;
-                    fndef.is_ignored = is_ignored;
-                    fndef.no_inline = no_inline;
+                    modifiers.apply(&mut fndef);
                     fndef.doc_comment = doc_comment;
                     Ok(Item::FnDef(fndef))
                 } else {
@@ -637,11 +701,13 @@ impl Parser {
             TokenKind::Impl => {
                 let mut ib = self.parse_impl_block()?;
                 ib.doc_comment = doc_comment;
+                inherit_annotation(&mut ib.methods, annotation.as_ref());
                 Ok(Item::ImplBlock(ib))
             }
             TokenKind::Trait => {
                 let mut td = self.parse_trait_def(is_pub)?;
                 td.doc_comment = doc_comment;
+                inherit_annotation(&mut td.methods, annotation.as_ref());
                 Ok(Item::TraitDef(td))
             }
             TokenKind::Effect => self.parse_effect_item(is_pub),
@@ -650,6 +716,7 @@ impl Parser {
                 if matches!(self.peek_at(1).kind, TokenKind::Fn) {
                     self.advance(); // consume `const`/`comptime`
                     let mut fd = self.parse_fn_def(is_pub, annotation)?;
+                    modifiers.apply(&mut fd);
                     fd.is_const = true;
                     fd.doc_comment = doc_comment;
                     Ok(Item::FnDef(fd))
@@ -758,7 +825,13 @@ impl Parser {
                 Ok(Item::StaticDef(sd))
             }
             TokenKind::Use => Ok(Item::UseDecl(self.parse_use_decl()?)),
-            TokenKind::Mod => Ok(Item::ModDecl(self.parse_mod_decl()?)),
+            TokenKind::Mod => {
+                let mut module = self.parse_mod_decl()?;
+                if let Some(items) = module.body.as_mut() {
+                    inherit_annotation_in_items(items, annotation.as_ref());
+                }
+                Ok(Item::ModDecl(module))
+            }
             TokenKind::Extern => Ok(Item::ExternFn(self.parse_extern_fn(annotation)?)),
             TokenKind::Type => Ok(Item::TypeAlias(self.parse_type_alias(is_pub)?)),
             _ => {
@@ -786,6 +859,46 @@ impl Parser {
                 Ok(Item::Stmt(stmt))
             }
         }
+    }
+
+    /// Rejects modifiers and annotations in front of an item that cannot
+    /// carry them (PE010). The parser stands on the keyword of the item.
+    ///
+    /// - `@test`, `@should_panic`, `@ignore`, `@noinline`, `@naked`,
+    ///   `@no_mangle` and `@no_vectorize` belong to functions.
+    /// - `impl`, `trait` and `mod` take a context annotation (`@kernel`,
+    ///   `@device`, `@safe`, `@unsafe`, `@npu`, `@gpu`), which then applies
+    ///   to every function inside; no other annotation.
+    /// - `use`, `type` and `effect` take none.
+    fn reject_misplaced_annotations(
+        &self,
+        modifiers: &FnModifiers,
+        annotation: Option<&Annotation>,
+    ) -> Result<(), ParseError> {
+        let token = self.peek();
+        let is_fn = match &token.kind {
+            TokenKind::Fn => true,
+            TokenKind::Gen | TokenKind::Async | TokenKind::Const | TokenKind::Comptime => {
+                matches!(self.peek_at(1).kind, TokenKind::Fn)
+            }
+            _ => false,
+        };
+        let misplaced = match &token.kind {
+            _ if modifiers.any() && !is_fn => true,
+            TokenKind::Impl | TokenKind::Trait | TokenKind::Mod => {
+                annotation.is_some_and(|a| !is_context_annotation(a))
+            }
+            TokenKind::Use | TokenKind::Type | TokenKind::Effect => annotation.is_some(),
+            _ => false,
+        };
+        if misplaced {
+            return Err(ParseError::InvalidAnnotation {
+                line: token.line,
+                col: token.col,
+                span: token.span,
+            });
+        }
+        Ok(())
     }
 
     /// Tries to parse an annotation (`@kernel`, etc.). Returns `None` if no annotation.
@@ -1167,6 +1280,134 @@ mod tests {
             ),
             "{expr:?}"
         );
+    }
+
+    // ── V37 Phase 0.6: annotations and modifiers (frontend-5) ──────────
+    //
+    // Modifiers were dropped on `const`, `async` and `gen` functions, and a
+    // context annotation in front of `impl`, `trait` or `mod` was dropped,
+    // so the functions inside were checked as ordinary code.
+
+    /// Helper: the first item as a function definition.
+    fn first_fn(source: &str) -> FnDef {
+        match first_item(source) {
+            Item::FnDef(f) => f,
+            other => panic!("expected a function, got {other:?}"),
+        }
+    }
+
+    /// Helper: the context annotation of a function, by name.
+    fn context_of(f: &FnDef) -> Option<&str> {
+        f.annotation.as_ref().map(|a| a.name.as_str())
+    }
+
+    #[test]
+    fn function_modifiers_reach_const_async_and_generator_functions() {
+        for source in [
+            "@test const fn t() -> i64 { 1 }",
+            "@test async fn t() -> i64 { 1 }",
+            "@test gen fn t() -> i64 { 1 }",
+        ] {
+            assert!(first_fn(source).is_test, "{source}");
+        }
+        let f = first_fn("@no_mangle @noinline @no_vectorize async fn a() {}");
+        assert!(f.no_mangle && f.no_inline && f.no_vectorize, "{f:?}");
+        let f = first_fn("@should_panic @ignore @naked const fn c() {}");
+        assert!(
+            f.should_panic && f.is_ignored && f.naked && f.is_const,
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_context_annotation_on_an_impl_block_reaches_its_methods() {
+        let item =
+            first_item("@kernel impl K {\n    fn a(&self) {}\n    @device fn b(&self) {}\n}");
+        let Item::ImplBlock(block) = item else {
+            panic!("expected an impl block");
+        };
+        assert_eq!(context_of(&block.methods[0]), Some("kernel"));
+        // An annotation of its own wins.
+        assert_eq!(context_of(&block.methods[1]), Some("device"));
+    }
+
+    #[test]
+    fn a_context_annotation_on_a_trait_reaches_its_methods() {
+        let item = first_item("@device trait T {\n    fn a(&self) -> i64 { 1 }\n}");
+        let Item::TraitDef(def) = item else {
+            panic!("expected a trait");
+        };
+        assert_eq!(context_of(&def.methods[0]), Some("device"));
+    }
+
+    #[test]
+    fn a_context_annotation_on_a_module_reaches_every_function_inside() {
+        let item = first_item(
+            "@kernel mod drv {\n    fn a() {}\n    impl K {\n        fn b(&self) {}\n    }\n    mod inner {\n        fn c() {}\n    }\n}",
+        );
+        let Item::ModDecl(module) = item else {
+            panic!("expected a module");
+        };
+        let items = module.body.expect("a module body");
+        let Item::FnDef(a) = &items[0] else {
+            panic!("expected fn a");
+        };
+        let Item::ImplBlock(block) = &items[1] else {
+            panic!("expected impl K");
+        };
+        let Item::ModDecl(inner) = &items[2] else {
+            panic!("expected mod inner");
+        };
+        let Some([Item::FnDef(c)]) = inner.body.as_deref() else {
+            panic!("expected fn c");
+        };
+        assert_eq!(context_of(a), Some("kernel"));
+        assert_eq!(context_of(&block.methods[0]), Some("kernel"));
+        assert_eq!(context_of(c), Some("kernel"));
+    }
+
+    #[test]
+    fn an_impl_block_without_an_annotation_leaves_its_methods_alone() {
+        let item = first_item("impl K {\n    fn a(&self) {}\n}");
+        let Item::ImplBlock(block) = item else {
+            panic!("expected an impl block");
+        };
+        assert_eq!(context_of(&block.methods[0]), None);
+    }
+
+    #[test]
+    fn misplaced_annotations_and_modifiers_are_rejected() {
+        for source in [
+            "@test struct S { n: i64 }",
+            "@naked const MAX: i64 = 1",
+            "@test impl S {\n    fn f(&self) {}\n}",
+            "@repr_c impl S {\n    fn f(&self) {}\n}",
+            "@kernel type X = i64",
+            "@kernel use helper",
+            "@test use helper",
+        ] {
+            let errors = parse_err(source);
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| matches!(e, ParseError::InvalidAnnotation { .. })),
+                "{source}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn annotations_that_were_valid_are_still_accepted() {
+        for source in [
+            "@kernel fn k() {}",
+            "pub @repr_c struct P { x: i64 }",
+            "@test @should_panic fn t() {}",
+            "@kernel const fn c() -> i64 { 1 }",
+            "@unsafe impl S {\n    fn f(&self) {}\n}",
+        ] {
+            let tokens = tokenize(source).unwrap();
+            assert!(parse(tokens).is_ok(), "{source}");
+        }
     }
 
     // ── V37 Phase 0.3: a line that starts with a prefix operator ───────

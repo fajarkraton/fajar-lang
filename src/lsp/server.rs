@@ -2708,6 +2708,8 @@ fn semantic_error_to_diagnostic(e: &SemanticError, doc: &DocumentState) -> Diagn
         SemanticError::IndexOutOfBounds { .. } => "SE022",
         SemanticError::QuantizedNotDequantized { .. } => "SE023",
         SemanticError::UseAfterMoveArray { .. } => "SE024",
+        SemanticError::UndefinedMacro { .. } => "SE025",
+        SemanticError::ImportedFileError { .. } => "SE026",
     };
     Diagnostic {
         range,

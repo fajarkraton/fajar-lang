@@ -1108,7 +1108,12 @@ impl TypeChecker {
                 }
                 target
             }
-            Expr::Try { .. } => Type::Unknown,
+            // The operand is checked like any other expression: `f()?` used
+            // to hide `f()`, its arguments and its context from the analyzer.
+            Expr::Try { expr, .. } => {
+                self.check_expr(expr);
+                Type::Unknown
+            }
             Expr::Await { expr, span: _ } => {
                 // v0.7 "Illumination": allow .await in any context (cooperative eval)
                 // Previously this was an error; now it's allowed for flexibility
@@ -1262,12 +1267,8 @@ impl TypeChecker {
                 val_type
             }
             Expr::Comptime { body, .. } => self.check_expr(body),
-            Expr::MacroInvocation { name, span, .. } => {
-                // Check context restrictions for heap/memory macros.
-                if matches!(name.as_str(), "alloc" | "vec" | "format" | "box") {
-                    self.check_context_call(name, *span);
-                }
-                Type::Unknown
+            Expr::MacroInvocation { name, args, span } => {
+                self.check_macro_invocation(name, args, *span)
             }
             Expr::Yield { value, .. } => {
                 if let Some(v) = value {
@@ -2551,6 +2552,40 @@ impl TypeChecker {
                 self.moves.merge_snapshots(&then_snap, &pre_snap);
             }
             Type::Void
+        }
+    }
+
+    /// Checks a macro call: the macro must exist, and its arguments are
+    /// expressions like any other.
+    ///
+    /// A macro call used to be skipped whole. An unknown macro, an undefined
+    /// name or a type error in an argument failed only at run time, and a
+    /// call that the context forbids (`zeros` in `@kernel`) went through when
+    /// it stood inside `dbg!(..)` or `assert!(..)`.
+    fn check_macro_invocation(&mut self, name: &str, args: &[Box<Expr>], span: Span) -> Type {
+        // Context restrictions for the macros that allocate.
+        if matches!(name, "alloc" | "vec" | "format" | "box") {
+            self.check_context_call(name, span);
+        }
+        let known = self.user_macros.contains(name) || crate::macros::is_builtin_macro(name);
+        if !known {
+            self.errors.push(SemanticError::UndefinedMacro {
+                name: name.to_string(),
+                span,
+            });
+        }
+        let arg_types: Vec<Type> = args.iter().map(|arg| self.check_expr(arg)).collect();
+        if self.user_macros.contains(name) {
+            return Type::Unknown; // decided by the macro body
+        }
+        match name {
+            "concat" | "format" | "stringify" | "env" | "include_str" | "file" => Type::Str,
+            "matches" | "cfg" => Type::Bool,
+            "line" | "column" => Type::IntLiteral,
+            "assert" | "assert_eq" | "println" => Type::Void,
+            "todo" => Type::Never,
+            "dbg" => arg_types.into_iter().next().unwrap_or(Type::Void),
+            _ => Type::Unknown,
         }
     }
 

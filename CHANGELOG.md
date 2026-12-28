@@ -54,6 +54,28 @@ Several of them change what existing programs mean; those are listed under
   function, moved comments, and crashed on text outside ASCII. It is replaced
   by a formatter that keeps every token and comment on its line and changes
   white space only.
+- **0.6 Analyzer: macro calls.** A macro call was skipped whole. An unknown
+  macro (`bogus!(1)`), an undefined name or a type error in an argument
+  (`assert!(undefined_thing > 0)`) passed `fj check` and failed at run time,
+  and a call that the context forbids went through inside `dbg!(..)` or
+  `assert!(..)` (`zeros` in `@kernel`). The macro name is checked (SE025) and
+  the arguments are checked like any expression.
+- **0.6 Analyzer: `?`.** The operand of `?` was not looked at: `f()?` hid
+  `f`, its arguments and its context, so `@kernel` code could call a
+  `@device` function through one `?`.
+- **0.6 Analyzer: imported files.** A file brought in with `use name` was
+  registered but not checked; only the entry file of a program was analysed.
+  It is analysed in full and its errors are reported at the `use` line with
+  the file name and position (SE026). The file is looked up next to the
+  importing file, where the interpreter loads it from, not in the directory
+  `fj` was started from. Two files that import each other made `fj check`
+  overflow its stack; they are handled.
+- **0.6 Parser: annotations.** `@kernel impl K { .. }`, `@kernel mod m { .. }`
+  and `@kernel trait T { .. }` were accepted and the annotation dropped, so
+  the functions inside were not checked as kernel code. The annotation now
+  applies to every function inside. `@test`, `@noinline`, `@naked`,
+  `@no_mangle` and `@no_vectorize` were dropped on `const fn`, `async fn` and
+  `gen fn`; they are kept.
 
 ### Changed
 
@@ -68,6 +90,12 @@ Several of them change what existing programs mean; those are listed under
   before, as they always did. See `docs/GRAMMAR_REFERENCE.md` §4.2.
 - **0.3** The operand of `return` and `break` must start on the line of the
   keyword.
+- **0.6** An annotation or modifier in front of an item that cannot carry it
+  is an error (PE010) instead of being ignored: `@kernel type X = i64`,
+  `@kernel use m`, `@test struct S {}`, `@repr_c impl S {}`.
+- **0.6** New error codes: SE025 (undefined macro) and SE026 (error in an
+  imported file). `analyzer::analyze_with` takes `AnalysisOptions` (strict
+  ownership, known names, source directory); the older entry points remain.
 - **0.5** `fj fmt` no longer joins or splits lines: `fn f() { 1 }` stays on
   one line. It normalises indentation (4 spaces per open bracket), the
   spacing around operators, commas and colons, trailing white space and
@@ -104,6 +132,10 @@ Several of them change what existing programs mean; those are listed under
 
 ### Known limits (open in the audit)
 
+- Context checks still go by the name of the callee: an alias
+  (`let f = make_tensor`), a pipeline (`5 |> infer`) and a `@device` method
+  reach device code from `@kernel` (audit `types-2`, second half). The type
+  of `expr?` is not derived from its operand yet.
 - The analyzer does not yet require `let mut` for a variable that is changed
   through an element or field assignment, a `&mut self` method or a collection
   method written as a statement; only `x = v` is checked (audit `types-3`).

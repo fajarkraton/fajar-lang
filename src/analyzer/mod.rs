@@ -91,7 +91,55 @@ pub fn analyze_with_known(
     program: &Program,
     known_names: &[String],
 ) -> Result<(), Vec<SemanticError>> {
-    let mut checker = TypeChecker::new();
-    checker.register_known_names(known_names);
+    analyze_with(
+        program,
+        &AnalysisOptions {
+            known_names,
+            ..AnalysisOptions::default()
+        },
+    )
+}
+
+/// What the analyzer is told about the program it checks.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AnalysisOptions<'a> {
+    /// Strict ownership: strings, arrays, structs and tensors are moved.
+    pub strict_ownership: bool,
+    /// Names defined before this program (REPL, `eval_source`).
+    pub known_names: &'a [String],
+    /// Directory of the source file. `use <name>` looks for `<name>.fj`
+    /// there first, where the interpreter loads it from.
+    pub source_dir: Option<&'a std::path::Path>,
+}
+
+/// Analyzes a parsed program with the given options.
+///
+/// # Examples
+///
+/// ```
+/// use fajar_lang::analyzer::{analyze_with, AnalysisOptions};
+/// use fajar_lang::lexer::tokenize;
+/// use fajar_lang::parser::parse;
+///
+/// let program = parse(tokenize("let x: i64 = 42").unwrap()).unwrap();
+/// let options = AnalysisOptions {
+///     source_dir: Some(std::path::Path::new(".")),
+///     ..AnalysisOptions::default()
+/// };
+/// assert!(analyze_with(&program, &options).is_ok());
+/// ```
+pub fn analyze_with(
+    program: &Program,
+    options: &AnalysisOptions<'_>,
+) -> Result<(), Vec<SemanticError>> {
+    let mut checker = if options.strict_ownership {
+        TypeChecker::new_strict()
+    } else {
+        TypeChecker::new()
+    };
+    checker.register_known_names(options.known_names);
+    if let Some(dir) = options.source_dir {
+        checker.set_source_dir(dir.to_path_buf());
+    }
     checker.analyze(program)
 }

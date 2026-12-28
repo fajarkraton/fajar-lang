@@ -2023,7 +2023,12 @@ impl Interpreter {
         let program = crate::parser::parse(tokens)?;
         // Run semantic analysis with known names from the environment
         let known_names = self.env.lock().expect("env lock").all_names();
-        if let Err(errors) = crate::analyzer::analyze_with_known(&program, &known_names) {
+        let options = crate::analyzer::AnalysisOptions {
+            known_names: &known_names,
+            source_dir: self.source_dir.as_deref(),
+            ..Default::default()
+        };
+        if let Err(errors) = crate::analyzer::analyze_with(&program, &options) {
             let real_errors: Vec<_> = errors.into_iter().filter(|e| !e.is_warning()).collect();
             if !real_errors.is_empty() {
                 return Err(crate::FjError::Semantic(real_errors));

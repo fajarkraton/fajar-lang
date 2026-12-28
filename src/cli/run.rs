@@ -5,7 +5,6 @@
 use super::util::{CheckedProgram, front_end, read_source};
 use crate::{EXIT_COMPILE, EXIT_RUNTIME};
 use fajar_lang::FjDiagnostic;
-use fajar_lang::analyzer::analyze;
 use fajar_lang::interpreter::Interpreter;
 use fajar_lang::lexer::tokenize;
 use fajar_lang::parser::parse;
@@ -56,7 +55,7 @@ pub(crate) fn cmd_run(path: &PathBuf) -> ExitCode {
     }
 
     // Analyze (type check)
-    if let Err(errors) = analyze(&program) {
+    if let Err(errors) = super::util::analyze_file(&program, &filename, false) {
         for e in &errors {
             FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
         }
@@ -123,7 +122,7 @@ pub(crate) fn cmd_run_with_effect_stats(path: &PathBuf) -> ExitCode {
         }
     };
 
-    if let Err(errors) = analyze(&program) {
+    if let Err(errors) = super::util::analyze_file(&program, &filename, false) {
         for e in &errors {
             FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
         }
@@ -184,7 +183,7 @@ pub(crate) fn cmd_run_profile(path: &PathBuf, output_path: &str) -> ExitCode {
     };
 
     // Analyze
-    if let Err(errors) = analyze(&program) {
+    if let Err(errors) = super::util::analyze_file(&program, &filename, false) {
         for e in &errors {
             FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
         }

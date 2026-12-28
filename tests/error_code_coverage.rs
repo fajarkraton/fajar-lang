@@ -1237,3 +1237,58 @@ fn coverage_se023_quantized_not_dequantized() {
         "SE023",
     );
 }
+
+// ════════════════════════════════════════════════════════════════════════
+// SE024-SE026
+// ════════════════════════════════════════════════════════════════════════
+
+#[test]
+fn coverage_se024_use_after_move_array() {
+    expect_semantic_error(
+        "fn main() {\n    let a = [1, 2]\n    let b = a\n    println(len(a) + len(b))\n}",
+        "SE024",
+    );
+}
+
+#[test]
+fn coverage_se025_undefined_macro() {
+    expect_semantic_error(
+        "fn main() {\n    let p = totally_bogus_macro!(1, 2)\n    println(p)\n}",
+        "SE025",
+    );
+}
+
+#[test]
+fn coverage_se026_imported_file_error() {
+    // The imported file holds a type error. It is reported in the importing
+    // file, with the name of the imported file and the error's own code.
+    let dir = std::env::temp_dir().join(format!("fj_se026_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create dir");
+    std::fs::write(
+        dir.join("hlp.fj"),
+        "pub fn bad() -> i64 {\n    let x: i64 = \"oops\"\n    x\n}\n",
+    )
+    .expect("write hlp.fj");
+
+    let tokens = lexer::tokenize("use hlp\nfn main() {\n    println(1)\n}\n").expect("lex");
+    let program = parser::parse(tokens).expect("parse");
+    let options = analyzer::AnalysisOptions {
+        source_dir: Some(&dir),
+        ..Default::default()
+    };
+    let errors = analyzer::analyze_with(&program, &options).expect_err("the import must fail");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let messages: Vec<String> = errors.iter().map(|e| format!("{e}")).collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("SE026") && m.contains("hlp.fj") && m.contains("SE004")),
+        "{messages:#?}"
+    );
+    // The position is the one inside the imported file.
+    assert!(
+        messages.iter().any(|m| m.contains(" at 2:")),
+        "{messages:#?}"
+    );
+}

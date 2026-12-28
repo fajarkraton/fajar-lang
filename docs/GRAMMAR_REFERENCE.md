@@ -24,18 +24,31 @@ Notation EBNF yang digunakan:
 ```ebnf
 program     = { item } EOF ;
 
-item        = annotation fn_def
+item        = { modifier } annotation fn_def
             | annotation struct_def
             | annotation enum_def
             | annotation const_def
-            | impl_block
-            | use_decl
-            | mod_decl
-            | trait_def ;
+            | context impl_block
+            | context mod_decl
+            | context trait_def
+            | use_decl ;
 
 annotation  = [ '@' IDENT [ '(' annotation_args ')' ] ] ;
 annotation_args = IDENT { ',' IDENT } ;
+context     = [ '@kernel' | '@device' | '@safe' | '@unsafe' | '@npu' | '@gpu' ] ;
+modifier    = '@test' | '@should_panic' | '@ignore' | '@noinline'
+            | '@naked' | '@no_mangle' | '@no_vectorize' ;
 ```
+
+- A `context` in front of `impl`, `trait` or `mod` applies to every function
+  inside, also in nested `impl` blocks and modules, unless the function has
+  an annotation of its own: `@kernel impl Uart { .. }` checks every method as
+  kernel code.
+- A `modifier` belongs to a function (`fn`, `const fn`, `async fn`, `gen fn`).
+- An annotation or modifier anywhere else is an error (PE010): any of them
+  in front of `use`, `type` or `effect`; a modifier in front of a struct, a
+  constant or a block; an annotation that is not a context in front of
+  `impl`, `trait` or `mod`.
 
 ---
 
@@ -66,6 +79,9 @@ const_def   = 'const' IDENT ':' type_expr '=' expr ';'? ;
 
 use_decl    = 'use' use_path ';' ;
 use_path    = IDENT { '::' IDENT } [ '::' ( '*' | '{' IDENT { ',' IDENT } '}' ) ] ;
+// `use name` with one segment also brings in the file `name.fj` that lies
+// next to the importing file. That file is analysed in full; an error in
+// it is reported at the `use` line (SE026).
 
 mod_decl    = 'mod' IDENT [ '{' { item } '}' ] ;
 ```

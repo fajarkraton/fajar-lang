@@ -258,6 +258,32 @@ pub fn eval_builtin_macro(name: &str, args: &[Value]) -> Result<Value, String> {
     }
 }
 
+/// The macros that [`eval_builtin_macro`] implements.
+pub const BUILTIN_MACROS: &[&str] = &[
+    "vec",
+    "stringify",
+    "concat",
+    "dbg",
+    "todo",
+    "env",
+    "format",
+    "println",
+    "matches",
+    "assert_eq",
+    "assert",
+    "cfg",
+    "include_str",
+    "line",
+    "file",
+    "column",
+];
+
+/// Returns `true` when `name` is a macro that [`eval_builtin_macro`]
+/// implements.
+pub fn is_builtin_macro(name: &str) -> bool {
+    BUILTIN_MACROS.contains(&name)
+}
+
 /// Derive trait names that are supported.
 pub const SUPPORTED_DERIVES: &[&str] = &["Debug", "Clone", "PartialEq", "Default", "Hash"];
 

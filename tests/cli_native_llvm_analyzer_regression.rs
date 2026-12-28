@@ -101,10 +101,18 @@ fn cmd_build_llvm_calls_analyze() {
 
 #[test]
 fn shared_front_end_calls_the_analyzer() {
-    let body = extract_fn_body(&read_cli("util.rs"), "check_source");
+    let util = read_cli("util.rs");
+    let body = extract_fn_body(&util, "check_source");
     assert!(
-        body.contains("analyze(&program)"),
-        "check_source (src/cli/util.rs) must call analyze(&program)"
+        body.contains("analyze_file(&program"),
+        "check_source (src/cli/util.rs) must call analyze_file(&program, ..)"
+    );
+    // analyze_file hands the program to the analyzer, with the directory of
+    // the source file so that imported files are found and checked.
+    let body = extract_fn_body(&util, "analyze_file");
+    assert!(
+        body.contains("analyze_with(") && body.contains("source_dir"),
+        "analyze_file (src/cli/util.rs) must call analyze_with with the source directory"
     );
 }
 

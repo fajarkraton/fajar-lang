@@ -362,6 +362,8 @@ impl FjDiagnostic {
             SemanticError::IndexOutOfBounds { .. } => "SE022",
             SemanticError::QuantizedNotDequantized { .. } => "SE023",
             SemanticError::UseAfterMoveArray { .. } => "SE024",
+            SemanticError::UndefinedMacro { .. } => "SE025",
+            SemanticError::ImportedFileError { .. } => "SE026",
         };
         let severity = if e.is_warning() {
             miette::Severity::Warning

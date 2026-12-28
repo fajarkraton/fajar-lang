@@ -4,12 +4,38 @@
 
 use crate::{EXIT_COMPILE, EXIT_USAGE};
 use fajar_lang::FjDiagnostic;
-use fajar_lang::analyzer::analyze;
+use fajar_lang::analyzer::{AnalysisOptions, SemanticError, analyze_with};
 use fajar_lang::lexer::tokenize;
 use fajar_lang::parser::ast::Program;
 use fajar_lang::parser::parse;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+/// Runs the analyzer on the program of the source file `filename`.
+///
+/// The analyzer is told where the file is, so that `use <name>` finds
+/// `<name>.fj` next to it: the place the interpreter loads it from.
+pub(crate) fn analyze_file(
+    program: &Program,
+    filename: &str,
+    strict_ownership: bool,
+) -> Result<(), Vec<SemanticError>> {
+    let dir = std::path::Path::new(filename).parent().map(|dir| {
+        if dir.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            dir
+        }
+    });
+    analyze_with(
+        program,
+        &AnalysisOptions {
+            strict_ownership,
+            source_dir: dir,
+            ..AnalysisOptions::default()
+        },
+    )
+}
 
 /// A program that passed the whole front end: lexing, parsing and semantic
 /// analysis.
@@ -48,7 +74,7 @@ pub(crate) fn check_source(source: String, filename: String) -> Result<CheckedPr
             return Err(ExitCode::from(EXIT_COMPILE));
         }
     };
-    if let Err(errors) = analyze(&program) {
+    if let Err(errors) = analyze_file(&program, &filename, false) {
         for e in &errors {
             FjDiagnostic::from_semantic_error(e, &filename, &source).eprint();
         }

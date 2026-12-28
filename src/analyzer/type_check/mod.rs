@@ -1106,6 +1106,31 @@ pub enum SemanticError {
         move_span: Span,
     },
 
+    /// SE025: A macro is called that is neither built in nor defined with
+    /// `macro_rules!`.
+    #[error("SE025: undefined macro '{name}!'")]
+    UndefinedMacro {
+        /// The macro name, without the `!`.
+        name: String,
+        /// Where it is called.
+        span: Span,
+    },
+
+    /// SE026: A file brought in with `use` cannot be read or holds an error.
+    #[error("SE026: in imported file '{file}' at {line}:{col}: {message}")]
+    ImportedFileError {
+        /// The imported file.
+        file: String,
+        /// 1-indexed line of the error in that file (0 when unknown).
+        line: u32,
+        /// 1-indexed column of the error in that file (0 when unknown).
+        col: u32,
+        /// The error, with its own code.
+        message: String,
+        /// The `use` declaration in the importing file.
+        span: Span,
+    },
+
     /// ME009: Lifetime conflict — two lifetimes in the same scope are incompatible.
     #[error("ME009: lifetime '{name}' conflicts with another lifetime in scope")]
     LifetimeConflict {
@@ -1256,7 +1281,9 @@ impl SemanticError {
             | SemanticError::MessageTooLarge { span, .. }
             | SemanticError::IpcTypeMismatch { span, .. }
             | SemanticError::QuantizedNotDequantized { span, .. }
-            | SemanticError::UseAfterMoveArray { span, .. } => *span,
+            | SemanticError::UseAfterMoveArray { span, .. }
+            | SemanticError::UndefinedMacro { span, .. }
+            | SemanticError::ImportedFileError { span, .. } => *span,
         }
     }
 
@@ -1467,6 +1494,15 @@ pub struct TypeChecker {
     /// When false (default), all types are Copy (interpreter semantics).
     /// Enabled by `--strict-ownership` CLI flag.
     strict_ownership: bool,
+    /// Names of the macros defined with `macro_rules!` so far.
+    user_macros: std::collections::HashSet<String>,
+    /// Directory of the file under analysis: where `use <name>` looks for
+    /// `<name>.fj` first, as the interpreter does.
+    source_dir: Option<std::path::PathBuf>,
+    /// The files whose analysis is in progress, outermost first. A file in
+    /// this list is not analysed again, so that files that import each
+    /// other end.
+    importing: Vec<std::path::PathBuf>,
     /// Lifetime environment: maps lifetime name → unique ID.
     /// Populated per-function from `lifetime_params`. `'static` is always ID 0.
     lifetime_env: HashMap<String, u32>,
@@ -1993,6 +2029,9 @@ impl TypeChecker {
             current_fn_inferred_effects: std::collections::BTreeSet::new(),
             handled_effects_in_scope: std::collections::BTreeSet::new(),
             strict_ownership: false,
+            user_macros: std::collections::HashSet::new(),
+            source_dir: None,
+            importing: Vec::new(),
             lifetime_env: {
                 let mut env = HashMap::new();
                 env.insert("static".to_string(), 0);
@@ -2033,6 +2072,12 @@ impl TypeChecker {
     /// Returns whether strict ownership mode is enabled.
     pub fn is_strict_ownership(&self) -> bool {
         self.strict_ownership
+    }
+
+    /// Sets the directory of the file under analysis. `use <name>` looks
+    /// for `<name>.fj` there first.
+    pub fn set_source_dir(&mut self, dir: std::path::PathBuf) {
+        self.source_dir = Some(dir);
     }
 
     /// Returns true if the given type is Copy in the current mode.

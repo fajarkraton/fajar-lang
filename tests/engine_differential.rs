@@ -521,3 +521,256 @@ fn popping_every_element_of_a_long_array_takes_linear_time() {
     let body = "    let mut xs: [i64] = []\n    let mut i = 0\n    while i < 200000 {\n        xs.push(i)\n        i = i + 1\n    }\n    let mut sum = 0\n    while len(xs) > 0 {\n        sum = sum + xs.pop()\n    }\n    println(sum)";
     assert_engines_print("pop_many", &main_of(body), "19999900000", REFERENCE);
 }
+
+// ══ Analyzer: code that was never checked (HONEST_AUDIT_V37 Phase 0.6) ═════
+//
+// Four kinds of code passed `fj check` unseen and failed, or did the
+// forbidden thing, at run time: the arguments of a macro call and the name
+// of the macro (selfhost-stdlib-4), the operand of `?` (types-2), a file
+// brought in with `use` (contexts-ownership-7), and functions under an
+// annotated `impl`, `mod` or `trait` (frontend-5).
+
+// ── macro calls (selfhost-stdlib-4) ───────────────────────────────────────
+
+#[test]
+fn an_unknown_macro_is_rejected() {
+    assert_all_engines_reject(
+        "macro_unknown",
+        "fn main() {\n    let p = totally_bogus_macro!(1, 2)\n    println(p)\n}\n",
+        "SE025",
+    );
+}
+
+#[test]
+fn an_undefined_name_in_a_macro_argument_is_rejected() {
+    assert_all_engines_reject(
+        "macro_arg_undefined_assert",
+        "fn main() {\n    assert!(undefined_thing > 0)\n}\n",
+        "SE001",
+    );
+    assert_all_engines_reject(
+        "macro_arg_undefined_vec",
+        "fn main() {\n    let v = vec![1, 2, no_such_var]\n    println(len(v))\n}\n",
+        "SE001",
+    );
+}
+
+#[test]
+fn a_type_error_in_a_macro_argument_is_rejected() {
+    assert_all_engines_reject(
+        "macro_arg_type",
+        "fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\nfn main() {\n    assert_eq!(add(\"one\", 2), 3)\n}\n",
+        "SE004",
+    );
+}
+
+#[test]
+fn the_context_rules_reach_into_macro_arguments() {
+    assert_all_engines_reject(
+        "macro_arg_kernel_tensor",
+        "@kernel fn k() -> i64 {\n    let t = dbg!(zeros(2, 2))\n    0\n}\nfn main() {\n    println(k())\n}\n",
+        "KE002",
+    );
+    assert_all_engines_reject(
+        "macro_arg_kernel_heap",
+        "@kernel fn k() -> i64 {\n    assert!(len(to_string(42)) > 0)\n    0\n}\nfn main() {\n    println(k())\n}\n",
+        "KE001",
+    );
+}
+
+#[test]
+fn builtin_and_user_macros_still_work() {
+    let source = "macro_rules! square { ($x:expr) => { $x * $x } }\nfn main() {\n    macro_rules! twice { ($x:expr) => { $x + $x } }\n    println(square!(5))\n    println(twice!(4))\n    let v = vec![1, 2]\n    println(len(v))\n    println(concat!(\"a\", \"b\"))\n    println(format!(\"{} {}\", 1, 2))\n    println(matches!(5, 5))\n    assert!(1 < 2)\n    assert_eq!(1, 1)\n    let d = dbg!(7)\n    println(d + line!())\n}\n";
+    assert_engines_print(
+        "macro_valid",
+        source,
+        "25\n8\n2\nab\n1 2\ntrue\n7",
+        REFERENCE,
+    );
+}
+
+// ── the operand of `?` (types-2) ──────────────────────────────────────────
+
+#[test]
+fn an_undefined_function_under_a_question_mark_is_rejected() {
+    assert_all_engines_reject(
+        "try_undefined",
+        "fn main() {\n    let x = totally_undefined(1, 2)?\n    println(x)\n}\n",
+        "SE00",
+    );
+}
+
+#[test]
+fn a_kernel_function_cannot_reach_device_code_through_a_question_mark() {
+    assert_all_engines_reject(
+        "try_context",
+        "@device fn make() -> Result<i64, str> {\n    let t = zeros(2, 2)\n    Ok(4)\n}\n@kernel fn irq() -> Result<i64, str> {\n    let n = make()?\n    Ok(n)\n}\nfn main() {\n    println(irq())\n}\n",
+        "KE003",
+    );
+}
+
+#[test]
+fn a_question_mark_on_a_result_still_works() {
+    let source = "fn half(x: i64) -> Result<i64, str> {\n    if x % 2 == 0 {\n        Ok(x / 2)\n    } else {\n        Err(\"odd\")\n    }\n}\nfn quarter(x: i64) -> Result<i64, str> {\n    let h = half(x)?\n    half(h)\n}\nfn main() {\n    println(quarter(12))\n    println(quarter(6))\n}\n";
+    assert_engines_print("try_valid", source, "Ok(3)\nErr(odd)", REFERENCE);
+}
+
+// ── annotations on impl, mod and trait (frontend-5) ───────────────────────
+
+#[test]
+fn a_context_annotation_on_an_impl_block_applies_to_its_methods() {
+    assert_all_engines_reject(
+        "annotation_impl",
+        "struct K { n: i64 }\n@kernel impl K {\n    fn label(&self) -> str {\n        to_string(self.n)\n    }\n}\nfn main() {\n    let k = K { n: 1 }\n    println(k.label())\n}\n",
+        "KE001",
+    );
+}
+
+#[test]
+fn a_context_annotation_on_a_module_applies_to_its_functions() {
+    assert_all_engines_reject(
+        "annotation_mod",
+        "@kernel mod drv {\n    pub fn label(n: i64) -> str {\n        to_string(n)\n    }\n}\nfn main() {\n    println(drv::label(1))\n}\n",
+        "KE001",
+    );
+}
+
+#[test]
+fn an_annotation_on_an_item_that_cannot_carry_it_is_rejected() {
+    for (label, source) in [
+        (
+            "annotation_type",
+            "@kernel type X = i64\nfn main() {\n    println(1)\n}\n",
+        ),
+        (
+            "annotation_test_struct",
+            "@test struct S { n: i64 }\nfn main() {\n    println(1)\n}\n",
+        ),
+        (
+            "annotation_test_impl",
+            "struct S { n: i64 }\n@test impl S {\n    fn f(&self) -> i64 { 1 }\n}\nfn main() {\n    println(1)\n}\n",
+        ),
+    ] {
+        assert_all_engines_reject(label, source, "PE010");
+    }
+}
+
+// ── files brought in with `use` (contexts-ownership-7) ────────────────────
+
+/// Writes `files` into a scratch directory and runs `fj <command> <entry>`
+/// from `cwd`, a path relative to that directory.
+fn run_files(
+    label: &str,
+    files: &[(&str, &str)],
+    command: &str,
+    entry: &str,
+    cwd: &str,
+) -> common::Outcome {
+    let dir = Scratch::new(label);
+    for (name, source) in files {
+        let path = dir.0.join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, source).expect("write");
+    }
+    let entry = dir.0.join(entry);
+    let from = Scratch(dir.0.join(cwd));
+    std::fs::create_dir_all(&from.0).expect("mkdir cwd");
+    let outcome = common::run_fj(&from, &[command, entry.to_str().expect("utf-8 path")]);
+    std::mem::forget(from); // `dir` removes the tree
+    outcome
+}
+
+/// HONEST_AUDIT_V37, repro row 13.
+#[test]
+fn an_error_in_an_imported_file_is_reported() {
+    let files = [
+        (
+            "hlp.fj",
+            "pub fn bad() -> i64 {\n    let x: i64 = \"oops\"\n    x\n}\n",
+        ),
+        ("m.fj", "use hlp\nfn main() {\n    println(1)\n}\n"),
+    ];
+    for command in ["check", "run"] {
+        let outcome = run_files("import_error", &files, command, "m.fj", ".");
+        common::assert_rejects(command, outcome, "SE004");
+    }
+    let outcome = run_files("import_error_named", &files, "check", "m.fj", ".");
+    common::assert_rejects("check", outcome, "hlp.fj");
+}
+
+#[test]
+fn a_context_violation_in_an_imported_file_is_reported() {
+    let files = [
+        (
+            "drv.fj",
+            "@kernel fn label(n: i64) -> str {\n    to_string(n)\n}\n",
+        ),
+        ("m.fj", "use drv\nfn main() {\n    println(label(5))\n}\n"),
+    ];
+    let outcome = run_files("import_context", &files, "check", "m.fj", ".");
+    common::assert_rejects("check", outcome, "KE001");
+}
+
+#[test]
+fn an_imported_file_that_does_not_parse_is_reported() {
+    let files = [
+        ("broken.fj", "pub fn f( -> i64 {\n    1\n}\n"),
+        ("m.fj", "use broken\nfn main() {\n    println(1)\n}\n"),
+    ];
+    let outcome = run_files("import_parse", &files, "check", "m.fj", ".");
+    common::assert_rejects("check", outcome, "broken.fj");
+}
+
+/// The file is looked up next to the file that imports it, as the
+/// interpreter does, not in the directory `fj` was started from.
+#[test]
+fn an_imported_file_is_found_next_to_the_importing_file() {
+    let files = [
+        (
+            "app/util.fj",
+            "pub fn triple(x: i64) -> i64 {\n    x * 3\n}\n",
+        ),
+        (
+            "app/m.fj",
+            "use util\nfn main() {\n    println(triple(14))\n}\n",
+        ),
+        ("elsewhere/keep", ""),
+    ];
+    for cwd in ["app", "elsewhere"] {
+        let outcome = run_files("import_valid", &files, "run", "app/m.fj", cwd);
+        common::assert_prints(cwd, outcome, "42");
+    }
+    let bad = [
+        (
+            "app/util.fj",
+            "pub fn triple(x: i64) -> i64 {\n    x * \"3\"\n}\n",
+        ),
+        (
+            "app/m.fj",
+            "use util\nfn main() {\n    println(triple(14))\n}\n",
+        ),
+        ("elsewhere/keep", ""),
+    ];
+    let outcome = run_files(
+        "import_error_other_cwd",
+        &bad,
+        "check",
+        "app/m.fj",
+        "elsewhere",
+    );
+    common::assert_rejects("check from another directory", outcome, "SE004");
+}
+
+#[test]
+fn two_files_that_import_each_other_do_not_hang() {
+    let files = [
+        ("a.fj", "use b\npub fn fa() -> i64 {\n    1\n}\n"),
+        ("b.fj", "use a\npub fn fb() -> i64 {\n    2\n}\n"),
+        ("m.fj", "use a\nfn main() {\n    println(fa())\n}\n"),
+    ];
+    let outcome = run_files("import_cycle", &files, "check", "m.fj", ".");
+    assert!(
+        matches!(outcome, common::Outcome::Exited { success: true, .. }),
+        "{outcome:?}"
+    );
+}

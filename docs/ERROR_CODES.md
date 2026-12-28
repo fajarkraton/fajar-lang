@@ -112,6 +112,32 @@ error[LE002]: unterminated string literal
 | SE021 | LifetimeMismatch / KernelCallFromSafe | Lifetime conflict ATAU `@kernel` dipanggil dari `@safe` |
 | SE022 | IndexOutOfBounds / DeviceCallFromSafe | Compile-time index OOB ATAU `@device` dipanggil dari `@safe` |
 | SE023 | QuantizedNotDequantized | `Quantized<T, B>` dipakai dimana `Tensor<T>` diharapkan — panggil `dequantize()` dulu |
+| SE024 | UseAfterMoveArray | Array `[T]` dipakai setelah dipindahkan (selalu aktif untuk `[T]`) |
+| SE025 | UndefinedMacro | Macro dipanggil tetapi tidak ada: bukan macro bawaan dan tidak didefinisikan dengan `macro_rules!` |
+| SE026 | ImportedFileError | Berkas yang dibawa masuk dengan `use <nama>` tidak bisa dibaca atau berisi error; pesan memuat nama berkas, baris:kolom, dan kode error aslinya |
+
+#### SE025 — UndefinedMacro
+
+Nama macro diperiksa saat kompilasi. Macro bawaan: `vec!`, `format!`,
+`concat!`, `stringify!`, `dbg!`, `todo!`, `env!`, `println!`, `matches!`,
+`assert!`, `assert_eq!`, `cfg!`, `include_str!`, `line!`, `file!`, `column!`.
+Argumen macro adalah ekspresi biasa dan ikut diperiksa (nama, tipe, dan
+aturan konteks `@kernel`/`@device`).
+
+```fajar
+let p = totally_bogus_macro!(1, 2)   // ERROR SE025: undefined macro 'totally_bogus_macro!'
+assert!(undefined_thing > 0)          // ERROR SE001 (di dalam argumen macro)
+```
+
+#### SE026 — ImportedFileError
+
+`use nama` membawa masuk `nama.fj` yang terletak di sebelah berkas yang
+mengimpor. Berkas itu dianalisis penuh; setiap error di dalamnya dilaporkan
+pada baris `use` dengan nama berkas dan posisi aslinya.
+
+```
+SE026: in imported file 'hlp.fj' at 2:5: SE004: type mismatch: expected i64, found str
+```
 
 #### SE023 — QuantizedNotDequantized
 
