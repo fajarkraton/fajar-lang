@@ -21,7 +21,12 @@ use std::process::Command;
 // the Linux-vs-macOS std::env::temp_dir() mismatch. See companion note
 // in tests/selfhost_phase17_self_compile.rs.
 fn tmp_dir() -> PathBuf {
-    PathBuf::from("/tmp")
+    // `/tmp` by default (see the note above). `FJ_SELFHOST_TMP` redirects the
+    // harness where `/tmp` is not writable (sandboxed sessions, some CI
+    // runners).
+    std::env::var_os("FJ_SELFHOST_TMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
 fn fj_binary() -> PathBuf {
