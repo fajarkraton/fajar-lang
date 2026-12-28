@@ -1,33 +1,37 @@
 name: CI
 
+# How this workflow is put together (HONEST_AUDIT_V37 Phase 0.10):
+#
+# - Every job that gates a merge runs on the toolchain that
+#   rust-toolchain.toml pins (.github/actions/pinned-rust). A new compiler
+#   or lint cannot turn these jobs red by itself; the pin is raised in a
+#   pull request that also fixes what the new version finds.
+# - Lints and tests are separate jobs: a lint does not hide a test result.
+# - "CI OK" is the one check to require on main. It fails unless every
+#   gating job passed.
+# - Jobs that depend on something outside the repository are not gating:
+#   the newest stable and nightly compilers (canary), the advisory
+#   database (cargo audit), fuzzing, benchmarks, coverage. When one of them
+#   or a gating job fails on main, "Report a red main" opens or updates one
+#   issue.
+
 on:
   push:
-    branches: [main, develop, "feat/*"]
+    branches: [main, develop, "feat/*", "fix/*"]
   pull_request:
     branches: [main, develop]
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
   RUST_MIN_STACK: "8388608"
 
 jobs:
-  check:
-    name: Check (${{ matrix.os }}, ${{ matrix.rust }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-14, windows-latest]
-        rust: [stable, nightly]
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-
-      - name: Install Rust ${{ matrix.rust }}
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ matrix.rust }}
-          components: rustfmt, clippy
+      - uses: ./.github/actions/pinned-rust
 
       - name: Cache cargo registry and build
         uses: actions/cache@v5
@@ -36,24 +40,41 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ matrix.rust }}-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-lint-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-${{ matrix.rust }}-
+            ${{ runner.os }}-cargo-lint-
 
       - name: Check formatting
         run: cargo fmt -- --check
 
-      - name: Clippy lints
-        run: cargo clippy -- -D warnings
-
       - name: Clippy lints (all targets)
-        # Per FAJAR_LANG_PERFECTION_PLAN P1.A3 (commit landed 2026-05-02):
-        # explicit non-lib scope catches lint regressions in tests/*.rs +
-        # src/ #[cfg(test)] mods that the default `cargo clippy -- -D warnings`
-        # silently passes. Widened --tests → --all-targets per
-        # HONEST_AUDIT_V36 F1 (2026-06-12): benches/ were never
-        # clippy-compiled and accumulated a deny-by-default violation.
+        # --all-targets covers the library, the binary, tests/*.rs,
+        # #[cfg(test)] modules and benches/ (HONEST_AUDIT_V36 F1).
         run: cargo clippy --all-targets -- -D warnings
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: "-D warnings"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/pinned-rust
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-test-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-test-
 
       # NEW-1 fix (re-audit 2026-05-07, extension to ci.yml): the phase17
       # self-host tests in tests/selfhost_phase17_self_compile.rs::fj_binary()
@@ -70,16 +91,72 @@ jobs:
         run: cargo test --doc
 
       - name: Compile benchmarks (no run)
-        if: matrix.os == 'ubuntu-24.04' && matrix.rust == 'stable'
+        if: matrix.os == 'ubuntu-24.04'
         run: cargo bench --no-run
 
       - name: Error-code coverage audit (P4.C2)
-        if: matrix.os == 'ubuntu-24.04' && matrix.rust == 'stable'
+        if: matrix.os == 'ubuntu-24.04'
         run: python3 scripts/audit_error_codes.py --strict
 
       - name: Unsafe-hygiene audit (HONEST_AUDIT_V36 F7)
-        if: matrix.os == 'ubuntu-24.04' && matrix.rust == 'stable'
+        if: matrix.os == 'ubuntu-24.04'
         run: python3 scripts/audit_unsafe.py --strict
+
+  # The newest stable and nightly compilers. Not gating: a red canary says
+  # that the pin in rust-toolchain.toml will need work when it is raised,
+  # not that this commit is wrong.
+  canary:
+    name: Canary (newest stable and nightly, not gating)
+    runs-on: ubuntu-24.04
+    outputs:
+      red: ${{ steps.verdict.outputs.red }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the newest stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Install the newest nightly
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          components: clippy
+      # `+toolchain` overrides rust-toolchain.toml.
+      - name: Clippy on stable
+        id: clippy_stable
+        continue-on-error: true
+        run: cargo +stable clippy --all-targets -- -D warnings
+      - name: Library tests on stable
+        id: tests_stable
+        continue-on-error: true
+        run: cargo +stable test --lib
+      - name: Clippy on nightly
+        id: clippy_nightly
+        continue-on-error: true
+        run: cargo +nightly clippy --all-targets -- -D warnings
+      - name: Library tests on nightly
+        id: tests_nightly
+        continue-on-error: true
+        run: cargo +nightly test --lib
+      - name: Verdict
+        id: verdict
+        shell: bash
+        run: |
+          rustc +stable --version
+          rustc +nightly --version
+          red=""
+          [ "${{ steps.clippy_stable.outcome }}" = "success" ] || red="$red stable-clippy"
+          [ "${{ steps.tests_stable.outcome }}" = "success" ] || red="$red stable-tests"
+          [ "${{ steps.clippy_nightly.outcome }}" = "success" ] || red="$red nightly-clippy"
+          [ "${{ steps.tests_nightly.outcome }}" = "success" ] || red="$red nightly-tests"
+          if [ -n "$red" ]; then
+            echo "red=$red" >> "$GITHUB_OUTPUT"
+            echo "::warning::The canary is red ($red): raising the pinned toolchain will need fixes."
+            echo "Canary is red:$red" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Canary is green" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # Stress test: run lib tests under thread oversubscription to catch
   # wall-clock timing flakes early. V26 A1.4 prevention measure.
@@ -91,7 +168,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/pinned-rust
       - name: Cache cargo
         uses: actions/cache@v5
         with:
@@ -99,9 +176,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-stable-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-stress-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-stable-
+            ${{ runner.os }}-cargo-stress-
       - name: Build tests once
         run: cargo test --lib --no-run
       - name: Run lib tests 5x at --test-threads=64
@@ -116,6 +193,8 @@ jobs:
   features:
     name: Feature Tests (${{ matrix.feature }})
     runs-on: ubuntu-24.04
+    env:
+      RUSTFLAGS: "-D warnings"
     strategy:
       fail-fast: false
       matrix:
@@ -180,7 +259,7 @@ jobs:
             pip: ""
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/pinned-rust
       - name: Install system dependencies
         if: matrix.apt != ''
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.apt }}
@@ -198,12 +277,19 @@ jobs:
         # playground-wasm) accumulated lint debt invisibly.
         run: cargo clippy --tests --features ${{ matrix.feature }} -- -D warnings
 
+  # cargo-fuzz needs a nightly compiler. The date is fixed for the same
+  # reason as the pin above; raise it together with rust-toolchain.toml.
+  # Not gating: a crash found here is filed as an issue (see "report").
   fuzz:
-    name: Fuzz Testing
+    name: Fuzz Testing (not gating)
     runs-on: ubuntu-24.04
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-08-15
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-08-15
       - name: Cache cargo
         uses: actions/cache@v5
         with:
@@ -212,7 +298,7 @@ jobs:
             ~/.cargo/git
             ~/.cargo/bin
             fuzz/target
-          key: ${{ runner.os }}-fuzz-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-fuzz-nightly-2026-08-15-${{ hashFiles('**/Cargo.lock') }}
       - name: Install cargo-fuzz
         # Idempotent install: skip if cached `~/.cargo/bin` already has
         # the binary. Drop `--locked` because cargo-fuzz 0.13.1's
@@ -221,34 +307,36 @@ jobs:
         # attrs). Fresh resolution picks a compatible rustix.
         run: command -v cargo-fuzz >/dev/null 2>&1 || cargo install cargo-fuzz
       - name: Fuzz lexer (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_lexer -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_lexer -- -max_total_time=60
       - name: Fuzz parser (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_parser -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_parser -- -max_total_time=60
       - name: Fuzz analyzer (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_analyzer -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_analyzer -- -max_total_time=60
       - name: Fuzz interpreter (60s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_interpreter -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_interpreter -- -max_total_time=60
       - name: Fuzz effect (30s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_effect -- -max_total_time=30
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_effect -- -max_total_time=30
       - name: Fuzz f-string (30s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_fstring -- -max_total_time=30
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_fstring -- -max_total_time=30
       - name: Fuzz REPL (30s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_repl -- -max_total_time=30
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_repl -- -max_total_time=30
       - name: Fuzz macro (30s)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_macro -- -max_total_time=30
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_macro -- -max_total_time=30
       - name: Fuzz codegen (60s — P4.C3)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_codegen -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_codegen -- -max_total_time=60
       - name: Fuzz borrow / polonius (60s — P4.C3)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_borrow -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_borrow -- -max_total_time=60
       - name: Fuzz async (60s — P4.C3)
-        run: cd fuzz && cargo +nightly fuzz run fuzz_async -- -max_total_time=60
+        run: cd fuzz && cargo "+$FUZZ_TOOLCHAIN" fuzz run fuzz_async -- -max_total_time=60
 
+  # The advisory database changes without a commit here, so this job is
+  # not gating. A new advisory is reported as an issue (see "report").
   audit:
-    name: Security Audit
+    name: Security Audit (not gating)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/pinned-rust
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked || true
       - name: Run cargo audit
@@ -289,7 +377,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/pinned-rust
       - name: Cache cargo
         uses: actions/cache@v5
         with:
@@ -318,7 +406,7 @@ jobs:
       RUST_MIN_STACK: "8388608"
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/pinned-rust
       - name: Cache cargo registry and build
         uses: actions/cache@v5
         with:
@@ -371,7 +459,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/pinned-rust
       - name: Cache cargo registry and build
         uses: actions/cache@v5
         with:
@@ -390,3 +478,68 @@ jobs:
         run: cargo test --lib -- refinement cap_
       - name: Version sync check
         run: bash scripts/check_version_sync.sh
+
+  # The one check to require on main (Settings → Branches → Require status
+  # checks → "CI OK"). Matrix job names change with the matrix; this name
+  # does not.
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [lint, test, flake-stress, features, v27_5_regression]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every gating job passed
+        shell: bash
+        run: |
+          echo "lint:             ${{ needs.lint.result }}"
+          echo "test:             ${{ needs.test.result }}"
+          echo "flake-stress:     ${{ needs.flake-stress.result }}"
+          echo "features:         ${{ needs.features.result }}"
+          echo "v27_5_regression: ${{ needs.v27_5_regression.result }}"
+          for result in "${{ needs.lint.result }}" "${{ needs.test.result }}" \
+                        "${{ needs.flake-stress.result }}" "${{ needs.features.result }}" \
+                        "${{ needs.v27_5_regression.result }}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::a gating job ended with: $result"
+              exit 1
+            fi
+          done
+
+  # A red run on main used to go unnoticed: 36 red nightlies produced no
+  # issue (HONEST_AUDIT_V37 build-ci-release-6). This job opens one issue,
+  # or adds a comment to the open one.
+  report:
+    name: Report a red main
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ci-ok, canary, fuzz, audit]
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          red=""
+          [ "${{ needs.ci-ok.result }}" = "success" ] || red="$red gating-jobs(${{ needs.ci-ok.result }})"
+          [ "${{ needs.fuzz.result }}" = "success" ] || red="$red fuzz(${{ needs.fuzz.result }})"
+          [ "${{ needs.audit.result }}" = "success" ] || red="$red cargo-audit(${{ needs.audit.result }})"
+          [ -z "${{ needs.canary.outputs.red }}" ] || red="$red canary(${{ needs.canary.outputs.red }})"
+          if [ -z "$red" ]; then
+            echo "main is green"
+            exit 0
+          fi
+          title="CI is red on main"
+          body="Red:$red
+          Commit: ${{ github.sha }}
+          Run: $RUN_URL"
+          number="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+

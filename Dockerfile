@@ -3,12 +3,20 @@
 # Run:    docker run -it fajarlang/fj repl
 # File:   docker run -v $(pwd):/work fajarlang/fj run /work/program.fj
 
-FROM rust:1.87-bookworm AS builder
+# The image carries the toolchain that rust-toolchain.toml pins; raise both
+# together. (The file said rust:1.87, which cannot build this crate: a
+# dependency needs 1.88.)
+FROM rust:1.98.1-bookworm AS builder
 WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src/ src/
 COPY stdlib/ stdlib/
-RUN cargo build --release && strip target/release/fj
+# Needed by the build itself: examples are compiled into `fj demo`,
+# patches/ holds a patched dependency, benches/ are declared in Cargo.toml.
+COPY examples/ examples/
+COPY patches/ patches/
+COPY benches/ benches/
+RUN cargo build --release --locked && strip target/release/fj
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

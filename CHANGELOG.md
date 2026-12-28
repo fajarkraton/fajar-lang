@@ -218,6 +218,32 @@ Several of them change what existing programs mean; those are listed under
   `42i32`, which the specification showed but which were never implemented.
   A float literal too large for `f64` (`1e999`) is LE006 instead of infinity.
 
+### CI and toolchain (0.10)
+
+- The toolchain is pinned: `rust-toolchain.toml` names Rust 1.98.1, and
+  every gating CI job uses it (`.github/actions/pinned-rust` fails when
+  another version is active). CI on the floating `stable` had been red
+  since 2026-08-25 without a change in the repository, and the test and
+  audit steps behind the failing lint step never ran.
+- `ci.yml`: lints and tests are separate jobs; the job **CI OK** passes
+  only when every gating job passed and is the one check to require on
+  `main`. The newest stable and nightly compilers run as a canary that
+  does not gate; so do `cargo audit` (it depends on the advisory database),
+  fuzzing (on a dated nightly) and coverage. A red run on `main`, or a red
+  night, opens one issue or adds a comment to the open one.
+- `nightly.yml`: the same pin; `macos-14` (a label GitHub no longer
+  accepts for these jobs) is `macos-latest`. GitHub disables a scheduled
+  workflow after 60 days without a commit: `gh workflow enable nightly.yml`
+  switches it on again.
+- `CONTRIBUTING.md` describes the gate as it is, how to install the hooks
+  and how the pin is raised. It claimed that CI rejects failing pull
+  requests; nothing did, since `main` has no required check. Requiring
+  **CI OK** is a repository setting.
+- `Dockerfile`: builds with the pinned toolchain and copies the
+  directories the build reads (it named Rust 1.87, which cannot build the
+  crate, and left out `examples/`, `patches/` and `benches/`). Not built
+  for this change: no Docker daemon was available.
+
 ### Added
 
 - `tests/cli_frontend_gate.rs`, `tests/llvm_differential.rs`,

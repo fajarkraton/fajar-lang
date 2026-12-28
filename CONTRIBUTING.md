@@ -87,24 +87,39 @@ We follow **Test-Driven Development (TDD)**. Every change must be accompanied by
 
 ### Quality gate (must pass before every commit)
 
+The Rust toolchain is pinned in `rust-toolchain.toml`; `cargo` installs and
+uses that version by itself. Run the gate with it and not with a newer
+compiler, which can report lints that the pinned one does not.
+
 ```bash
-# Run all tests
-cargo test
-
-# Run all tests including native codegen
-cargo test --features native
-
-# Lint (zero warnings required)
-cargo clippy -- -D warnings
-
-# Format check
-cargo fmt -- --check
-
-# Apply formatting
-cargo fmt
+cargo fmt -- --check                            # formatting (cargo fmt applies it)
+cargo clippy --all-targets -- -D warnings       # lints: zero warnings
+cargo test                                      # library, integration and doc tests
+cargo test --features native                    # the same with native codegen
+python3 scripts/audit_error_codes.py --strict   # every error code has a test
+python3 scripts/audit_unsafe.py --strict        # every unsafe block is justified
 ```
 
-All three checks (test, clippy, fmt) must pass. CI will reject pull requests that fail any of these.
+Install the git hooks once per clone:
+
+```bash
+bash scripts/install-git-hooks.sh
+```
+
+The pre-commit hook checks the formatting. The pre-push hook runs the
+self-host tests when Rust or `.fj` files changed.
+
+CI runs these checks on the pinned toolchain (`.github/workflows/ci.yml`).
+Its job **CI OK** passes only when every gating job passed. It is the check
+to require on `main`; whether GitHub refuses a merge without it is a
+repository setting (Settings → Branches), which the repository owner
+switches on. Jobs that depend on something outside the repository (the
+newest compilers, the advisory database, fuzzing) do not gate; when one of
+them fails on `main`, CI opens an issue.
+
+Raising the pinned toolchain is a pull request of its own: change
+`rust-toolchain.toml`, fix what the new version reports, and the same pull
+request shows that the gate passes on it.
 
 ---
 
