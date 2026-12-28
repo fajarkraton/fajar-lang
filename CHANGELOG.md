@@ -560,6 +560,62 @@ runs the analyzer") has been true since 0.1.
 
 ### Phase 3: shrink to what is true (branch `feat/v37-phase3`)
 
+- **3.1 Tiers for the engines.** `fj check` and the interpreter are
+  tier 1: the reference. LLVM is tier 1 for the kernel build (`--no-std`)
+  that produces FajarOS. The bytecode VM, Cranelift (`--jit`, `--native`,
+  `fj build`) and LLVM for hosted programs (`--llvm`,
+  `fj build --backend llvm`) are **experimental**, and each now says so on
+  standard error when it runs or builds a program; the VM did already.
+  `tests/conformance/tiers.txt` is the list, and a test of the corpus
+  fails when an engine and the list disagree, or when a kernel build
+  prints the note.
+  - **The VM no longer has a second copy of the language.** It had its
+    own text for a value, its own `==`, its own operators and its own
+    version of each of the 29 builtins that it knows, and each copy
+    differed from the interpreter: a whole float was printed as `4.0`
+    (the interpreter prints `4`), two equal arrays or tuples were
+    unequal and `1 == 1.0` was false, a shift by 64 or by a negative
+    count was a Rust panic, `[1] + [2]` and `!7` were type errors,
+    `push` and `pop` gave `null`, `min(1, 2) / 2` was 0.5, `abs("x")`
+    was 0, an argument too many was ignored, and `abs` of the smallest
+    integer was a Rust panic. The VM now calls the interpreter for all
+    four (`Interpreter::binary_on_values`, `unary_on_value`,
+    `call_builtin`, and the `Display` of a value); `src/vm/engine.rs`
+    went from 1,460 lines to 1,034.
+  - **Three constructs that the VM compiled into something else are
+    refused** (status 4, with the reason):
+    - a closure that uses a variable of the function around it. Such a
+      variable was copied into a global of the same name when the
+      closure was made, so `make_adder(5)` added 9 once `make_adder(9)`
+      had run, a global of that name was overwritten, and a later
+      assignment to the variable was not seen. The check sits where a
+      name is resolved, so no place in a closure is missed (the search
+      for free variables that it replaces did not look into
+      assignments, arrays or indexes). A closure that uses only its
+      parameters and globals runs as before;
+    - a named argument: `sub(b: 3, a: 10)` gave `a` the 3;
+    - a refinement type (`{ n: i64 | n > 0 }`): nothing checked the
+      condition.
+  - What this costs: the VM used to run `let k = 5` followed by
+    `|x| x * k` correctly, and refuses it now. On the conformance corpus
+    the VM passes 96 of 222 valid programs (86 before) and is wrong
+    without saying so on 4 (21 before); those four are defects of the
+    front end that the interpreter shares (`types-6`,
+    `contexts-ownership-2`). Outside the corpus, with the interpreter as
+    the reference: 5,525 small programs that apply every operator to
+    pairs of values (1,480 pass the front end; 53 of them differed or
+    panicked before, none now), the 113 VM probes of the audit (5
+    printed something else, none now), the 128 examples with a recorded
+    output (1, none now) and the 19 error fixtures that run (2 ran to the
+    end on the VM, none now).
+  - **Not done:** the code generators still give wrong results without
+    saying so, on 38 to 48 programs of the corpus with Cranelift and 19
+    to 32 with LLVM for hosted programs (`docs/SUPPORT_MATRIX.md`). The
+    causes are the findings `backend-matrix-2`, `cranelift-3` to
+    `cranelift-9`, `llvm-5`, `llvm-9` and `llvm-11`; none of them is a
+    cheap refusal. They keep the label until they pass the corpus or are
+    removed.
+
 - **3.3 Support matrix.** `docs/SUPPORT_MATRIX.md` says what each of the
   eight engines does with the 249 programs of the conformance corpus:
   valid programs that pass, programs that must fail and stop with the
@@ -597,11 +653,17 @@ runs the analyzer") has been true since 0.1.
   (audit `interp-vm-6`, `cranelift-5`, `cranelift-8`).
 - A `&mut self` method that appends to a field (`self.items.push(v)`) copies
   that array once per call.
-- The bytecode VM runs a small subset (see 0.9) and may still differ from
-  the interpreter inside that subset; the conformance corpus of Phase 1 is
-  where each engine gets compared program by program. Enum values with a
-  payload, `Some`/`Ok`/`Err` and imported names are unknown to it and end
-  in RE004 at run time.
+- The bytecode VM runs a small subset (see 0.9 and Phase 3.1). Since
+  3.1 it prints, compares and computes with the code of the interpreter,
+  and no difference inside the subset is known beyond what the front end
+  lets through for every engine. Enum values with a payload,
+  `Some`/`Ok`/`Err`, imported names and every builtin outside its list of
+  29 are unknown to it and end in RE004 at run time; it refuses closures
+  that use an outer variable, named arguments and refinement types.
+- A refinement type is checked by the interpreter where a `let` or a
+  parameter gets its value, and not where a function returns or a
+  variable is assigned again: `fn give() -> { n: i64 | n > 0 } { -1 }`
+  runs.
 - A debug build needs up to 12 MB of stack to run a program nested at the
   limit (the parser alone up to 6 MB), so a host that runs the library on
   a thread with less, and does not declare the size of its stack, can

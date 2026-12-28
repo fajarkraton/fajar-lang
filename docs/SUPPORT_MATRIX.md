@@ -20,7 +20,7 @@ is not a rejection.
 |---|---|---|---|---|---|---|---|
 | `check` | `fj check` | tier 1 | 213 of 232 | 10 of 11 | 1 | 19 | 0 |
 | `interpreter` | `fj run` | tier 1 | 190 of 222 | 20 of 21 | 8 | 27 | 0 |
-| `vm` | `fj run --vm` | experimental | 86 of 222 | 19 of 21 | 21 | 121 | 0 |
+| `vm` | `fj run --vm` | experimental | 96 of 222 | 19 of 21 | 4 | 128 | 0 |
 | `jit` | `fj run --jit` | experimental | 150 of 222 | 10 of 21 | 48 | 24 | 16 |
 | `native` | `fj run --native` | experimental | 92 of 222 | 10 of 21 | 46 | 84 | 16 |
 | `build` | `fj build`, then the executable | experimental | 71 of 222 | 10 of 21 | 38 | 114 | 15 |
@@ -56,21 +56,21 @@ is not a rejection.
 |---|---|---|---|---|---|---|---|---|---|
 | `00audit` | 6 | 6 | 5 | 3 | 5 | 3 | 3 | 3 | 3 |
 | `01int` | 11 | 10 | 7 | 5 | 5 | 4 | 3 | 6 | 6 |
-| `02float` | 9 | 9 | 9 | 1 | 6 | 5 | 3 | 5 | 0 |
+| `02float` | 9 | 9 | 9 | 7 | 6 | 5 | 3 | 5 | 0 |
 | `03bool_char_str` | 5 | 5 | 5 | 5 | 2 | 2 | 2 | 1 | 1 |
-| `04op` | 9 | 9 | 9 | 8 | 7 | 7 | 6 | 6 | 4 |
+| `04op` | 9 | 9 | 9 | 9 | 7 | 7 | 6 | 6 | 4 |
 | `05cast` | 5 | 5 | 5 | 0 | 4 | 4 | 4 | 3 | 3 |
-| `06bind` | 8 | 8 | 8 | 7 | 7 | 4 | 4 | 3 | 2 |
+| `06bind` | 8 | 8 | 8 | 8 | 7 | 4 | 4 | 3 | 2 |
 | `07if` | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 1 | 1 |
 | `08match` | 12 | 10 | 10 | 3 | 6 | 5 | 5 | 2 | 2 |
 | `09loop` | 9 | 9 | 9 | 9 | 8 | 8 | 8 | 8 | 8 |
-| `10fn` | 14 | 14 | 14 | 11 | 12 | 11 | 9 | 7 | 6 |
-| `11closure` | 6 | 6 | 6 | 3 | 5 | 3 | 1 | 1 | 1 |
+| `10fn` | 14 | 14 | 14 | 12 | 12 | 11 | 9 | 7 | 6 |
+| `11closure` | 6 | 6 | 6 | 1 | 5 | 3 | 1 | 1 | 1 |
 | `12struct` | 12 | 10 | 10 | 5 | 8 | 6 | 3 | 2 | 2 |
 | `13enum` | 6 | 5 | 4 | 0 | 3 | 1 | 1 | 0 | 0 |
-| `14generic` | 5 | 4 | 4 | 3 | 3 | 2 | 2 | 0 | 0 |
+| `14generic` | 5 | 4 | 4 | 4 | 3 | 2 | 2 | 0 | 0 |
 | `15trait` | 4 | 3 | 3 | 0 | 3 | 1 | 0 | 0 | 0 |
-| `16array` | 14 | 13 | 13 | 5 | 9 | 5 | 4 | 3 | 3 |
+| `16array` | 14 | 13 | 13 | 6 | 9 | 5 | 4 | 3 | 3 |
 | `17tuple` | 3 | 2 | 2 | 2 | 0 | 0 | 0 | 1 | 1 |
 | `18map` | 4 | 3 | 3 | 0 | 2 | 0 | 0 | 0 | 0 |
 | `19string` | 12 | 12 | 11 | 4 | 7 | 3 | 1 | 1 | 2 |
@@ -84,8 +84,8 @@ is not a rejection.
 | `27effect` | 3 | 3 | 2 | 0 | 2 | 0 | 0 | 0 | 0 |
 | `28macro` | 3 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 |
 | `29test` | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 0 | 1 |
-| `30lead` | 12 | 12 | 12 | 6 | 10 | 8 | 6 | 5 | 3 |
-| `31spec` | 5 | 3 | 2 | 2 | 2 | 2 | 1 | 2 | 2 |
+| `30lead` | 12 | 12 | 12 | 8 | 10 | 8 | 6 | 5 | 3 |
+| `31spec` | 5 | 3 | 2 | 1 | 2 | 2 | 1 | 2 | 2 |
 
 `fj check` counts as passing a valid program when it accepts it.
 
@@ -123,4 +123,4 @@ running program has, or on an error that the program does not name).
 | `24context/kernel_calls_device_rejected` | KE003 | ok | ok | ok | ok | ok | ok | ok | ok |
 | `24context/kernel_heap_rejected` | KE001 | ok | ok | ok | ok | ok | ok | ok | ok |
 | `24context/kernel_tensor_rejected` | KE002 | ok | ok | ok | ok | ok | ok | ok | ok |
-| `31spec/refinement_violation` | an error | - | ok | accepted | accepted | accepted | accepted | accepted | accepted |
+| `31spec/refinement_violation` | an error | - | ok | refused | accepted | accepted | accepted | accepted | accepted |

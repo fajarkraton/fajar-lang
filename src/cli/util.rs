@@ -17,6 +17,46 @@ use std::process::ExitCode;
 /// Several commands used to print a result they had not computed and to
 /// exit with status 0 (HONEST_AUDIT_V37 Phase 0.8). Until the work exists
 /// they say so here.
+/// An engine that is experimental. Each of them says so on standard error
+/// when it is asked to run or build a program.
+///
+/// `tests/conformance/tiers.txt` lists the tier of every engine, and a
+/// test of the conformance corpus fails when an engine and that list
+/// disagree. `fj check`, the interpreter and LLVM for a kernel build
+/// (`--no-std`) are tier 1 and print no note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Experimental {
+    /// The bytecode VM: `fj run --vm`.
+    Vm,
+    /// Cranelift: `fj run --jit`, `fj run --native`, `fj build`.
+    Cranelift,
+    /// LLVM for a hosted program: `fj run --llvm`, `fj build --backend llvm`.
+    #[cfg(feature = "llvm")]
+    LlvmHosted,
+}
+
+/// Says that `engine` is experimental, on standard error.
+pub(crate) fn note_experimental(engine: Experimental) {
+    match engine {
+        Experimental::Vm => eprintln!(
+            "note: the bytecode VM is experimental: it runs a subset of the language \
+             (`fj run` without --vm is the reference)"
+        ),
+        Experimental::Cranelift => eprintln!(
+            "note: the Cranelift backend is experimental: it gives wrong results for some \
+             programs that the interpreter runs correctly (`fj run` is the reference; \
+             docs/SUPPORT_MATRIX.md has the counts)"
+        ),
+        #[cfg(feature = "llvm")]
+        Experimental::LlvmHosted => eprintln!(
+            "note: the LLVM backend is experimental for hosted programs: it compiles a subset \
+             of the language and gives wrong results for some programs (`fj run` is the \
+             reference; docs/SUPPORT_MATRIX.md has the counts). It is tier 1 for kernel \
+             builds with --no-std"
+        ),
+    }
+}
+
 pub(crate) fn not_implemented(what: &str, detail: &str) -> ExitCode {
     eprintln!("error: `{what}` is not implemented: {detail}");
     ExitCode::from(crate::EXIT_NOT_IMPLEMENTED)

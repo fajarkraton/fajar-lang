@@ -93,9 +93,9 @@ them.
 | What | Count | How it is counted |
 |---|---|---|
 | Library tests | 6,708 | `cargo test --lib -- --list` |
-| Integration tests | 3,124 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Integration tests | 3,126 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
 | Doc tests | 16 | `cargo test --doc -- --list` |
-| Tests in all | 9,848 | default features, on Linux |
+| Tests in all | 9,850 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
 | Modules at the root of the library | 40 | `pub mod` in `src/lib.rs` |
 | Rust source | about 410,000 lines in 376 files | `src/**/*.rs`, to the nearest thousand |

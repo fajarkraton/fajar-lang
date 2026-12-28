@@ -800,6 +800,88 @@ fn every_engine_has_a_tier() {
     assert_eq!(tiers["check"], "tier-1");
 }
 
+// ── the tiers, when an engine runs ────────────────────────────────────────
+
+/// The engines that this build of `fj` contains.
+fn engines_of_this_build() -> Vec<Engine> {
+    Engine::ALL
+        .into_iter()
+        .filter(|engine| match engine {
+            Engine::Check | Engine::Interpreter | Engine::Vm => true,
+            Engine::Jit | Engine::Native | Engine::Build => cfg!(feature = "native"),
+            Engine::Llvm | Engine::BuildLlvm => cfg!(feature = "llvm"),
+        })
+        .collect()
+}
+
+/// What `fj` prints on standard error when `engine` is given a small
+/// program; for the two engines that build, what `fj build` prints.
+fn standard_error_of(engine: Engine) -> String {
+    let dir = Scratch::new(&format!("tier_note_{}", engine.name()));
+    let source = "fn main() {\n    println(1)\n}\n";
+    if !matches!(engine, Engine::Build | Engine::BuildLlvm) {
+        return engine.run(&dir, source).expect("the program ends").stderr;
+    }
+    let file = dir.0.join("program.fj");
+    std::fs::write(&file, source).expect("write the program");
+    let exe = dir.0.join("program");
+    let mut arguments = vec!["build"];
+    if engine == Engine::BuildLlvm {
+        arguments.extend(["--backend", "llvm"]);
+    }
+    arguments.extend([
+        file.to_str().expect("a utf-8 path"),
+        "-o",
+        exe.to_str().expect("a utf-8 path"),
+    ]);
+    run_capped(&dir, fj_command(&arguments), TIME_LIMIT)
+        .expect("fj build ends")
+        .stderr
+}
+
+/// `tests/conformance/tiers.txt` and the command line agree: an engine
+/// says that it is experimental when it is, and only then.
+#[test]
+fn an_engine_says_that_it_is_experimental_exactly_when_it_is() {
+    let tiers = tiers();
+    for engine in engines_of_this_build() {
+        let printed = standard_error_of(engine);
+        let tier = &tiers[engine.name()];
+        assert_eq!(
+            printed.contains("experimental"),
+            tier == "experimental",
+            "`{}` is {tier} in tiers.txt, and printed on standard error: {printed:?}",
+            engine.name()
+        );
+    }
+}
+
+/// LLVM is tier 1 for a kernel build: `--no-std` prints no such note. The
+/// linker is replaced by `true`, so that only the compiler runs.
+#[cfg(all(unix, feature = "llvm"))]
+#[test]
+fn a_kernel_build_with_llvm_does_not_say_experimental() {
+    let dir = Scratch::new("tier_note_kernel_build");
+    let file = dir.0.join("program.fj");
+    let source = "fn add(a: i64, b: i64) -> i64 { a + b }\nfn main() -> i64 { add(1, 2) }\n";
+    std::fs::write(&file, source).expect("write the program");
+    let out = dir.0.join("program.elf");
+    let arguments = [
+        "build",
+        "--backend",
+        "llvm",
+        "--no-std",
+        "--linker",
+        "true",
+        file.to_str().expect("a utf-8 path"),
+        "-o",
+        out.to_str().expect("a utf-8 path"),
+    ];
+    let built = run_capped(&dir, fj_command(&arguments), TIME_LIMIT).expect("fj build ends");
+    assert_eq!(built.code, Some(0), "{}", built.stderr);
+    assert!(!built.stderr.contains("experimental"), "{}", built.stderr);
+}
+
 // ── the mechanism itself ──────────────────────────────────────────────────
 
 fn expect(head: &str) -> Expectation {

@@ -38,6 +38,18 @@ too.
 | `llvm` | `fj run --llvm` | `llvm` |
 | `build-llvm` | `fj build --backend llvm`, then the executable | `llvm` |
 
+`tiers.txt` gives each engine its tier: `tier-1` for `fj check` and the
+interpreter, `experimental` for the others. The test
+`an_engine_says_that_it_is_experimental_exactly_when_it_is` holds the
+command line to it: an experimental engine prints a note on standard
+error when it runs or builds a program, a tier 1 engine prints none.
+LLVM is tier 1 for kernel builds (`--no-std`), which print no note and
+which this corpus of hosted programs does not measure.
+
+`python3 scripts/support_matrix.py --write` turns the programs, the
+baselines and the tiers into `docs/SUPPORT_MATRIX.md`; the gate fails
+when that file is not what they say.
+
 An engine has a test only in a build that contains it, so a build without
 a feature does not report that engine as passed. `fj check` is not judged
 on a program with `EXPECT-FAIL`: the head does not say whether the front

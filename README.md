@@ -115,17 +115,26 @@ fj run hello.fj
 
 ### Choose your backend
 
+The interpreter is the reference: when another engine disagrees with it,
+the interpreter is right. The engines below it are **experimental** for
+hosted programs: each says so when it runs, compiles a subset of the
+language, and still gives wrong results for some programs that the
+interpreter runs correctly. [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md)
+has the counts per engine, generated from the conformance corpus. The LLVM
+backend is tier 1 for one use: the kernel build (`--no-std`) that produces
+FajarOS.
+
 ```bash
-# Tree-walking interpreter (default, great for scripting)
+# Tree-walking interpreter (the default and the reference)
 fj run hello.fj
 
-# Cranelift JIT (needs a build with --features native)
+# Cranelift JIT, experimental (needs a build with --features native)
 fj run --native hello.fj
 
-# LLVM JIT (needs llvm-18-dev and a build with --features llvm)
+# LLVM JIT, experimental (needs llvm-18-dev and a build with --features llvm)
 fj run --llvm hello.fj
 
-# Ahead of time: an executable from Cranelift, or from LLVM (O0 to O3)
+# Ahead of time, experimental: an executable from Cranelift, or from LLVM (O0 to O3)
 fj build hello.fj
 fj build --backend llvm --opt-level 2 hello.fj
 fj build --release hello.fj                  # LLVM, O2, optimized as a whole program
@@ -189,8 +198,8 @@ fj repl
 
 ### Compilation
 
-- **2 native backends** — Cranelift (JIT + AOT) and LLVM (O0-O3), both behind feature flags. No WebAssembly output exists in this crate (audit `module-honesty-6`)
-- **LLVM O2/O3** — production-grade optimizations: target-specific CPU codegen (`--target-cpu=native`), function attributes (inline/noinline/cold), noalias/nonnull/readonly on refs
+- **2 native backends** — Cranelift (JIT + AOT) and LLVM (O0-O3), both behind feature flags and both experimental for hosted programs (see [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md)); LLVM is tier 1 for the kernel build of FajarOS. No WebAssembly output exists in this crate (audit `module-honesty-6`)
+- **LLVM O2/O3** — the optimization passes of LLVM itself: target-specific CPU codegen (`--target-cpu=native`), function attributes (inline/noinline/cold), noalias/nonnull/readonly on refs
 - **Whole-program and profile-guided optimization** — `--lto` (done in the compiler: the program is one module), `--pgo=generate` then `--pgo=use=<file>` with `llvm-profdata`; `--release` selects LLVM, O2 and `--lto`
 - **Cross-compilation** — ARM64, RISC-V, x86_64, Wasm, bare-metal targets with `--reloc`, `--code-model`, `--target-features`
 - **WASI** — the WASI Preview 2 code lives in the extracted `fajar-wasi-p2` crate; `fj build --target wasm32-wasi-p2` says "not implemented"
@@ -382,9 +391,9 @@ The counts below come from the repository itself (`python3 scripts/numbers.py`);
 | What | Count | How it is counted |
 |---|---|---|
 | Library tests | 6,708 | `cargo test --lib -- --list` |
-| Integration tests | 3,124 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
+| Integration tests | 3,126 in 94 files | `cargo test --tests -- --list`, the files of `tests/` |
 | Doc tests | 16 | `cargo test --doc -- --list` |
-| Tests in all | 9,848 | default features, on Linux |
+| Tests in all | 9,850 | default features, on Linux |
 | Subcommands of `fj` | 38 | `fj --help`, without `help` |
 | Modules at the root of the library | 40 | `pub mod` in `src/lib.rs` |
 | Rust source | about 410,000 lines in 376 files | `src/**/*.rs`, to the nearest thousand |
@@ -477,10 +486,10 @@ ARM64 benchmarks on Radxa Dragon Q6A (Qualcomm QCS6490, 8-core Kryo 670):
 
 | Command | Description |
 |---------|-------------|
-| `fj run <file.fj>` | Execute with tree-walking interpreter |
-| `fj run --native <file.fj>` | Execute with Cranelift JIT |
-| `fj run --llvm <file.fj>` | Execute with LLVM JIT |
-| `fj run --vm <file.fj>` | Execute with bytecode VM |
+| `fj run <file.fj>` | Execute with the tree-walking interpreter (the reference) |
+| `fj run --native <file.fj>` | Execute with the Cranelift JIT (experimental) |
+| `fj run --llvm <file.fj>` | Execute with the LLVM JIT (experimental) |
+| `fj run --vm <file.fj>` | Execute with the bytecode VM (experimental) |
 | `fj repl` | Start interactive REPL |
 | `fj check <file.fj>` | Type-check without executing |
 | `fj build` | Build project from `fj.toml` |

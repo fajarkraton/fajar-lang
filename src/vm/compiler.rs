@@ -59,6 +59,10 @@ pub struct Compiler {
     /// top-level code) being compiled. The VM reserves that many slots at
     /// the bottom of the frame; values under computation live above them.
     max_locals: usize,
+    /// While a closure is compiled: the names of the local variables of
+    /// the functions and closures around it, the innermost last. A closure
+    /// has no way to reach them, see [`Self::note_outer_local`].
+    outer_locals: Vec<Vec<String>>,
 }
 
 impl Default for Compiler {
@@ -80,6 +84,7 @@ impl Compiler {
             in_function: false,
             unsupported: std::collections::BTreeSet::new(),
             max_locals: 0,
+            outer_locals: Vec::new(),
         }
     }
 
@@ -242,7 +247,11 @@ impl Compiler {
 
         // Parameters become local variables
         for param in &f.params {
+            self.note_type(&param.ty);
             self.add_local(&param.name);
+        }
+        if let Some(ty) = &f.return_type {
+            self.note_type(ty);
         }
 
         let code_start = self.chunk.current_offset();
@@ -290,7 +299,12 @@ impl Compiler {
 
     fn compile_stmt(&mut self, stmt: &Stmt) {
         match stmt {
-            Stmt::Let { name, value, .. } => {
+            Stmt::Let {
+                name, ty, value, ..
+            } => {
+                if let Some(ty) = ty {
+                    self.note_type(ty);
+                }
                 self.compile_expr(value);
                 if self.scope_depth > 0 && self.in_function {
                     // Local variable: the value goes into its slot and off
@@ -304,7 +318,10 @@ impl Compiler {
                     self.emit(Op::DefineGlobal(name_idx), 0);
                 }
             }
-            Stmt::Const { name, value, .. } => {
+            Stmt::Const {
+                name, ty, value, ..
+            } => {
+                self.note_type(ty);
                 self.compile_expr(value);
                 let name_idx = self.chunk.add_name(name);
                 self.emit(Op::DefineGlobal(name_idx), 0);
@@ -617,7 +634,18 @@ impl Compiler {
                 self.compile_expr(expr);
                 self.unsupported.insert("the `?` operator");
             }
-            Expr::Closure { params, body, .. } => {
+            Expr::Closure {
+                params,
+                return_type,
+                body,
+                ..
+            } => {
+                for ty in params.iter().filter_map(|p| p.ty.as_ref()) {
+                    self.note_type(ty);
+                }
+                if let Some(ty) = return_type {
+                    self.note_type(ty);
+                }
                 self.compile_closure(params, body);
             }
             Expr::StructInit { name, fields, .. } => {
@@ -694,8 +722,31 @@ impl Compiler {
             }
         }
         // Global
+        self.note_outer_local(name);
         let name_idx = self.chunk.add_name(name);
         self.emit(Op::GetGlobal(name_idx), 0);
+    }
+
+    /// Called where `name` is not a local variable of the function being
+    /// compiled, and is therefore taken to be a global. In a closure it
+    /// may be a local variable of the function around it, and that the VM
+    /// refuses: such a variable was copied into a global of the same name
+    /// when the closure was made, so the next closure made by the same
+    /// expression changed what the first one saw (`make_adder(5)` added 9
+    /// after `make_adder(9)`), a global of that name was overwritten, and
+    /// a later assignment to the variable was not seen.
+    ///
+    /// Every read and every assignment of a name comes through here, so
+    /// no place in a closure is missed.
+    fn note_outer_local(&mut self, name: &str) {
+        let outer = self
+            .outer_locals
+            .iter()
+            .any(|names| names.iter().any(|n| n == name));
+        if outer {
+            self.unsupported
+                .insert("a closure that uses a variable of the function around it");
+        }
     }
 
     fn emit_binop(&mut self, op: BinOp) {
@@ -727,6 +778,12 @@ impl Compiler {
     }
 
     fn compile_call(&mut self, callee: &Expr, args: &[CallArg]) {
+        if args.iter().any(|arg| arg.name.is_some()) {
+            // The arguments are pushed in the order written: `f(b: 3, a: 10)`
+            // gave `a` the 3.
+            self.unsupported
+                .insert("a named argument (`f(name: value)`)");
+        }
         // Check if callee is a known function name
         if let Expr::Ident { name, .. } = callee {
             // Check for builtins: print, println
@@ -768,6 +825,17 @@ impl Compiler {
             self.compile_expr(&arg.value);
         }
         self.emit(Op::Call(args.len() as u8), 0);
+    }
+
+    /// Notes a type that the VM cannot honour. A refinement type
+    /// (`{ n: i64 | n > 0 }`) has a condition that the interpreter checks
+    /// when the variable or the parameter gets its value; here nothing
+    /// checked it.
+    fn note_type(&mut self, ty: &TypeExpr) {
+        if matches!(ty, TypeExpr::Refinement { .. }) {
+            self.unsupported
+                .insert("a refinement type (`{ name: Type | condition }`)");
+        }
     }
 
     fn compile_method_call(&mut self, receiver: &Expr, _method: &str, args: &[CallArg]) {
@@ -819,6 +887,7 @@ impl Compiler {
                         return;
                     }
                 }
+                self.note_outer_local(name);
                 let name_idx = self.chunk.add_name(name);
                 self.emit(Op::SetGlobal(name_idx), 0);
             }
@@ -1090,25 +1159,6 @@ impl Compiler {
     }
 
     fn compile_closure(&mut self, params: &[ClosureParam], body: &Expr) {
-        // Find free variables: identifiers used in body that are in outer locals
-        let param_names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
-        let free_vars = self.find_free_vars(body, &param_names);
-
-        // For each free variable, capture its current value from outer scope
-        // We'll pass them as hidden extra arguments
-        let captured_slots: Vec<(String, u32)> = free_vars
-            .iter()
-            .filter_map(|name| {
-                // Find in current locals (outer scope)
-                self.locals
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .find(|(_, l)| l.name == *name)
-                    .map(|(i, _)| (name.clone(), i as u32))
-            })
-            .collect();
-
         let name = format!("__closure_{}__", self.chunk.functions.len());
         let func_idx = self.chunk.functions.len();
         self.function_map.insert(name.clone(), func_idx);
@@ -1124,6 +1174,9 @@ impl Compiler {
         let saved_depth = self.scope_depth;
         let saved_in_fn = self.in_function;
         let saved_max = std::mem::take(&mut self.max_locals);
+        // The body may not use these: see `note_outer_local`.
+        self.outer_locals
+            .push(saved_locals.iter().map(|l| l.name.clone()).collect());
 
         self.scope_depth = 1;
         self.in_function = true;
@@ -1132,9 +1185,6 @@ impl Compiler {
         for p in params {
             self.add_local(&p.name);
         }
-        // Captured variables are stored as globals with unique names.
-        // Map them so compile_ident resolves them as GetGlobal.
-        // (They're NOT in self.locals, so compile_ident falls through to global lookup)
 
         // Jump over the closure body (it's called, not fallen into)
         let skip_jump = self.emit(Op::Jump(0), 0);
@@ -1152,6 +1202,7 @@ impl Compiler {
         self.chunk.functions[func_idx].code_end = code_end;
         self.chunk.functions[func_idx].local_count = local_count;
 
+        self.outer_locals.pop();
         self.locals = saved_locals;
         self.scope_depth = saved_depth;
         self.in_function = saved_in_fn;
@@ -1182,84 +1233,8 @@ impl Compiler {
             requires: vec![],
         });
 
-        // Copy captured locals to globals so the closure body can access them
-        for (cap_name, outer_slot) in &captured_slots {
-            self.emit(Op::GetLocal(*outer_slot), 0);
-            let name_idx = self.chunk.add_name(cap_name);
-            self.emit(Op::DefineGlobal(name_idx), 0);
-        }
         let idx = self.chunk.add_constant(fn_val);
         self.emit(Op::Const(idx), 0);
-    }
-
-    /// Find free variables in an expression (identifiers not in params and not globals).
-    fn find_free_vars(&self, expr: &Expr, param_names: &[String]) -> Vec<String> {
-        let mut free = Vec::new();
-        self.collect_free_vars(expr, param_names, &mut free);
-        free.sort();
-        free.dedup();
-        free
-    }
-
-    fn collect_free_vars(&self, expr: &Expr, param_names: &[String], free: &mut Vec<String>) {
-        match expr {
-            Expr::Ident { name, .. } => {
-                // Is it a param? Skip.
-                if param_names.contains(name) {
-                    return;
-                }
-                // Is it a local in the current (outer) scope?
-                if self.locals.iter().any(|l| l.name == *name) {
-                    free.push(name.clone());
-                }
-                // Otherwise it's a global — don't need to capture
-            }
-            Expr::Binary { left, right, .. } => {
-                self.collect_free_vars(left, param_names, free);
-                self.collect_free_vars(right, param_names, free);
-            }
-            Expr::Unary { operand, .. } => {
-                self.collect_free_vars(operand, param_names, free);
-            }
-            Expr::Call { callee, args, .. } => {
-                self.collect_free_vars(callee, param_names, free);
-                for arg in args {
-                    self.collect_free_vars(&arg.value, param_names, free);
-                }
-            }
-            Expr::Block { stmts, expr, .. } => {
-                for stmt in stmts {
-                    match stmt {
-                        Stmt::Expr { expr, .. } => {
-                            self.collect_free_vars(expr, param_names, free);
-                        }
-                        Stmt::Let { value, .. } => {
-                            self.collect_free_vars(value, param_names, free);
-                        }
-                        _ => {}
-                    }
-                }
-                if let Some(tail) = expr {
-                    self.collect_free_vars(tail, param_names, free);
-                }
-            }
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                self.collect_free_vars(condition, param_names, free);
-                self.collect_free_vars(then_branch, param_names, free);
-                if let Some(eb) = else_branch {
-                    self.collect_free_vars(eb, param_names, free);
-                }
-            }
-            Expr::Grouped { expr, .. } => {
-                self.collect_free_vars(expr, param_names, free);
-            }
-            _ => {} // Other expressions: don't recurse for simplicity
-        }
     }
 
     // ── Scope helpers ───────────────────────────────────────────────
