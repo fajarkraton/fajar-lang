@@ -1,0 +1,7 @@
+Pure: 7
+10/3 = Ok(3)
+10/0 = Err(division by zero)
+100/5/2 = Ok(10)
+100/0/2 = Err(division by zero)
+First even in odds: None
+First even in evens: Some(2)

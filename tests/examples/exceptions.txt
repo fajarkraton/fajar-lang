@@ -1,0 +1,187 @@
+# The examples that are not simply checked, run and compared with their
+# recorded output, and why. <example> <kind> <finding or reason>.
+#   check-error  `fj check` rejects it              cites a finding of docs/audit_v37
+#   run-error    it stops with an error             cites a finding
+#   check-only   it is checked and not run          gives the reason
+#   run-only     it is run, the output not compared gives the reason
+# See tests/examples/README.md.
+examples/accelerator_demo.fj run-only prints what the machine or the moment is (accelerate)
+examples/actor_demo.fj check-error examples-docs-2
+examples/aspirational/distributed_mnist.fj check-error examples-docs-2
+examples/aspirational/ffi_numpy.fj check-error examples-docs-2
+examples/aspirational/ffi_opencv.fj check-error examples-docs-2
+examples/aspirational/wasi_http_server.fj check-error examples-docs-2
+examples/async_demo.fj run-only uses devices, the network, timers or files of the machine (async_join, async_sleep, async_spawn)
+examples/bare_metal_serial.fj run-only prints what the machine or the moment is (rdtsc)
+examples/bench_fasta.fj run-only prints what the machine or the moment is (random_next)
+examples/bench_fib_recursive.fj check-only takes 17 s in a debug build
+examples/bench_mandelbrot.fj check-only takes 8 s in a debug build
+examples/bench_spectral_norm.fj check-error examples-docs-2
+examples/benchmarks/binary_trees.fj check-only takes 10 s in a debug build
+examples/benchmarks/fib_recursive.fj check-only takes 17 s in a debug build
+examples/benchmarks/quicksort.fj check-error examples-docs-2
+examples/bsp_blinky.fj run-only uses devices, the network, timers or files of the machine (delay_ms)
+examples/calculator-cli/src/main.fj check-error examples-docs-2
+examples/calibrated_rotation.fj check-error examples-docs-2
+examples/cli_tools/matrix.fj check-error examples-docs-2
+examples/cli_tools/quicksort.fj check-error examples-docs-2
+examples/cli_tools/search.fj check-error examples-docs-2
+examples/cli_tools/wc.fj check-error examples-docs-2
+examples/collections.fj run-only prints values that differ from run to run
+examples/const_alloc_demo.fj run-only prints values that differ from run to run
+examples/database_demo.fj run-only prints values that differ from run to run
+examples/diffusion_demo.fj check-error examples-docs-2
+examples/drone_control.fj run-only prints values that differ from run to run
+examples/embedded-mnist/src/main.fj check-error examples-docs-2
+examples/embedded-mnist/src/model.fj check-error examples-docs-2
+examples/embedded_inference.fj run-only prints values that differ from run to run
+examples/embedded_ml_demo.fj check-error examples-docs-2
+examples/esp32_wifi_demo.fj run-only uses devices, the network, timers or files of the machine (mqtt_connect, mqtt_publish, mqtt_subscribe)
+examples/fajaros_kernel.fj run-only prints what the machine or the moment is (timer_get_freq)
+examples/fajaros_nova_boot.fj check-error examples-docs-2
+examples/fajaros_nova_kernel.fj check-only takes 10 s in a debug build
+examples/fajaros_shell.fj run-only prints what the machine or the moment is (sys_cpu_temp)
+examples/fajarquant_benchmark.fj check-error examples-docs-2
+examples/fajarquant_fused_demo.fj check-error examples-docs-2
+examples/fajarquant_kv_cache.fj check-error examples-docs-2
+examples/fajarquant_paper_benchmark.fj check-only takes 11 s in a debug build
+examples/fajarquant_v2_device.fj check-error examples-docs-2
+examples/fajarquant_v2_selfhost.fj check-error examples-docs-2
+examples/ffi_libc.fj run-only prints values that differ from run to run
+examples/file_io.fj check-error examples-docs-2
+examples/gpu_benchmark.fj check-error examples-docs-2
+examples/gpu_compute.fj run-only prints values that differ from run to run
+examples/hal_blinky.fj run-only prints what the machine or the moment is (timer_get_freq)
+examples/http_bench.fj check-only starts a server and waits for a client
+examples/http_echo_server.fj run-only uses devices, the network, timers or files of the machine (dns_resolve, http_get, tcp_connect)
+examples/hw_detect.fj run-only prints what the machine or the moment is (hw_cpu_vendor)
+examples/iot_mqtt_pipeline.fj check-error examples-docs-2
+examples/kernel_os.fj check-error examples-docs-2
+examples/ml_inference_api.fj run-only uses devices, the network, timers or files of the machine (async_sleep, http_route, http_server)
+examples/ml_metrics.fj run-only prints values that differ from run to run
+examples/ml_transformer.fj run-only prints values that differ from run to run
+examples/mnist_classifier.fj run-only prints values that differ from run to run
+examples/mnist_forward.fj run-only prints values that differ from run to run
+examples/mnist_full.fj run-error backend-matrix-10
+examples/mnist_pipeline.fj run-only prints values that differ from run to run
+examples/nova/fajaros_nova_kernel_built.fj check-only takes 10 s in a debug build
+examples/nova/modules/extensions.fj check-error examples-docs-2
+examples/nova/modules/fat32.fj check-error examples-docs-2
+examples/nova/modules/ipc.fj check-error examples-docs-2
+examples/nova/modules/memory.fj check-error examples-docs-2
+examples/nova/modules/network.fj check-error examples-docs-2
+examples/nova/modules/nvme.fj check-error examples-docs-2
+examples/nova/modules/process.fj check-error examples-docs-2
+examples/nova/modules/security.fj check-error examples-docs-2
+examples/nova/modules/services.fj check-error examples-docs-2
+examples/nova/modules/shell_commands.fj check-error examples-docs-2
+examples/nova/modules/shell_core.fj check-error examples-docs-2
+examples/nova/modules/smp.fj check-error examples-docs-2
+examples/nova/modules/syscall.fj check-error examples-docs-2
+examples/nova/modules/vfs.fj check-error examples-docs-2
+examples/nova_aurora_services.fj run-only uses devices, the network, timers or files of the machine (timeout)
+examples/nova_phoenix_posix.fj run-only prints what the machine or the moment is (sys_mmap)
+examples/q6a_activity_recognition.fj run-only prints values that differ from run to run
+examples/q6a_ai_benchmark.fj run-only prints values that differ from run to run
+examples/q6a_ai_server.fj run-only prints what the machine or the moment is (npu_available)
+examples/q6a_anomaly_detect.fj run-only prints values that differ from run to run
+examples/q6a_anomaly_pipeline.fj run-only prints values that differ from run to run
+examples/q6a_anomaly_sensor.fj check-error examples-docs-2
+examples/q6a_batch_scheduler.fj run-only prints values that differ from run to run
+examples/q6a_blinky.fj run-only uses devices, the network, timers or files of the machine (gpio_close, gpio_open, gpio_read)
+examples/q6a_button_led.fj run-only uses devices, the network, timers or files of the machine (gpio_close, gpio_open, gpio_read)
+examples/q6a_data_pipeline.fj run-only prints what the machine or the moment is (sys_uptime)
+examples/q6a_deploy_demo.fj check-error examples-docs-2
+examples/q6a_dma_test.fj check-error examples-docs-2
+examples/q6a_edge_deploy.fj run-only prints values that differ from run to run
+examples/q6a_edge_service.fj check-error examples-docs-2
+examples/q6a_el0_test.fj run-only uses devices, the network, timers or files of the machine (/proc/)
+examples/q6a_federated_edge.fj run-only prints values that differ from run to run
+examples/q6a_fleet_manager.fj run-only prints values that differ from run to run
+examples/q6a_gpio_blink.fj check-error examples-docs-2
+examples/q6a_gpio_input.fj check-error examples-docs-2
+examples/q6a_gpu_bench.fj run-only prints what the machine or the moment is (gpu_info)
+examples/q6a_gpu_benchmark.fj run-only prints what the machine or the moment is (gpu_info)
+examples/q6a_gpu_forward_backward.fj run-only prints values that differ from run to run
+examples/q6a_gpu_matmul.fj run-only prints values that differ from run to run
+examples/q6a_gpu_mempool.fj run-only prints what the machine or the moment is (mem_usage)
+examples/q6a_gpu_optimizer.fj run-only prints values that differ from run to run
+examples/q6a_gpu_train.fj run-only prints what the machine or the moment is (gpu_available)
+examples/q6a_h264_decode.fj run-only prints values that differ from run to run
+examples/q6a_h265_encode.fj run-only prints values that differ from run to run
+examples/q6a_hdr10_capture.fj run-only prints values that differ from run to run
+examples/q6a_http_infer.fj run-only prints values that differ from run to run
+examples/q6a_hw_info.fj run-only prints values that differ from run to run
+examples/q6a_imu_fusion.fj run-only prints what the machine or the moment is (cpu_temp)
+examples/q6a_ml_pipeline.fj run-only prints what the machine or the moment is (npu_info)
+examples/q6a_mnist_inference.fj run-only prints values that differ from run to run
+examples/q6a_model_ab_test.fj run-only prints values that differ from run to run
+examples/q6a_model_hotreload.fj run-only prints values that differ from run to run
+examples/q6a_mqtt_sensor.fj run-only prints values that differ from run to run
+examples/q6a_multi_inference.fj run-only prints values that differ from run to run
+examples/q6a_multi_stream.fj run-only prints values that differ from run to run
+examples/q6a_npu_benchmark.fj run-only prints values that differ from run to run
+examples/q6a_npu_classify.fj run-only prints what the machine or the moment is (npu_available)
+examples/q6a_npu_detect.fj run-only prints what the machine or the moment is (npu_available)
+examples/q6a_ota_update.fj run-only prints values that differ from run to run
+examples/q6a_plant_monitor.fj run-only prints values that differ from run to run
+examples/q6a_power_monitor.fj run-only prints values that differ from run to run
+examples/q6a_predictive_maintenance.fj run-only prints values that differ from run to run
+examples/q6a_profile.fj run-only prints values that differ from run to run
+examples/q6a_pwm_servo.fj run-only uses devices, the network, timers or files of the machine (delay_ms, pwm_close, pwm_disable)
+examples/q6a_qnn_benchmark.fj run-only prints values that differ from run to run
+examples/q6a_qnn_gpu_infer.fj run-only prints values that differ from run to run
+examples/q6a_rest_api.fj run-only prints values that differ from run to run
+examples/q6a_ring_buffer.fj run-only prints what the machine or the moment is (cpu_temp)
+examples/q6a_rtsp_server.fj run-only prints values that differ from run to run
+examples/q6a_sensor_benchmark.fj run-only prints values that differ from run to run
+examples/q6a_sensor_logger.fj check-error examples-docs-2
+examples/q6a_showcase.fj run-only prints what the machine or the moment is (cpu_temp)
+examples/q6a_smart_doorbell.fj run-only prints values that differ from run to run
+examples/q6a_spi_adc.fj run-only prints values that differ from run to run
+examples/q6a_spi_display.fj run-only uses devices, the network, timers or files of the machine (delay_ms, gpio_close, gpio_open)
+examples/q6a_stress_test.fj run-only prints values that differ from run to run
+examples/q6a_system_monitor.fj run-only prints what the machine or the moment is (cpu_temp)
+examples/q6a_thermal_monitor.fj run-only prints values that differ from run to run
+examples/q6a_timer_test.fj check-error examples-docs-2
+examples/q6a_tls_server.fj run-only prints values that differ from run to run
+examples/q6a_uart_bridge.fj run-only prints what the machine or the moment is (cpu_temp)
+examples/q6a_uart_echo.fj run-only uses devices, the network, timers or files of the machine (uart_close, uart_open, uart_read_byte)
+examples/q6a_uart_gps.fj run-only uses devices, the network, timers or files of the machine (uart_close, uart_open, uart_write_str)
+examples/q6a_video_benchmark.fj run-only prints what the machine or the moment is (cpu_temp)
+examples/q6a_video_detect.fj run-only prints values that differ from run to run
+examples/q6a_vulkan_compute.fj run-only prints what the machine or the moment is (gpu_available)
+examples/q6a_websocket_stream.fj run-only prints values that differ from run to run
+examples/quantized_tensor.fj check-error examples-docs-2
+examples/realtime_pipeline.fj run-only prints values that differ from run to run
+examples/recipes/chat_server.fj check-error examples-docs-2
+examples/recipes/cli_tool.fj check-error examples-docs-2
+examples/recipes/drone_controller.fj check-error examples-docs-2
+examples/recipes/game_of_life.fj check-error examples-docs-2
+examples/recipes/image_classifier.fj check-error examples-docs-2
+examples/recipes/kv_store.fj check-error examples-docs-2
+examples/recipes/markdown_parser.fj run-error backend-matrix-10
+examples/recipes/rest_api.fj check-error examples-docs-2
+examples/recipes/web_scraper.fj run-only uses devices, the network, timers or files of the machine (http_get)
+examples/rest_api_crud.fj check-only starts a server and waits for a client
+examples/self_parser_test.fj check-error examples-docs-2
+examples/selfhost_analyzer_v3.fj check-error examples-docs-2
+examples/selfhost_bootstrap_v3.fj check-error examples-docs-2
+examples/selfhost_compiler.fj check-error examples-docs-2
+examples/selfhost_demo.fj check-error examples-docs-2
+examples/selfhost_lexer_v3.fj check-error examples-docs-2
+examples/selfhost_parser_test.fj check-error examples-docs-2
+examples/showcase/functional.fj check-error examples-docs-2
+examples/showcase/kv_store.fj run-error backend-matrix-10
+examples/showcase/ml_pipeline.fj check-error examples-docs-2
+examples/showcase/text_tools.fj check-error examples-docs-2
+examples/showcase/todo_app.fj check-error examples-docs-2
+examples/tcp-echo-server/src/main.fj check-error examples-docs-2
+examples/template_iot_edge.fj check-error examples-docs-2
+examples/template_ml_pipeline.fj check-error examples-docs-2
+examples/template_web_service.fj check-error examples-docs-2
+examples/tensor_stats_demo.fj check-error examples-docs-2
+examples/turboquant_demo.fj check-error examples-docs-2
+examples/v31b_vecmat_miscompile_repro.fj check-only runs for minutes: a reproduction of a miscompile, as its first lines say
+examples/websocket_chat.fj run-only uses devices, the network, timers or files of the machine (ws_close, ws_connect, ws_recv)
+examples/ws_client.fj run-only uses devices, the network, timers or files of the machine (ws_close, ws_connect, ws_recv)

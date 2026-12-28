@@ -1,0 +1,16 @@
+=== Fajar Lang — RL Agent Demo ===
+
+Agent: RLAgent
+State dim: 4
+Action dim: 3
+
+-- Training episodes --
+  Episode 0: reward = -2.4647515087732477
+  Episode 1: reward = -2.4647515087732477
+  Episode 2: reward = -2.4647515087732477
+  Episode 3: reward = -2.4647515087732477
+  Episode 4: reward = -2.4647515087732477
+
+Total reward across 5 episodes: -12.323757543866238
+
+RL demo complete.

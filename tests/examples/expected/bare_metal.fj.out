@@ -1,0 +1,22 @@
+=== Bare-Metal Hardware Abstraction Demo ===
+Simulating MMIO register access patterns
+
+--- UART PL011 Init ---
+  Control Register:  None
+  Baud Rate Divisor: None
+  Line Control:      None
+
+--- UART Transmit ---
+  Bytes transmitted: None
+  Last byte in DR:   None (g)
+  Decoded message:   Hello Fajar Lang
+
+--- GPIO Peripheral ---
+  Direction mask: None
+  Output value:   None
+  Sensor input:   None
+
+--- Register File Summary ---
+  Total registers: 0
+
+=== Demo Complete ===

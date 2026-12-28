@@ -1,0 +1,13 @@
+PI = 3.14159265358979
+TAU = 6.28318530717958
+MAX_SIZE = 1024
+5! = 120
+10! = 3628800
+fib(10) = 55
+is_power_of_two(8) = true
+is_power_of_two(10) = false
+is_power_of_two(256) = true
+FACT_10 = 3628800
+FIB_10 = 55
+Squares: [1, 4, 9, 16, 25, 36, 49, 64, 81, 100]
+Sum of squares 1-10: 385

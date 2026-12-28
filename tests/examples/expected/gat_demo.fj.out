@@ -1,0 +1,7 @@
+Point(3, 4)
+Double: 14
+Builder: 16
+Even squares: [4, 16, 36, 64, 100]
+Sum: 220
+Scaled by 7: [7, 14, 21, 28, 35, 42, 49, 56, 63, 70]
+Top 3 squares > 20: [25, 36, 49]

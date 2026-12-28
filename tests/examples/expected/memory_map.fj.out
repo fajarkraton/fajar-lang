@@ -1,0 +1,35 @@
+=== Fajar Lang Memory Manager ===
+
+--- Allocating Memory ---
+  Region A: addr=4096 (2 pages, 8192 bytes)
+  Region B: addr=12288 (1 page, 4096 bytes)
+  Region C: addr=16384 (4 pages, 16384 bytes)
+  Active allocations: 3
+  Total allocated: 28672 bytes
+
+--- Page Table Setup ---
+  Mapped: virt 0 -> frame 100 (RW)
+  Mapped: virt 1 -> frame 101 (RW)
+  Mapped: virt 2 -> frame 200 (R+X)
+  Mapped: virt 3 -> frame 201 (RWX)
+  Page table entries: 4
+
+--- Memory Read/Write ---
+  [addr 0]  = 42
+  [addr 4]  = 137
+  [addr 8]  = 255
+  [addr 12] = 1024
+
+--- Page Table Lookups ---
+  Virt 0: frame=100, flags=RW
+  Virt 2: frame=200, flags=R+X
+  Page 1 mapped: true
+  Page 9 mapped: false
+
+--- Cleanup ---
+  Unmapped: virt page 0
+  Unmapped: virt page 1
+  Remaining page entries: 2
+  Active allocations after free: 1
+
+=== Done ===

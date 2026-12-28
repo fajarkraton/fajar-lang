@@ -1,0 +1,29 @@
+=== LoRaWAN Sensor Node ===
+Frequency plan: EU868
+DevEUI: 00:11:22:33:44:55:66:77
+
+Performing OTAA join...
+Joined! DevAddr: 44556677
+
+=== Sensor Readings ===
+Temperature: 23.7 C
+Humidity: 58.2 %
+Battery: 3300 mV
+
+Sending uplink on port 1 (confirmed)...
+Payload: [0x01, 0x67, 0x00, 0xED]
+Data rate: SF12/125kHz
+Uplink sent! FCnt: 1
+
+Waiting for downlink (RX1: 1s, RX2: 2s)...
+No downlink received
+
+=== ADR Status ===
+Current DR: SF12BW125 (DR0)
+Link margin: 12 dB
+ADR: enabled
+
+Entering sleep mode (next TX in 600s)...
+Sensor data sent via LoRaWAN
+
+=== Demo Complete ===

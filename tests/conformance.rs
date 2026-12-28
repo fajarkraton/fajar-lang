@@ -39,9 +39,6 @@ use std::time::Duration;
 /// The directory of the corpus.
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/conformance");
 
-/// The reports of the audit, which define the findings a baseline cites.
-const AUDIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/audit_v37");
-
 /// Set to write the baselines from what the engines do now, in place of
 /// comparing with them.
 const BLESS: &str = "FJ_CONFORMANCE_BLESS";
@@ -739,27 +736,9 @@ fn every_program_says_what_it_expects() {
     assert!(programs.len() >= 240, "{} programs", programs.len());
 }
 
-/// The findings of the audit: the `### <id> — <title>` headings of its
-/// reports.
-fn findings() -> BTreeSet<String> {
-    let mut ids = BTreeSet::new();
-    for file in entries(Path::new(AUDIT)) {
-        let text = std::fs::read_to_string(&file).expect("read a report of the audit");
-        for line in text.lines() {
-            if let Some((id, _)) = line
-                .strip_prefix("### ")
-                .and_then(|rest| rest.split_once(" — "))
-            {
-                ids.insert(id.to_string());
-            }
-        }
-    }
-    ids
-}
-
 #[test]
 fn every_line_of_a_baseline_names_a_program_and_a_finding() {
-    let findings = findings();
+    let findings = common::audit_findings();
     assert!(findings.len() > 200, "{} findings", findings.len());
     let programs: BTreeSet<String> = programs_for(Engine::Interpreter)
         .into_iter()

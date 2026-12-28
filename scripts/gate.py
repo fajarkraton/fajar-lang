@@ -222,7 +222,7 @@ STEPS = [
     ("audit-error-codes", "every error code of the catalogue has a test", step_audit_error_codes),
     ("version-sync", "one version and one licence in every file that states them", step_version_sync),
     ("test-lib", "cargo test --lib", step_test_lib),
-    ("test", "cargo test: library, integration and doc tests", step_test),
+    ("test", "cargo test: library, integration and doc tests, the conformance corpus, the examples", step_test),
     ("stress", "the library tests five times with 64 threads", step_stress),
     ("engines-clippy", "clippy with --features native,llvm", step_engines_clippy),
     ("engines-test", "library, conformance and command-line tests on every engine", step_engines_test),

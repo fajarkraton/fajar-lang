@@ -110,7 +110,7 @@ steps those were. Only a run in which every step passed ends as `PASS`.
 | `clippy` | `cargo clippy --all-targets -- -D warnings` |
 | `audit-unsafe`, `audit-error-codes`, `version-sync` | the scripts of the same names |
 | `test-lib` (quick) | `cargo test --lib` |
-| `test` (full) | `cargo test`: library, integration and doc tests, the conformance corpus on three engines |
+| `test` (full) | `cargo test`: library, integration and doc tests, the conformance corpus on three engines, every example and every code block of the documentation (`tests/examples/README.md`) |
 | `stress` | the library tests five times with 64 threads |
 | `engines-clippy`, `engines-test` | the same lints and the engine tests with `--features native,llvm`, the conformance corpus on all eight engines (needs LLVM 18) |
 | `selfhost` | the fj compiler compiles itself, with a release build |

@@ -1,0 +1,14 @@
+=== SIMD Image Processing Demo ===
+
+Input: 4x4 checkerboard
+Blurred center pixel (1,1): 0.555
+Sharpened center pixel (1,1): 1
+Edge center pixel (1,1): 1
+
+Full blur pass on interior pixels:
+  pixel[1,1] = 0.555
+  pixel[1,2] = 0.444
+  pixel[2,1] = 0.444
+  pixel[2,2] = 0.555
+
+SIMD image processing complete

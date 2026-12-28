@@ -1,0 +1,12 @@
+CSV Input:
+name,age,city
+Fajar,30,Jakarta
+Alice,25,Singapore
+Bob,35,Tokyo
+
+JSON Output:
+[
+  {"name": "Fajar", "age": "30", "city": "Jakarta"},
+  {"name": "Alice", "age": "25", "city": "Singapore"},
+  {"name": "Bob", "age": "35", "city": "Tokyo"}
+]

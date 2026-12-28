@@ -1,0 +1,21 @@
+=== Data Source Traits ===
+Source: FileSource(/data) [file]
+Source: MemorySource(1024) [memory]
+
+=== Shape Polymorphism ===
+Circle(r=5) area = 78.53975
+Square(s=4) area = 16
+
+=== Sliding Window Iterator ===
+  Window 0: [1, 2, 3]
+  Window 1: [2, 3, 4]
+  Window 2: [3, 4, 5]
+  Window 3: [4, 5, 6]
+  Window 4: [5, 6, 7]
+  Window 5: [6, 7, 8]
+Total windows: 6
+
+=== Number Stream ===
+Stream 0..5 sum: 10
+
+async_trait_demo complete

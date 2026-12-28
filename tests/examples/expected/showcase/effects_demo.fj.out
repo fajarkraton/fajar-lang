@@ -1,0 +1,5 @@
+  [LOG] Starting application...
+  [LOG] Connecting to localhost:5432
+Connection string: localhost:5432
+  [NESTED LOG] Hello, Fajar!
+PASS: algebraic effects

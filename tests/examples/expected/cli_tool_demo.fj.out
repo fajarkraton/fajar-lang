@@ -1,0 +1,32 @@
+=== Fajar Lang — CLI Tool Demo ===
+
+-- Argument Parser --
+  Input: --output build --verbose --format json
+  output:  build
+  verbose: true
+  format:  json
+
+-- Table Formatter --
++--------------+------------+----------+
+| Name         | Status     | Size     | 
++--------------+------------+----------+
+| main.fj      | compiled   | 2.4 KB   | 
+| lib.fj       | compiled   | 1.8 KB   | 
+| test.fj      | pending    | 0.9 KB   | 
++--------------+------------+----------+
+
+-- Progress Bar --
+  [....................] 0%
+  [####................] 20%
+  [##########..........] 50%
+  [##############......] 70%
+  [####################] 100%
+
+-- Build Status --
+  [PASS] main.fj compiled successfully
+  [PASS] lib.fj compiled successfully
+  [WARN] test.fj has unused variable
+  [FAIL] broken.fj type mismatch at line 42
+  Summary: 2 passed, 1 warning, 1 failed
+
+CLI tool demo complete.

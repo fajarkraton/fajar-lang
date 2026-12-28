@@ -1,0 +1,2 @@
+kernel=37, device=0.4546487134128409, gpu=5
+PASS: context safety

@@ -1,0 +1,24 @@
+=== GPU Compute Demo ===
+
+vecadd: [11, 22, 33, 44, 55]
+scale(3): [3, 6, 9, 12, 15]
+relu: [0, 0, 0, 1, 2]
+matmul 2x2: [[19,22],[43,50]]
+dot product: 70
+softmax: [0.0900305731943296, 0.24472847107857001, 0.6652409557271004]
+
+GPU Shaders available (shaders/):
+  vecadd.wgsl     — element-wise addition
+  matmul.wgsl     — tiled matrix multiply
+  relu.wgsl       — ReLU activation
+  sigmoid.wgsl    — sigmoid activation
+  softmax.wgsl    — numerically stable softmax
+  transpose.wgsl  — matrix transpose
+  scale.wgsl      — scalar multiplication
+  conv2d.wgsl     — 2D convolution
+
+GPU backend: 4,558 lines Rust
+  wgpu_backend.rs (794), cpu_fallback.rs (384)
+  tensor_bridge.rs (333), cuda_backend.rs (270)
+  kernel.rs (200), buffer.rs (118), device.rs (117)
+  vulkan.rs BSP (2,202)

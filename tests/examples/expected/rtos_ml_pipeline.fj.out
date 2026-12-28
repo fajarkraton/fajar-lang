@@ -1,0 +1,20 @@
+=== RTOS ML Pipeline Demo ===
+Sensor period: 10ms
+Inference period: 50ms
+
+--- Cycle 1 ---
+[SENSOR] Read 5 samples: 0.5, 0.6, ...
+[INFERENCE] Anomaly probability: 0.5029999640005184
+[ACTUATOR] Normal operation (p=0.5029999640005184)
+
+--- Cycle 2 ---
+[SENSOR] Read 5 samples: 0.9, 0.8, ...
+[INFERENCE] Anomaly probability: 0.5567543528929406
+[ACTUATOR] Normal operation (p=0.5567543528929406)
+
+--- Cycle 3 ---
+[SENSOR] Read 5 samples: 0.3, 0.2, ...
+[INFERENCE] Anomaly probability: 0.5229837910524483
+[ACTUATOR] Normal operation (p=0.5229837910524483)
+
+Pipeline demo complete

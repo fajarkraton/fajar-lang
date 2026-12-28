@@ -1,0 +1,6 @@
+Dependent Types in Fajar Lang
+==============================
+Vector result: 5
+Sized pair: (10, 42)
+Positive vector: 20
+All dependent type examples passed!

@@ -477,6 +477,26 @@ runs the analyzer") has been true since 0.1.
   - CI: the job `lint` runs `gate.py --only gate-self-test,fmt,clippy`.
     The other jobs keep their own commands.
 
+- **1.3 Examples and documentation gate.** `tests/examples_gate.rs`
+  checks and runs every example and every `fajar` code block of the
+  README, the tutorial, `docs/EXAMPLES.md` and the book with the
+  interpreter, as part of `cargo test` on Linux. What fails is listed
+  with the audit finding (`tests/examples/exceptions.txt`,
+  `tests/examples/doc_blocks.txt`); a failure that is not listed fails
+  the test, and so does a line that is no longer needed.
+  - Of 309 examples, 74 do not pass `fj check` and 3 stop with an error;
+    10 are checked and not run (two servers, seven that take 8 to 17
+    seconds in a debug build, one that runs for minutes); 93 are run
+    without comparing what they print, because it differs from run to
+    run or depends on the machine; 129 must print what was recorded for
+    them in `tests/examples/expected/`.
+  - Of 719 code blocks in 117 documents, 460 do not pass `fj check` or
+    do not run (443, 16, and one that does not end). Many are fragments
+    that use names they do not define; the gate does not tell those from
+    mistakes.
+  - A recorded output is what the interpreter printed on 2026-12-28, not
+    a statement that it is right.
+
 ### Known limits (open in the audit)
 
 - Context checks still go by the name of the callee: an alias

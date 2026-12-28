@@ -1,0 +1,14 @@
+Loaded 5 student records
+
+=== Grade Report ===
+Average: 87
+Highest: Diana (95)
+Lowest:  Charlie (78)
+
+=== Grades ===
+  Alice: 85 → B
+  Bob: 92 → A
+  Charlie: 78 → C
+  Diana: 95 → A
+  Eve: 88 → B
+PASS: data processing

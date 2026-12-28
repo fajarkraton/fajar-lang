@@ -1,0 +1,27 @@
+=== Dragon Q6A I2C Sensor Demo ===
+Bus:    I2C2 (/dev/i2c-2)
+Sensor: BME280 (temperature, humidity, pressure)
+Addr:   0x76
+
+=== I2C Scan (simulated) ===
+  Found device at 0x118 (BME280)
+  Devices found: 1
+
+=== Register Read (simulated) ===
+  Chip ID register (0xD0): 0x96
+  -> BME280 detected!
+
+=== Sensor Data (simulated) ===
+  Temperature: 25 C
+  Humidity:    60 %
+  Pressure:    1013 hPa
+
+=== Available I2C Buses ===
+  I2C0:  /dev/i2c-0  (internal)
+  I2C2:  /dev/i2c-2  (GPIO header pins 3/5)
+  I2C6:  /dev/i2c-6  (GPIO header pins 27/28)
+  I2C7:  /dev/i2c-7  (internal)
+  I2C12: /dev/i2c-12 (internal)
+  I2C14: /dev/i2c-14 (internal)
+
+q6a_i2c_sensor demo complete
